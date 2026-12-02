@@ -375,8 +375,9 @@ impl State {
                 self.realms[k].credit = Some((self.realms[k].credit.unwrap() - 10.0).max(0.0));
                 self.stats_forced.push((self.year, k));
                 self.books.push((k, "forced loans", take, String::new(), NONE));
-                let t = format!("**A forced loan in {}.** {} seizes {} gold from the merchants and guilds, against promises no one believes.",
-                                self.realms[k].name, self.who(r), thousands(take));
+                let what = if take >= 1.0 { format!("{} gold", thousands(take)) } else { "the last coin".into() };
+                let t = format!("**A forced loan in {}.** {} seizes {what} from the merchants and guilds, against promises no one believes.",
+                                self.realms[k].name, self.who(r));
                 self.say(t, take < revenue);
                 return;
             }

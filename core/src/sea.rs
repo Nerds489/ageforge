@@ -310,7 +310,8 @@ impl State {
         } else {
             let c = &self.chars[src];
             let o = match c.profession {
-                Some("thief") => format!("a thief of {}, wanted for {} gold, who fled to sea", self.realms[c.realm].name, crate::economy::thousands(c.bounty)),
+                Some("thief") if c.bounty >= 1.0 => format!("a thief of {}, wanted for {} gold, who fled to sea", self.realms[c.realm].name, crate::economy::thousands(c.bounty)),
+                Some("thief") => format!("a thief of {} who fled to sea", self.realms[c.realm].name),
                 Some("bandit") => "a bandit chief who traded the road for the waves".into(),
                 _ => format!("once {}, now fallen", c.titles.last().cloned().unwrap_or("a nobody".into())),
             };
@@ -561,7 +562,9 @@ impl State {
     fn captured(&mut self, p: usize, k: usize) {
         let kn = self.realms[k].name.clone();
         self.plog(p, format!("is taken by the navy of {kn} and hanged at the harbour mouth."));
-        let tx = format!("{}, the pirate, is taken by the navy of {kn} and hanged; the bounty was {} gold.", self.who(p), crate::economy::thousands(self.chars[p].bounty));
+        let b = self.chars[p].bounty;
+        let tx = if b >= 1.0 { format!("{}, the pirate, is taken by the navy of {kn} and hanged; the bounty was {} gold.", self.who(p), crate::economy::thousands(b)) }
+                 else { format!("{}, the pirate, is taken by the navy of {kn} and hanged.", self.who(p)) };
         let minor = self.chars[p].infamy < 300.0;
         self.say(tx, minor);
         let adm = self.realms[k].council[5];

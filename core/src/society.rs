@@ -236,7 +236,8 @@ impl State {
         let r = self.realms[self.towns[home].realm].ruler;
         let bounty = self.chars[c].bounty;
         if (r != NONE && self.chars[r].has_trait("cruel")) || bounty > 1500.0 {
-            let t = format!("{}, wanted for {} gold, is taken by the watch of {} and hanged.", self.who(c), crate::economy::thousands(bounty), self.towns[home].name);
+            let wanted = if bounty >= 1.0 { format!(", wanted for {} gold,", crate::economy::thousands(bounty)) } else { String::new() };
+            let t = format!("{}{wanted} is taken by the watch of {} and hanged.", self.who(c), self.towns[home].name);
             self.say(t, bounty < 1000.0);
             let why = format!("was hanged in {}", self.towns[home].name);
             self.kill(c, why);

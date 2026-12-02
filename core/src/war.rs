@@ -389,8 +389,9 @@ impl State {
             self.books.push((a, "indemnity out", -pay, String::new(), NONE)); self.books.push((b, "indemnity in", pay, String::new(), NONE));
             if rb != NONE && self.chars[rb].alive { self.honour(rb, 80.0 + 5.0 * yrs as f64, "war"); }
             if w.freedom { self.realms[a].overlord = b; }
-            self.say(format!("{bn} throws back the {} of {an} after {yrs} years; {an} pays {} gold.", w.cb, crate::economy::thousands(pay)), false);
-            format!("defender won; {} gold paid", crate::economy::thousands(pay))
+            let paid = if pay >= 1.0 { format!("{an} pays {} gold", crate::economy::thousands(pay)) } else { format!("{an} has nothing left to pay") };
+            self.say(format!("{bn} throws back the {} of {an} after {yrs} years; {paid}.", w.cb), false);
+            if pay >= 1.0 { format!("defender won; {} gold paid", crate::economy::thousands(pay)) } else { "defender won; nothing paid".into() }
         } else if outcome == "white" {
             self.say(format!("The {} between {an} and {bn} ends in a white peace after {yrs} years.", w.cb), true);
             "white peace".into()
