@@ -17,3 +17,6 @@ crossterm = "0.28"
 serde_json = "1"
 png = "0.17"
 regex = "1"
+
+[lints]
+workspace = true

@@ -96,18 +96,18 @@ pub struct Character {
     pub seal: Option<usize>,
     pub merit: f64,
     pub party: usize,
-    pub pending: Option<(usize, usize, f64)>,   // (state, action, renown before)
+    pub pending: Option<(Vec<f64>, usize, f64)>,   // (what the guild saw, the deed, renown before)
     pub kills: u32,
     pub beyond_ready: i64,
     pub posted: f64,
     pub beast: Option<(&'static str, String, f64, i64, f64)>,  // kind, name, power, since, life
     pub merged: Option<&'static str>,
-    pub bend: Vec<(usize, f64)>,                               // (element, level)
+    pub tongues: Vec<(usize, f64)>,                               // (element, level)
     pub high_art: Option<&'static str>,
     pub tribe: usize,
     pub last_peace: i64,
     pub ki: f64,
-    pub natures: Vec<(usize, u8)>,                             // (nature, level)
+    pub currents: Vec<(usize, u8)>,                             // (current, level)
     pub sarts: Vec<(usize, u8)>,                               // (art, level)
     pub srank: usize,
     pub missions: u32,
@@ -131,6 +131,11 @@ pub struct Character {
     pub birthplace: usize,
     pub ambition: &'static str,
     pub ambition_met: Option<i64>,
+    /// Whether this life has already taught its people's ambition mind.
+    pub ambition_judged: bool,
+    /// What the ambition mind saw when the ambition was chosen (bit i set for input i, bit 31 when vengeance was
+    /// open), so the lesson at the end of the life is taught on the same input.
+    pub ambition_seen: u32,
     pub orphan: bool,
     pub orphaned_by: usize,
     pub tracked: bool,
@@ -181,6 +186,10 @@ pub struct House {
     pub origin: String,
     pub cursed: bool,
     pub reign_years: u32,
+    /// The house's mind (`minds::HouseMind`), grown the first time it is needed.
+    pub mind: Option<Box<crate::minds::HouseMind>>,
+    /// The house this one branched from, NONE for a house raised from nothing.
+    pub parent: usize,
 }
 
 pub struct Town {
@@ -335,6 +344,7 @@ pub struct Realm {
     pub corruption: f64,
     pub collect: f64,
     pub tax_mult: f64,
+    pub surtax: f64,                  // the levy a crown in crisis lays on top of its taxes (0.0 to SURTAX_MAX)
     pub levy: f64,
     pub income: f64,
     pub real_gdp: f64,
@@ -642,12 +652,17 @@ pub fn roman(mut n: u32) -> String {
     out
 }
 
+/// FNV-1a, 64 bits, of a name's UTF-8 bytes: the blocklist of borrowed names is kept as these hashes.
+pub fn name_hash(name: &str) -> u64 {
+    name.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+}
+
 pub fn first_name(rng: &mut Pcg64, people: usize, female: bool) -> String {
     let [pre_m, pre_f, suf_m, suf_f] = FIRST[people];
     let mut name = String::new();
     for _ in 0..20 {
         name = format!("{}{}", rng.choose(if female { pre_f } else { pre_m }), rng.choose(if female { suf_f } else { suf_m }));
-        if !BORROWED.contains(&name.to_lowercase().as_str()) {
+        if BORROWED.binary_search(&name_hash(&name.to_lowercase())).is_err() {
             return name;
         }
     }

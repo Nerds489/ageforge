@@ -1,10 +1,11 @@
-//! Heroes (heroes.py): each people's guild learns a doctrine of deeds (Q-learning over nine actions) and of skills
-//! (a bandit over skill-tree branches) that outlives every hero; heroes rise from great lines and big towns, train,
+//! Heroes (heroes.py): each people's guild learns a doctrine of deeds (a small Q-network over nine actions, see
+//! `mind`) and of skills (a bandit over skill-tree branches) that outlives every hero; heroes rise from great lines and big towns, train,
 //! hunt, delve, fight in wars, guard, study, serve, hunt bounties, forge, ride together against calamities, and
 //! the greatest casters work World Rites.
 
 use std::collections::HashMap;
 
+use crate::mind::Mlp;
 use crate::people::*;
 use crate::power::skill_ix;
 use crate::state::State;
@@ -12,15 +13,28 @@ use crate::tables::*;
 
 const REST: usize = 0; const TRAIN: usize = 1; const HUNT: usize = 2; const DELVE: usize = 3; const WAR: usize = 4;
 const GUARD: usize = 5; const STUDY: usize = 6; const SERVE: usize = 7; const BOUNTY: usize = 8;
-const LEVEL_BANDS: [u32; 6] = [10, 20, 35, 50, 70, 90];
-const HERO_CAP: usize = 8;
+/// The guild's deeds, in the order of its network's outputs.
+pub const DEEDS: [&str; 9] = ["rest", "train", "hunt", "delve", "war", "guard", "study", "serve", "bounty"];
+pub const HERO_CAP: usize = 8;
 
-pub type Obs = (u8, u8, u8, u8, u8, u8);
+/// What a guild's network sees of a hero and their year, each scaled to about 0 to 1.
+pub const GUILD_INPUTS: [&str; 14] = ["level", "health", "threat", "monster near", "at war", "ruin near", "calamity abroad", "tier",
+                                      "renown", "gold", "age", "potions", "on the council", "town under threat"];
+/// The guild's network: its inputs, one hidden layer, a value for each of the nine deeds.
+pub const GUILD_SHAPE: [usize; 3] = [14, 16, 9];
+const GUILD_LR: f64 = 0.01;
+const GUILD_GAMMA: f64 = 0.95;
+const GUILD_CLIP: f64 = 5.0;
 
 pub struct HeroGuild {
     pub people: usize,
-    pub q: HashMap<Obs, [f64; 9]>,
+    /// The value of each deed in a hero's situation. It starts with every value zero (no deed preferred, as the
+    /// old table did) and learns from what each year's deeds earned.
+    pub net: Mlp,
     pub decisions: u64,
+    /// How many lessons it has taken, and the running size of its surprise (the learning error).
+    pub lessons: u64,
+    pub surprise: f64,
     pub branch_val: HashMap<(usize, usize), (f64, u32)>,
     pub heroes_total: u32,
     pub deaths_total: u32,
@@ -31,33 +45,32 @@ pub struct HeroGuild {
 }
 
 impl HeroGuild {
-    pub fn new(people: usize) -> Self {
-        HeroGuild { people, q: HashMap::new(), decisions: 0, branch_val: HashMap::new(), heroes_total: 0, deaths_total: 0, acts: [0; 9], hunts: 0, hunt_wins: 0, slain: 0 }
+    pub fn new(people: usize, rng: &mut crate::rng::Pcg64) -> Self {
+        HeroGuild { people, net: Mlp::new(&GUILD_SHAPE, rng, true), decisions: 0, lessons: 0, surprise: 0.0, branch_val: HashMap::new(),
+                    heroes_total: 0, deaths_total: 0, acts: [0; 9], hunts: 0, hunt_wins: 0, slain: 0 }
     }
-    fn eps(&self) -> f64 { (0.35 * (-(self.decisions as f64) / 4000.0).exp()).max(0.05) }
+    /// The chance of trying a deed at random, falling as the guild gains experience (no curve from the maths library).
+    fn eps(&self) -> f64 { (0.35 / (1.0 + self.decisions as f64 / 3000.0)).max(0.05) }
 }
 
 impl State {
-    fn obs_key(o: Obs) -> usize { ((((o.0 as usize * 3 + o.1 as usize) * 4 + o.2 as usize) * 2 + o.3 as usize) * 2 + o.4 as usize) * 2 + o.5 as usize }
-    fn key_obs(k: usize) -> Obs {
-        let (c, k) = ((k % 2) as u8, k / 2); let (r, k) = ((k % 2) as u8, k / 2); let (w, k) = ((k % 2) as u8, k / 2);
-        let (t, k) = ((k % 4) as u8, k / 4); let (h, l) = ((k % 3) as u8, (k / 3) as u8); (l, h, t, w, r, c)
-    }
-
-    fn guild_act(&mut self, p: usize, s: Obs) -> usize {
+    /// The guild picks a hero's deed: the best its network knows, or now and then one at random to learn from.
+    fn guild_act(&mut self, p: usize, x: &[f64]) -> usize {
         self.hero_guilds[p].decisions += 1;
-        if self.rng.random() < self.hero_guilds[p].eps() { return self.rng.integers(0, 9) as usize; }
-        let row = *self.hero_guilds[p].q.entry(s).or_insert([0.0; 9]);
-        let best = row.iter().cloned().fold(f64::MIN, f64::max);
-        let idx: Vec<usize> = (0..9).filter(|&i| row[i] == best).collect();
-        idx[self.rng.integers(0, idx.len() as i64) as usize]
+        if self.mind_rng.random() < self.hero_guilds[p].eps() { return self.mind_rng.integers(0, 9) as usize; }
+        let q = self.hero_guilds[p].net.predict(x);
+        let best = q.iter().cloned().fold(f64::MIN, f64::max);
+        let idx: Vec<usize> = (0..9).filter(|&i| q[i] == best).collect();
+        idx[self.mind_rng.integers(0, idx.len() as i64) as usize]
     }
 
-    fn guild_learn(&mut self, p: usize, s: Obs, a: usize, r: f64, s2: Option<Obs>) {
+    /// One lesson: the deed's value moves towards what it earned plus what the hero's next situation is worth.
+    fn guild_learn(&mut self, p: usize, x: &[f64], a: usize, r: f64, x2: Option<Vec<f64>>) {
         let g = &mut self.hero_guilds[p];
-        let target = match s2 { None => r, Some(s2) => r + 0.95 * g.q.entry(s2).or_insert([0.0; 9]).iter().cloned().fold(f64::MIN, f64::max) };
-        let row = g.q.entry(s).or_insert([0.0; 9]);
-        row[a] += 0.15 * (target - row[a]);
+        let target = match x2 { None => r, Some(x2) => r + GUILD_GAMMA * g.net.predict(&x2).iter().cloned().fold(f64::MIN, f64::max) };
+        let err = g.net.fit_one(x, a, target, GUILD_LR, GUILD_CLIP);
+        g.lessons += 1;
+        g.surprise += (err.abs().min(GUILD_CLIP) - g.surprise) / (g.lessons.min(500) as f64);
     }
 
     /// The guild's doctrine picks a hero's next skill branch (Guild.pick_branch).
@@ -92,7 +105,7 @@ impl State {
         let c = &self.chars[h];
         if c.epithet.is_none() && c.renown >= 80.0 && c.ruled.is_none() {
             let weight = |d: &str| match d { "calamity" => 1000.0, "dragon" => 150.0, "rite" => 50.0, "demon" => 60.0, "wraith" => 30.0, "troll" => 10.0, "study" => 12.0, "guard" => 5.0, "delve" => 3.0, "war" => 1.5, _ => 1.0 };
-            let best = c.deeds.iter().max_by(|a, b| (a.1 * weight(a.0)).partial_cmp(&(b.1 * weight(b.0))).unwrap()).map(|x| x.0).unwrap_or("guard");
+            let best = c.deeds.iter().max_by(|a, b| (a.1 * weight(a.0)).total_cmp(&(b.1 * weight(b.0)))).map(|x| x.0).unwrap_or("guard");
             let ep = if best == "guard" {
                 if c.home != NONE { format!("the Shield of {}", self.towns[c.home].name) } else { "the Shield".into() }
             } else { EPITHET_HERO.iter().find(|x| x.0 == best).map(|x| x.1).unwrap_or("the Bold").to_string() };
@@ -181,7 +194,7 @@ impl State {
         let s = self.chars[h].home;
         if s != NONE && self.towns[s].alive && self.towns[s].realm == self.chars[h].realm { return s; }
         let towns = self.alive_towns_of(self.chars[h].realm);
-        let Some(&best) = towns.iter().max_by(|&&a, &&b| self.towns[a].pop.partial_cmp(&self.towns[b].pop).unwrap()) else { return NONE };
+        let Some(&best) = towns.iter().max_by(|&&a, &&b| self.towns[a].pop.total_cmp(&self.towns[b].pop)) else { return NONE };
         self.chars[h].home = best;
         best
     }
@@ -197,7 +210,7 @@ impl State {
             if d > lim { continue; }
             let better = best == NONE || {
                 let (mc, bc) = (m.kind == "calamity", self.monsters[best].kind == "calamity");
-                mc > bc || (mc == bc && d < bd)
+                mc & !bc || (mc == bc && d < bd)
             };
             if better { best = i; bd = d; }
         }
@@ -216,16 +229,21 @@ impl State {
         best
     }
 
-    fn hero_obs(&self, h: usize, home: usize) -> Obs {
+    /// What the guild's network sees of a hero at home (`GUILD_INPUTS`).
+    pub fn hero_inputs(&self, h: usize, home: usize) -> Vec<f64> {
         let c = &self.chars[h];
-        let lb = LEVEL_BANDS.iter().filter(|&&t| c.level >= t).count() as u8;
-        let hb = ((c.hp / 34.0) as i64).clamp(0, 2) as u8;
+        let y = self.year;
         let m = self.nearest_monster(self.towns[home].pos, 25.0);
-        let threat = if m == NONE { 0 } else { let ratio = self.monsters[m].power * 0.6 / self.cr(c, true).max(1.0); if ratio < 0.6 { 1 } else if ratio < 1.6 { 2 } else { 3 } };
-        let war = self.war[c.realm].iter().any(|&w| w) as u8;
-        let ruin = (self.nearest_ruin(self.towns[home].pos, 20.0) != NONE) as u8;
-        let cal = self.monsters.iter().any(|m| m.alive && m.kind == "calamity") as u8;
-        (lb, hb, threat, war, ruin, cal)
+        let ratio = if m == NONE { 0.0 } else { self.monsters[m].power * 0.6 / self.cr(c, true).max(1.0) };
+        let k = c.realm;
+        let war = k < self.war.len() && self.war[k].iter().any(|&w| w);
+        let ruin = self.nearest_ruin(self.towns[home].pos, 20.0) != NONE;
+        let cal = self.monsters.iter().any(|m| m.alive && m.kind == "calamity");
+        let (potions, council) = if k < self.realms.len() { (self.realms[k].potions, self.realms[k].council.contains(&h)) } else { (0.0, false) };
+        let b = |x: bool| x as u8 as f64;
+        vec![(c.level as f64 / 50.0).min(2.0), (c.hp / 100.0).clamp(0.0, 1.0), (ratio / 3.0).min(1.0), b(m != NONE), b(war), b(ruin), b(cal),
+             (self.tier(c).max(0) as f64 / 10.0).min(1.0), (c.renown / 1000.0).clamp(0.0, 2.0), (c.gold / 200.0).clamp(0.0, 2.0),
+             (c.age(y) as f64 / 100.0).clamp(0.0, 2.0), (potions / 30.0).clamp(0.0, 1.0), b(council), (self.towns[home].threat / 3.0).min(1.0)]
     }
 
     /// The heroes' year (heroes.heroes_act); returns what each realm's heroes add to its war.
@@ -251,10 +269,10 @@ impl State {
             self.chars[h].hp = (self.chars[h].hp + 15.0).min(100.0);
             self.try_rite(h);
             let p = self.chars[h].people;
-            let s = self.hero_obs(h, home);
-            let a = self.guild_act(p, s);
+            let x = self.hero_inputs(h, home);
+            let a = self.guild_act(p, &x);
             self.hero_guilds[p].acts[a] += 1;
-            self.chars[h].pending = Some((Self::obs_key(s), a, self.chars[h].renown));
+            self.chars[h].pending = Some((x, a, self.chars[h].renown));
             self.acted.push(h);
             let l = self.chars[h].level as f64;
             let k = self.chars[h].realm;
@@ -352,6 +370,12 @@ impl State {
         }
     }
 
+    /// Call after anything that may have raised a person's tier, with the tier they had before it.
+    pub fn tier_rose(&mut self, h: usize, before: i64) {
+        let t = self.tier(&self.chars[h]);
+        if t > before { self.on_new_tier(h, t); }
+    }
+
     pub fn on_new_tier(&mut self, h: usize, t: i64) {
         let p = self.chars[h].people;
         self.chars[h].peak_cr = self.chars[h].peak_cr.max(0.0);
@@ -412,7 +436,7 @@ impl State {
                 for &h in &living { self.deed(h, "calamity"); self.renown(h, 300.0); }
                 let born = self.monsters[m].born;
                 self.say(format!("**{mname} is slain** after {} years, by {names}. The peoples will sing of it for an age.", self.year - born), false);
-                if let Some(&top) = living.iter().max_by(|&&a, &&b| self.cr(&self.chars[a], true).partial_cmp(&self.cr(&self.chars[b], true)).unwrap()) {
+                if let Some(&top) = living.iter().max_by(|&&a, &&b| self.cr(&self.chars[a], true).total_cmp(&self.cr(&self.chars[b], true))) {
                     self.monsters[m].slain_by = top;
                     self.renown(top, 700.0);
                     let it = self.make_item(6, format!("the corpse of {mname}"));
@@ -455,7 +479,7 @@ impl State {
             }
             Some(tx)
         } else if s == 0 && at_war {
-            let tgt = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.war[k][self.towns[t].realm]).max_by(|&a, &b| self.towns[a].pop.partial_cmp(&self.towns[b].pop).unwrap());
+            let tgt = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.war[k][self.towns[t].realm]).max_by(|&a, &b| self.towns[a].pop.total_cmp(&self.towns[b].pop));
             tgt.map(|tg| {
                 let tp = self.towns[tg].pos;
                 for t in 0..self.towns.len() { if t != tg && self.towns[t].alive && crate::monsters::mdist(self.towns[t].pos, tp) <= 5.0 && self.towns[t].realm != k { self.towns[t].pop *= 0.5; } }
@@ -499,7 +523,7 @@ impl State {
     /// The year's reckoning for each hero: war wounds, guard duty, and what the guild learns from it.
     pub fn heroes_resolve(&mut self, won: &[u32]) {
         for h in std::mem::take(&mut self.acted) {
-            let Some((s, a, r0)) = self.chars[h].pending.take() else { continue };
+            let Some((x, a, r0)) = self.chars[h].pending.take() else { continue };
             let k = self.chars[h].realm;
             if self.chars[h].alive && a == WAR && self.war[k].iter().any(|&w| w) {
                 let foes: Vec<usize> = (0..self.realms.len()).filter(|&e| self.war[k][e]).collect();
@@ -537,13 +561,13 @@ impl State {
             let combat_death = done && !matches!(self.chars[h].cause.as_deref(), Some("died of old age") | Some("died of illness"));
             let reward = (self.chars[h].renown - r0) / 10.0 + if combat_death { -5.0 } else { 0.05 };
             self.guild_credit(h, reward);
-            let mut s2 = None;
+            let mut x2 = None;
             if !done {
                 let home = self.hero_home(h);
-                if home == NONE { done = true; } else { s2 = Some(self.hero_obs(h, home)); }
+                if home == NONE { done = true; } else { x2 = Some(self.hero_inputs(h, home)); }
             }
             let _ = done;
-            self.guild_learn(p, Self::key_obs(s), a, reward, s2);
+            self.guild_learn(p, &x, a, reward, x2);
             if self.chars[h].alive { let c = self.cr(&self.chars[h], false); self.chars[h].peak_cr = self.chars[h].peak_cr.max(c); }
         }
     }

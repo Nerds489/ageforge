@@ -24,7 +24,7 @@ fn int(x: i64) -> String {
     let s = x.unsigned_abs().to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 { out.push(','); }
+        if i > 0 && (s.len() - i).is_multiple_of(3) { out.push(','); }
         out.push(ch);
     }
     if x < 0 { format!("-{out}") } else { out }
@@ -67,7 +67,7 @@ fn who(st: &State, id: usize) -> String {
     let sing = SINGULAR[c.people.min(3)];
     if c.concord { return format!("{} ({sing}, the Concord)", full_name(c)); }
     if c.clan != NONE { return format!("{} ({sing} shinobi, {})", full_name(c), clip(&SHINOBI_RANKS, c.srank)); }
-    if let Some(e) = c.element { return format!("{} ({sing} {e}-bender)", full_name(c)); }
+    if let Some(e) = c.element { return format!("{} ({sing} {e}-speaker)", full_name(c)); }
     if let Some(p) = c.profession { return format!("{} ({sing} {p})", full_name(c)); }
     match c.classes.last() {
         Some(&(k, lv)) => {
@@ -138,7 +138,17 @@ fn living_everyone(st: &State) -> Vec<&Character> { st.chars.iter().filter(|c| i
 // ---------------------------------------------------------------- entry point
 
 /// Write every book into `dir` (summary.md, realms.md, dynasties.md, legends.md, myths.md, world.md, magic.md, seas.md,
-/// pirates.md, society.md, works.md, dungeons.md, bestiary.md, calibration.md).
+/// pirates.md, society.md, works.md, dungeons.md, bestiary.md, calibration.md, minds.md).
+/// Every file a world writes at its top level. Clearing a world for a fresh start removes these and nothing else.
+pub const WRITTEN: [&str; 20] = ["chronicle.md", "details.md", "tracked.md", "meta.json.tmp", "summary.md", "dynasties.md", "realms.md",
+    "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md", "dungeons.md", "bestiary.md", "society.md", "works.md",
+    "calibration.md", "minds.md", "meta.json"];
+
+/// True for a map the game draws: `latest.png` or `year-NNNNN.png`.
+pub fn is_written_map(name: &str) -> bool {
+    name == "latest.png" || name.strip_prefix("year-").and_then(|r| r.strip_suffix(".png")).is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+}
+
 pub fn write_all(st: &State, dir: &Path, seed: u64) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;
     write(dir, "summary.md", &summary(st, seed))?;
@@ -155,6 +165,7 @@ pub fn write_all(st: &State, dir: &Path, seed: u64) -> std::io::Result<()> {
     write(dir, "works.md", &works_book(st))?;
     write(dir, "realms.md", &realms_book(st))?;
     write(dir, "calibration.md", &calibration(st))?;
+    write(dir, "minds.md", &minds_book(st))?;
     Ok(())
 }
 
@@ -233,7 +244,7 @@ fn summary(st: &State, seed: u64) -> Vec<String> {
         l.push(format!("- **{name}** ({note}): {holder}"));
     }
     let mut top = living_everyone(st);
-    top.sort_by(|a, b| b.renown.partial_cmp(&a.renown).unwrap_or(std::cmp::Ordering::Equal));
+    top.sort_by(|a, b| b.renown.total_cmp(&a.renown));
     l.extend(["".into(), "## Hall of legends (top 12 by renown)".into(), "".into(),
               "| Name | People | Level | Classes | Tier | Renown | Fate |".into(), "|---|---|---|---|---|---|---|".into()]);
     for h in top.iter().take(12) {
@@ -253,7 +264,7 @@ fn summary(st: &State, seed: u64) -> Vec<String> {
     l.extend(["".into(), "**Guild doctrines** (the skill branches each guild has learned to favour, by mean reward per hero-year):".into(), "".into()]);
     for (f, g) in st.hero_guilds.iter().enumerate().take(4) {
         let mut ranked: Vec<((usize, usize), f64)> = g.branch_val.iter().filter(|(_, v)| v.1 >= 20).map(|(k, v)| (*k, v.0)).collect();
-        ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
+        ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         let doc = ranked.iter().take(3).map(|((c, b), v)| format!("{} / {} ({v:.2})", CLASSES[*c].name, CLASSES[*c].branches[*b].0)).collect::<Vec<_>>();
         l.push(format!("- {}: {}", PEOPLES[f], if doc.is_empty() { "not settled yet".to_string() } else { doc.join(", ") }));
     }
@@ -360,7 +371,7 @@ fn walk(st: &State, id: usize, depth: usize, max_depth: usize, rulers: &BTreeSet
 
 fn legends(st: &State, n: usize) -> Vec<String> {
     let mut top = living_everyone(st);
-    top.sort_by(|a, b| (b.renown + b.peak_cr / 50.0).partial_cmp(&(a.renown + a.peak_cr / 50.0)).unwrap_or(std::cmp::Ordering::Equal));
+    top.sort_by(|a, b| (b.renown + b.peak_cr / 50.0).total_cmp(&(a.renown + a.peak_cr / 50.0)));
     let mut l = vec!["# Legends of the realm".to_string(), "".into(), format!("The {n} greatest names of {} years.", st.year), "".into()];
     for (i, c) in top.iter().take(n).enumerate() {
         let t = tier_of_char(st, c);
@@ -419,7 +430,7 @@ fn bestiary(st: &State) -> Vec<String> {
     l.extend(["".into(), "## Living monsters".into(), "".into(),
               "| Name | Kind | Age | Generation | Strength | Traits | Title | Heroes slain | Hoard | Relics |".into(), "|---|---|---|---|---|---|---|---|---|---|".into()]);
     let mut ms: Vec<&world::people::Monster> = st.monsters.iter().filter(|m| m.alive).collect();
-    ms.sort_by(|a, b| b.power.partial_cmp(&a.power).unwrap_or(std::cmp::Ordering::Equal));
+    ms.sort_by(|a, b| b.power.total_cmp(&a.power));
     for m in ms {
         let mut traits = m.traits.clone();
         traits.sort();
@@ -457,7 +468,7 @@ fn world_book(st: &State) -> Vec<String> {
               format!("{} species living, {} extinct.", eco.species.iter().filter(|s| s.extinct.is_none()).count(), eco.species.iter().filter(|s| s.extinct.is_some()).count()),
               "".into(), "| Species | Kind | Mythic | Population | Peak | Where it thrives | Origin | Extinct |".into(), "|---|---|---|---|---|---|---|---|".into()]);
     let mut order: Vec<usize> = (0..eco.species.len()).collect();
-    order.sort_by(|&a, &b| eco.species[b].peak.partial_cmp(&eco.species[a].peak).unwrap_or(std::cmp::Ordering::Equal));
+    order.sort_by(|&a, &b| eco.species[b].peak.total_cmp(&eco.species[a].peak));
     for i in order {
         let sp = &eco.species[i];
         let pop = eco.pop.get(i).map(|p| p.as_slice()).unwrap_or(&[]);
@@ -562,7 +573,7 @@ fn seas_book(st: &State) -> Vec<String> {
 
 fn pirates_book(st: &State) -> Vec<String> {
     let mut pir: Vec<&Character> = st.pirates.iter().filter(|&&i| i < st.chars.len()).map(|&i| &st.chars[i]).collect();
-    pir.sort_by(|a, b| b.infamy.partial_cmp(&a.infamy).unwrap_or(std::cmp::Ordering::Equal));
+    pir.sort_by(|a, b| b.infamy.total_cmp(&a.infamy));
     let mut l: Vec<String> = vec!["# Pirates".into(), "".into(), "## Pirate Kings".into(), "".into()];
     if st.pirate_kings.is_empty() { l.push("- none yet".into()); }
     for &(y, i) in &st.pirate_kings { l.push(format!("- Year {y}: {}", nm(st, i))); }
@@ -581,7 +592,7 @@ fn society_book(st: &State) -> Vec<String> {
     for g in &st.guilds_soc { l.push(format!("| {} | {} | {} | {} |", g.name, nm_or(st, g.master, "-"), g.members.len(), nf(g.gold))); }
     l.extend(["".into(), "## Faiths".into(), "".into(), "| Faith | Deity | Founded | By | Followers | Tenets |".into(), "|---|---|---|---|---|---|".into()]);
     let mut rs: Vec<&world::people::Religion> = st.religions.iter().collect();
-    rs.sort_by(|a, b| b.followers.partial_cmp(&a.followers).unwrap_or(std::cmp::Ordering::Equal));
+    rs.sort_by(|a, b| b.followers.total_cmp(&a.followers));
     for r in rs { l.push(format!("| {} | {} | {} | {} | {} | {} |", r.name, r.deity, r.founded, nm_or(st, r.founder, "of old"), nf(r.followers), r.tenets.join(", "))); }
     l.extend(["".into(), "## The greatest of the age".into(), "".into()]);
     for (w, i) in &st.greatest { l.push(format!("- The greatest {w}: {}", nm(st, *i))); }
@@ -596,9 +607,9 @@ fn society_book(st: &State) -> Vec<String> {
     for cl in &st.clans {
         l.push(format!("- **{}**: {} shinobi, led by {}; missions won {}, lost {}; pact with {}", cl.name, cl.members.len(), nm_or(st, cl.head, "no one"), cl.won, cl.lost, cl.pact));
     }
-    l.extend(["".into(), "## The bending tribes".into(), "".into()]);
+    l.extend(["".into(), "## The tribes of the Four Tongues".into(), "".into()]);
     for t in &st.tribes {
-        l.push(format!("- **{}** ({}): {} benders, chief {}", t.name, ELEMENTS[t.element.min(3)], t.members.len(), nm_or(st, t.chief, "-")));
+        l.push(format!("- **{}** ({}): {} speakers, chief {}", t.name, ELEMENTS[t.element.min(3)], t.members.len(), nm_or(st, t.chief, "-")));
     }
     l.extend(["".into(), format!("## {}", CONCORD[0]), "".into()]);
     for rec in &st.concord_line {
@@ -632,7 +643,7 @@ fn works_book(st: &State) -> Vec<String> {
         ("Books", &["chronicle", "epic", "treatise"]), ("Holy books", &["scripture", "theology"]), ("Natural philosophy", &["philosophy"]), ("Heirlooms", &["heirloom"])];
     for (name, kinds) in sections {
         let mut ws: Vec<&world::works::Work> = works.iter().filter(|w| kinds.contains(&w.kind)).collect();
-        ws.sort_by(|a, b| b.quality.partial_cmp(&a.quality).unwrap_or(std::cmp::Ordering::Equal));
+        ws.sort_by(|a, b| b.quality.total_cmp(&a.quality));
         l.extend([format!("## {name} ({})", ws.len()), "".into()]);
         for w in ws.iter().take(40) {
             let maker = if w.kind == "heirloom" { String::new() } else { format!(" by {}, year {}", wh(w.maker), w.year) };
@@ -655,7 +666,7 @@ fn works_book(st: &State) -> Vec<String> {
     ms.sort_by(|a, b| {
         let qa: f64 = a.1.iter().map(|w| w.quality).sum();
         let qb: f64 = b.1.iter().map(|w| w.quality).sum();
-        qb.partial_cmp(&qa).unwrap_or(std::cmp::Ordering::Equal)
+        qb.total_cmp(&qa)
     });
     l.extend(["## The great makers".into(), "".into()]);
     for (m, ws) in ms.iter().take(15) {
@@ -812,38 +823,64 @@ fn realms_book(st: &State) -> Vec<String> {
 
 // ---------------------------------------------------------------- calibration
 
-fn calibration(st: &State) -> Vec<String> {
+/// One measured number of the calibration book with the band the historical record allows.
+pub struct Band { pub name: &'static str, pub value: f64, pub lo: f64, pub hi: f64, pub sample: usize }
+
+impl Band {
+    pub fn inside(&self) -> bool { let v = (self.value * 10.0).round() / 10.0; v >= self.lo && v <= self.hi }
+    fn verdict(&self) -> &'static str { if self.sample < 30 || !self.value.is_finite() { "too few to judge" } else if self.inside() { "inside" } else { "OUTSIDE" } }
+}
+
+/// The calibration rows that have a numeric band, measured on the human notables born to parents in the world
+/// after year 50 and at least 80 years ago (so their lives are complete or nearly). The test suite holds worlds to
+/// these bands; the book prints them with a verdict.
+pub fn calibration_bands(st: &State) -> Vec<Band> {
     let year = st.year;
     let human: Vec<&Character> = st.chars.iter()
         .filter(|c| c.people == 0 && c.born > 50 && c.born < year - 80 && (c.father != NONE || c.mother != NONE)).collect();
     let born = human.len();
     let span = |c: &Character| c.died.unwrap_or(year) - c.born;
-    let dead_inf = human.iter().filter(|c| !c.alive && span(c) < 1).count();
-    let dead15 = human.iter().filter(|c| !c.alive && span(c) < 15).count();
+    let share = |n: usize| if born > 0 { 100.0 * n as f64 / born as f64 } else { f64::NAN };
     let ages: Vec<i64> = human.iter().filter(|c| !c.alive && span(c) >= 15).map(|c| span(c)).collect();
-    let births: Vec<usize> = human.iter().filter(|c| c.female && c.spouse != NONE && !c.alive && span(c) > 44).map(|c| c.children.len()).collect();
-    let childbed = human.iter().filter(|c| c.cause.as_deref() == Some("died in childbirth")).count();
+    let mothers: Vec<usize> = human.iter().filter(|c| c.female && c.spouse != NONE && !c.alive && span(c) > 44).map(|c| c.children.len()).collect();
+    let mean = |v: &[f64]| if v.is_empty() { f64::NAN } else { v.iter().sum::<f64>() / v.len() as f64 };
+    let towns: Vec<&world::people::Town> = st.towns.iter().filter(|t| t.alive && t.jobs.iter().sum::<f64>() > 0.0).collect();
+    let land = 100.0 * towns.iter().map(|t| t.jobs[0]).sum::<f64>() / towns.iter().map(|t| t.jobs.iter().sum::<f64>()).sum::<f64>().max(1.0);
+    vec![
+        Band { name: "Infant deaths (first year), %", value: share(human.iter().filter(|c| !c.alive && span(c) < 1).count()), lo: 15.0, hi: 30.0, sample: born },
+        Band { name: "Deaths before 15, %", value: share(human.iter().filter(|c| !c.alive && span(c) < 15).count()), lo: 30.0, hi: 50.0, sample: born },
+        Band { name: "Mean age at death, for those reaching 15", value: mean(&ages.iter().map(|&a| a as f64).collect::<Vec<_>>()), lo: 50.0, hi: 65.0, sample: ages.len() },
+        Band { name: "Children per married woman (completed)", value: mean(&mothers.iter().map(|&n| n as f64).collect::<Vec<_>>()), lo: 4.5, hi: 7.0, sample: mothers.len() },
+        Band { name: "Deaths in childbirth, % of births", value: share(human.iter().filter(|c| c.cause.as_deref() == Some("died in childbirth")).count()), lo: 0.3, hi: 2.0, sample: born },
+        Band { name: "Share of workers on the land, %", value: land, lo: 55.0, hi: 90.0, sample: towns.len() },
+    ]
+}
+
+fn calibration(st: &State) -> Vec<String> {
+    let year = st.year;
+    let per_century = |n: usize| if year > 0 { n as f64 * 100.0 / year as f64 } else { 0.0 };
     let towns: Vec<&world::people::Town> = st.towns.iter().filter(|t| t.alive).collect();
     let mut l: Vec<String> = vec!["# Calibration".into(), "".into(),
         "The rates below were set from commonly cited figures for medieval Europe (approximate, and varying a".into(),
         "great deal by place and century). Humans are calibrated directly; the other peoples are scaled by their".into(),
-        "lifespan. The measured column is what this run actually produced, from the human notables born to parents".into(),
-        "in the world after year 50 and at least 80 years ago (so their lives are complete or nearly).".into(), "".into(),
-        "| Measure | Reference (medieval Europe, approximate) | This run |".into(), "|---|---|---|".into()];
-    if born > 0 {
-        l.push(format!("| Infant deaths (first year) | about 15-30% (lower for elites) | {:.0}% of {born} |", 100.0 * dead_inf as f64 / born as f64));
-        l.push(format!("| Deaths before 15 | about 30-50% | {:.0}% |", 100.0 * dead15 as f64 / born as f64));
+        "lifespan. The first rows are measured on the human notables born to parents in the world after year 50 and at".into(),
+        "least 80 years ago (so their lives are complete or nearly): an elite sample, as the records it is set against".into(),
+        "mostly are. Counted events are also given per century of this world.".into(), "".into(),
+        "| Measure | Band (medieval Europe, approximate) | This run | Verdict |".into(), "|---|---|---|---|".into()];
+    for b in calibration_bands(st) {
+        // one decimal everywhere, so a value printed inside its band is never judged outside it
+        let v = if b.sample == 0 || !b.value.is_finite() { "-".to_string() } else { format!("{:.1}", b.value) };
+        l.push(format!("| {} | {}-{} | {v} (of {}) | {} |", b.name, b.lo, b.hi, b.sample, b.verdict()));
     }
-    if !ages.is_empty() { l.push(format!("| Mean age at death, for those reaching 15 | about 50-65 for elites | {:.0} |", ages.iter().sum::<i64>() as f64 / ages.len() as f64)); }
-    if !births.is_empty() { l.push(format!("| Children per married woman (completed) | about 5-7 | {:.1} |", births.iter().sum::<usize>() as f64 / births.len() as f64)); }
-    if born > 0 { l.push(format!("| Deaths in childbirth | about 1-1.5% per birth | {childbed} of {born} births |", )); }
+    l.extend(["".into(), "| Event | Reference | This run (per century) |".into(), "|---|---|---|".into()]);
     let great: Vec<&world::people::Epidemic> = st.epidemics.iter().filter(|e| e.great).collect();
-    l.push(format!("| Great pandemics (Black Death scale) | about one every 150-300 years, 30-60% mortality where it reaches | {} in {year} years; {} |", great.len(),
+    l.push(format!("| Great pandemics (Black Death scale) | about one in 500-800 years in a region (Justinian's plague, the Black Death); 30-60% mortality where it reaches | {} ({:.2}); {} |", great.len(), per_century(great.len()),
                    if great.is_empty() { "none".to_string() } else { great.iter().take(4).map(|e| format!("{} ({}, {} dead)", e.name, e.start, nf(e.deaths))).collect::<Vec<_>>().join(", ") }));
-    l.push(format!("| Small epidemics | every few years | {} |", st.epidemics.len() - great.len()));
-    l.push(format!("| Famines (killing over 1,000) | regional bad harvests about one year in seven; great famines a few per century | {} |", st.famines.len()));
-    l.push(format!("| Peasant risings | dozens per century across Europe in the Late Middle Ages | {} |", st.risings.len()));
-    l.push(format!("| Bankrupt crowns | several (Edward III, Philip II...) | {} |", st.bankruptcies.len()));
+    l.push(format!("| Small epidemics | local outbreaks every few years somewhere | {} ({:.1}) |", st.epidemics.len() - great.len(), per_century(st.epidemics.len() - great.len())));
+    l.push(format!("| Famines (killing over 1,000) | great famines a few per century (1315-17 across northern Europe) | {} ({:.1}) |", st.famines.len(), per_century(st.famines.len())));
+    l.push(format!("| Peasant risings | hundreds per century across Europe (Cohn counts 1,112 in Flanders, France and Italy, 1200-1425); a world this size, tens | {} ({:.1}) |", st.risings.len(), per_century(st.risings.len())));
+    l.push(format!("| Bankrupt crowns | a handful per century (Edward III's default in the 1340s broke the Bardi and Peruzzi) | {} ({:.1}) |", st.bankruptcies.len(), per_century(st.bankruptcies.len())));
+    l.push(format!("| Forced loans (seizing merchants' gold) | common in crises (Edward III's wool seizures, Philip IV's levies on the Lombards) | {} ({:.1}) |", st.stats_forced.len(), per_century(st.stats_forced.len())));
     // the realms' economy by class, from the towns
     let ks: Vec<usize> = (0..st.realms.len()).filter(|&k| !st.realms[k].extinct).collect();
     if !ks.is_empty() {
@@ -872,30 +909,143 @@ fn calibration(st: &State) -> Vec<String> {
             pop += kp;
         }
         let pop = pop.max(1.0);
-        let farm_towns: Vec<&&world::people::Town> = towns.iter().filter(|t| t.jobs.iter().sum::<f64>() > 0.0).collect();
-        let farm = farm_towns.iter().map(|t| t.jobs[0]).sum::<f64>() / farm_towns.iter().map(|t| t.jobs.iter().sum::<f64>()).sum::<f64>().max(1.0);
         let tp = towns.iter().map(|t| t.pop).sum::<f64>().max(1.0);
         let eaten = towns.iter().map(|t| t.food_prod).sum::<f64>() / tp;
         let packed = towns.iter().filter(|t| t.crowded > 0.1).map(|t| t.pop).sum::<f64>() / tp;
-        l.push(format!("| Forced loans (seizing merchants' gold) | common in crises (Edward III's wool, Philip IV) | {} |", st.stats_forced.len()));
-        l.push(format!("| Share of workers on the land | about 75-90% | {} |", pct(farm)));
+        l.extend(["".into(), "| Economy | Reference | This run |".into(), "|---|---|---|".into()]);
         l.push(format!("| Food eaten per head (after seed, beasts and losses) | most households near subsistence | {eaten:.2} |"));
         l.push(format!("| Townsfolk in overcrowded housing | common in growing towns | {} |", pct(packed)));
         l.push(format!("| Poor (below subsistence) | about 30-50% near or below the line in hard times | {} now |", pct(poor / pop)));
         l.push(format!("| Classes (lower / middle / upper) | about 80 / 15 / 5 | {} / {} / {} |", pct(people[0] / pop), pct(people[1] / pop), pct(people[2] / pop)));
-        l.push(format!("| Wealth held by the upper class | the richest 5-10% held about 50-70% | {} |", pct(top / pop)));
+        l.push(format!("| Wealth held by the upper class | the richest 5-10% held about 50-70% | {} (mostly the land split the world assumes: an input, not a finding) |", pct(top / pop)));
     }
     l.extend(["".into(), "## The parameters".into(), "".into(),
         "- Crude birth and death rates (humans): 40 and 35 per thousand a year in a fed town, higher births on open land.".into(),
         "- Child mortality: 16% in the first year, 3% a year to five, 0.8% a year to fifteen.".into(),
         "- Adult mortality: 0.4% a year plus 0.25% growing about 8.5% a year past thirty (doubling every eight years).".into(),
-        "- Marital fertility: 32% a year for a married woman, halving in her last fertile years and falling with each child.".into(),
+        "- Marital fertility: 50% a year for a married woman, halving in her last fertile years and falling a tenth with each child.".into(),
         "- Childbirth: 1.2% of births kill the mother.".into(),
-        "- Harvests: a smooth regional field with 13% spread; a year without a summer about one year in thirty somewhere.".into(),
+        "- Harvests: a smooth regional field with 13% spread; an eruption that takes summers away about one year in fifty somewhere.".into(),
         "- Famine: half of any food shortfall left after the granary dies; the hungry migrate.".into(),
-        "- Plague: small outbreaks about one year in forty, great pandemics at most one in 120 years (35-60% fatality).".into(),
+        "- Plague: small outbreaks about one year in forty; a great pandemic has a 0.4% chance a year once 300 years have passed since the last, so about one in 550 years (35-60% fatality).".into(),
         "- Technology: four eras (Tribal to Late Medieval), each taking two to four centuries, like 500-1500 in Europe.".into(), "".into(),
         format!("Population now: {} in {} towns; {} have migrated from hunger and war since the beginning.",
                 nf(towns.iter().map(|t| t.pop).sum::<f64>()), towns.len(), nf(st.migrants))]);
     l
+}
+
+// ---------------------------------------------------------------- minds
+
+/// What the world's minds have learnt: the guilds, the great houses' doctrines and the peoples' ambitions.
+pub fn minds_book(st: &State) -> Vec<String> {
+    use world::minds::*;
+    let f = |x: f64| format!("{x:+.2}");
+    let mut l = vec![format!("# Minds, year {}", st.year), String::new(),
+        "Small networks lean the world's choices. They are grown from the seed and learn as the world runs, so the same record always grows the same minds.".into(), String::new()];
+
+    l.push("## The heroes' guilds".into());
+    l.push(String::new());
+    l.push("Each people's guild learns the worth of each deed from what its heroes' deeds earned.".into());
+    l.push(String::new());
+    l.push(format!("| Guild | Lessons | Surprise | Heroes | Deaths | {} |", world::heroes::DEEDS.join(" | ")));
+    l.push(format!("|---|---|---|---|---|{}", "---|".repeat(9)));
+    for g in &st.hero_guilds {
+        let acts: Vec<String> = g.acts.iter().map(|a| a.to_string()).collect();
+        l.push(format!("| {} | {} | {:.2} | {} | {} | {} |", PEOPLES[g.people], g.lessons, g.surprise, g.heroes_total, g.deaths_total, acts.join(" | ")));
+    }
+    l.push(String::new());
+
+    l.push("## The ruling houses".into());
+    l.push(String::new());
+    l.push(format!("Each house's doctrine is what its mind leans to in a settled year, from -1 to +1 ({}). A reign hands the mind on a little changed; a cadet branch carries a changed copy away.", POLICY.join(", ")));
+    l.push(String::new());
+    l.push(format!("| Realm | House | Generation | Reigns | Came from | {} | Moved | Council weighs | Matches weigh |", POLICY.join(" | ")));
+    l.push(format!("|---|---|---|---|---|{}---|---|---|", "---|".repeat(POLICY_N)));
+    for (k, r) in st.realms.iter().enumerate() {
+        if r.extinct || r.ruler == NONE { continue; }
+        let h = st.chars[r.ruler].house;
+        let Some(m) = st.houses.get(h).and_then(|x| x.mind.as_ref()) else { continue };
+        let d = m.doctrine();
+        let from = st.houses.get(m.lineage).map(|x| x.name.clone()).unwrap_or_else(|| "its own".into());
+        let cw: Vec<String> = COUNCIL_FEATURES.iter().zip(m.council.iter()).filter(|x| x.1.abs() >= 0.05).map(|(n, w)| format!("{n} {w:.2}")).collect();
+        let mw: Vec<String> = MATCH_FEATURES.iter().zip(m.matches.iter()).filter(|x| x.1.abs() >= 0.05).map(|(n, w)| format!("{n} {w:.2}")).collect();
+        let _ = k;
+        l.push(format!("| {} | {} | {} | {} | {} | {} | {:.2} | {} | {} |", r.name, st.houses[h].name, m.generation, m.reigns, from,
+                       d.iter().map(|x| f(*x)).collect::<Vec<_>>().join(" | "), m.drift_since_born(), cw.join(", "), mw.join(", ")));
+    }
+    l.push(String::new());
+    let minds: Vec<&HouseMind> = st.houses.iter().filter_map(|h| h.mind.as_deref()).collect();
+    if !minds.is_empty() {
+        let deep = minds.iter().map(|m| m.generation).max().unwrap_or(0);
+        let born = minds.iter().filter(|m| m.lineage != NONE).count();
+        let mut mean = [0.0; POLICY_N];
+        for m in &minds { let d = m.doctrine(); for i in 0..POLICY_N { mean[i] += d[i] / minds.len() as f64; } }
+        l.push(format!("{} houses have a mind; {} of them took it from another house. The oldest line of minds is {} changes deep. Across all of them the mean doctrine is {}.",
+                       minds.len(), born, deep, POLICY.iter().zip(mean.iter()).map(|(n, x)| format!("{n} {}", f(*x))).collect::<Vec<_>>().join(", ")));
+        l.push(String::new());
+    }
+
+    l.push("## Doctrines that turned".into());
+    l.push(String::new());
+    if st.doctrine_turns.is_empty() { l.push("_None yet._".into()); }
+    for (y, h, k, what) in st.doctrine_turns.iter().rev().take(40) {
+        l.push(format!("- Year {y}: {} of {} turned {what}.", st.houses[*h].name, st.realms[*k].name));
+    }
+    l.push(String::new());
+
+    l.push("## Ambitions".into());
+    l.push(String::new());
+    l.push("Each people's mind began with the old table of origins and traits, and learns which ambitions its young actually reach.".into());
+    l.push(String::new());
+    let names: Vec<&str> = world::lives::AMBITIONS.iter().map(|a| a.0).collect();
+    for (p, m) in st.ambition_minds.iter().enumerate() {
+        l.push(format!("### {}", PEOPLES[p]));
+        l.push(String::new());
+        l.push("| Ambition | Chosen | Reached | Not reached | Rate |".into());
+        l.push("|---|---|---|---|---|".into());
+        for i in 0..8 {
+            let judged = m.met[i] + m.unmet[i];
+            let rate = if judged > 0 { format!("{:.0}%", 100.0 * m.met[i] as f64 / judged as f64) } else { "-".into() };
+            l.push(format!("| {} | {} | {} | {} | {rate} |", names[i], m.chosen[i], m.met[i], m.unmet[i]));
+        }
+        let mut moved: Vec<(f64, String)> = vec![];
+        for a in 0..8 { for fi in 0..AMB_F {
+            let (now, was) = m.table(fi, a);
+            if (now - was).abs() >= 0.05 { moved.push(((now - was).abs(), format!("{} for {} {was:.2} to {now:.2}", AMBITION_FEATURES[fi], names[a]))); }
+        } }
+        moved.sort_by(|a, b| b.0.total_cmp(&a.0));
+        l.push(String::new());
+        if moved.is_empty() { l.push("Its table has not moved from the old one.".into()); }
+        else { l.push(format!("Moved most from the old table: {}.", moved.iter().take(5).map(|x| x.1.clone()).collect::<Vec<_>>().join("; "))); }
+        l.push(String::new());
+    }
+    l
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Worlds grown for 300 years must keep the demography the calibration table promises. One world's sample is a
+    /// few hundred notables and a single seed swings by more than a band's width, so the seeds are pooled, each
+    /// weighted by its sample, before the band is applied.
+    #[test]
+    fn worlds_stay_inside_the_calibration_bands() {
+        let mut pooled: Vec<(&'static str, f64, f64, f64, usize)> = vec![];
+        for seed in [1u64, 4, 7] {
+            let (s, i) = world::engine::seed_state(seed);
+            let mut st = State::new_world(480, 270, s, i);
+            st.run_years(300);
+            for (j, b) in calibration_bands(&st).into_iter().enumerate() {
+                assert!(b.sample >= 30, "seed {seed}: {} has only {} to measure", b.name, b.sample);
+                if pooled.len() <= j { pooled.push((b.name, 0.0, b.lo, b.hi, 0)); }
+                pooled[j].1 += b.value * b.sample as f64;
+                pooled[j].4 += b.sample;
+            }
+            assert!(!minds_book(&st).is_empty());
+        }
+        let out: Vec<String> = pooled.iter().map(|&(n, sum, lo, hi, k)| (n, sum / k as f64, lo, hi))
+            .filter(|&(_, v, lo, hi)| !(lo..=hi).contains(&v)).map(|(n, v, lo, hi)| format!("{n} is {v:.2} over seeds 1, 4 and 7, outside {lo}-{hi}")).collect();
+        assert!(out.is_empty(), "{}", out.join("\n"));
+    }
 }

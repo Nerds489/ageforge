@@ -128,34 +128,14 @@ impl State {
     /// Coming of age: the ambition their life will turn on.
     pub fn choose_ambition(&mut self, c: usize) {
         self.ensure_origin(c);
-        let ch = &self.chars[c];
-        let mut w = [1.0f64; 8]; // glory wealth knowledge faith power love home vengeance
-        let add = |w: &mut [f64; 8], i: usize, x: f64| w[i] += x;
-        match ch.origin {
-            "hunger" => { add(&mut w, 1, 3.0); add(&mut w, 6, 2.0) }
-            "plague" => { add(&mut w, 3, 2.0); add(&mut w, 2, 2.0) }
-            "war" => { add(&mut w, 0, 3.0); add(&mut w, 6, 1.0) }
-            "highborn" => { add(&mut w, 4, 4.0); add(&mut w, 0, 1.0) }
-            "heroblood" => add(&mut w, 0, 4.0),
-            "temple" => add(&mut w, 3, 5.0),
-            "forge" => { add(&mut w, 1, 2.0); add(&mut w, 2, 2.0) }
-            "trade" => add(&mut w, 1, 4.0),
-            "sea" => { add(&mut w, 0, 1.0); add(&mut w, 1, 2.0) }
-            "poor" => { add(&mut w, 1, 3.0); add(&mut w, 4, 1.0) }
-            _ => { add(&mut w, 6, 3.0); add(&mut w, 5, 2.0) }
-        }
-        if ch.orphan { add(&mut w, 6, 1.5); add(&mut w, 4, 1.0); }
-        for (t, i, x) in [("ambitious", 4, 3.0), ("ambitious", 0, 2.0), ("greedy", 1, 3.0), ("zealous", 3, 4.0), ("lustful", 5, 2.0), ("gregarious", 5, 1.5),
-                          ("content", 6, 3.0), ("humble", 6, 2.0), ("brave", 0, 2.0), ("wrathful", 0, 1.5), ("diligent", 2, 2.0), ("lazy", 6, 2.0),
-                          ("compassionate", 5, 1.5), ("cynical", 1, 1.0)] {
-            if ch.has_trait(t) { add(&mut w, i, x); }
-        }
-        if ch.has(gene("genius")) || ch.has(gene("artistic")) { add(&mut w, 2, 3.0); }
-        let killer = ch.orphaned_by;
-        if killer != NONE && self.chars[killer].alive {
-            w[7] = 6.0 + if ch.has_trait("vengeful") { 8.0 } else { 0.0 } - if ch.has_trait("forgiving") { 5.0 } else { 0.0 };
-        } else { w[7] = 0.0; }
+        // the people's ambition mind: seeded with the old table of origins and traits, then learning which
+        // ambitions its young actually reach (minds::AmbitionMind)
+        let w = self.ambition_weights(c);
+        let killer = self.chars[c].orphaned_by;
         let pick = self.rng.weighted(&w);
+        let p = self.chars[c].people;
+        self.ambition_minds[p].chosen[pick] += 1;
+        self.chars[c].ambition_seen = self.ambition_seen(c);
         let (amb, phrase) = AMBITIONS[pick];
         self.chars[c].ambition = amb;
         if amb == "vengeance" {
@@ -196,7 +176,7 @@ impl State {
             let ch = &self.chars[c];
             if !ch.alive || ch.ambition.is_empty() || ch.ambition_met.is_some() { continue; }
             let met = match ch.ambition {
-                "glory" => ch.renown >= 1500.0,
+                "glory" => ch.renown >= 400.0,
                 "wealth" => ch.gold >= 400.0,
                 "knowledge" => ch.fame.iter().any(|f| matches!(f.0, "scholar" | "artist") && f.1 > 0.0) || ch.level >= 30,
                 "faith" => ch.profession == Some("priest") || ch.fame.iter().any(|f| f.0 == "prophet"),
@@ -206,7 +186,10 @@ impl State {
                 "vengeance" => ch.orphaned_by != NONE && !self.chars[ch.orphaned_by].alive,
                 _ => false,
             };
+            let late = ch.age(y) as f64 > ch.life * 0.75;
+            if !met && late { self.judge_ambition(c, false); }
             if met {
+                self.judge_ambition(c, true);
                 self.chars[c].ambition_met = Some(y);
                 self.chars[c].stress = (self.chars[c].stress - 40.0).max(0.0);
                 let how = match self.chars[c].ambition {

@@ -1,5 +1,5 @@
 //! Legends and curses (legends.py): the great may curse as they die (a land, a bloodline, a weapon, or a curse of
-//! return); a returning one comes back in every age for a relic, and a Hero's Mark, a Sealing Light and a sworn
+//! return); a returning one comes back in every age for a relic, and an Oath-Scar, an Unblinking Sight and a sworn
 //! blade answer it; legendary matter makes legendary weapons; if the hero fails, the Fall, and the land withers.
 
 use crate::monsters::mdist;
@@ -95,7 +95,7 @@ impl State {
         let f = counts.iter().max_by_key(|x| x.1).unwrap().0;
         let cap = self.capital_of(f);
         if cap != NONE && self.towns[cap].landmass == lid { return cap; }
-        towns.into_iter().filter(|&t| self.towns[t].realm == f).max_by(|&a, &b| self.towns[a].pop.partial_cmp(&self.towns[b].pop).unwrap()).unwrap()
+        towns.into_iter().filter(|&t| self.towns[t].realm == f).max_by(|&a, &b| self.towns[a].pop.total_cmp(&self.towns[b].pop)).unwrap()
     }
 
     fn make_relic(&mut self, lid: i32) -> (usize, usize) {
@@ -198,7 +198,7 @@ impl State {
             let smiths: Vec<usize> = self.living.iter().map(|&i| &self.chars[i]).filter(|c| c.alive && c.profession == Some("smith") && peoples.contains(&c.realm)).map(|c| c.id)
                 .filter(|&c| self.skill_val(&self.chars[c], skill_ix("Smithing")) >= 85.0).collect();
             if smiths.is_empty() || self.rng.random() > 0.2 { continue; }
-            let sm = *smiths.iter().max_by(|&&a, &&b| self.skill_val(&self.chars[a], skill_ix("Smithing")).partial_cmp(&self.skill_val(&self.chars[b], skill_ix("Smithing"))).unwrap()).unwrap();
+            let sm = *smiths.iter().max_by(|&&a, &&b| self.skill_val(&self.chars[a], skill_ix("Smithing")).total_cmp(&self.skill_val(&self.chars[b], skill_ix("Smithing")))).unwrap();
             self.materials[mi].used = true;
             let mut name = OATH_A[self.rng.integers(0, OATH_A.len() as i64) as usize].to_string();
             while self.item_names.contains(&name) { name = format!("{} of {}", OATH_A[self.rng.integers(0, OATH_A.len() as i64) as usize], self.name(&["Ar", "Bel", "Cor", "Dra", "Eth"], &["iel", "on", "ath", "ys"])); }
@@ -219,7 +219,7 @@ impl State {
             self.say(format!("**A legendary forging.** {text}."), false);
             let k = self.chars[sm].realm;
             let p = self.chars[sm].people;
-            let hero = self.living.iter().map(|&i| &self.chars[i]).filter(|h| h.alive && h.hero && h.people == p).max_by(|a, b| a.renown.partial_cmp(&b.renown).unwrap()).map(|h| h.id);
+            let hero = self.living.iter().map(|&i| &self.chars[i]).filter(|h| h.alive && h.hero && h.people == p).max_by(|a, b| a.renown.total_cmp(&b.renown)).map(|h| h.id);
             match hero {
                 Some(h) => { self.give_item(h, id, true); let t = format!("{} gives {iname} to {}.", self.realms[k].name, self.who(h)); self.say(t, true); }
                 None => self.realms[k].treasury.push(id),
@@ -311,7 +311,7 @@ impl State {
             if self.cycles[cy].hero == NONE {
                 self.cycles[cy].hero = kid;
                 self.chars[kid].marks.push(HERO_MARK[0]);
-                let t = format!("A child, {}, is born on {ln} with {} on their hand. The old songs of {} are sung again.", self.chars[kid].name, HERO_MARK[0], self.cycles[cy].villain);
+                let t = format!("A child, {}, is born on {ln} with {} over their heart. The old songs of {} are sung again.", self.chars[kid].name, HERO_MARK[0], self.cycles[cy].villain);
                 self.say(t, true);
             } else if self.cycles[cy].seer == NONE && self.chars[kid].house != NONE && self.chars[kid].house == self.realms[k].house {
                 self.cycles[cy].seer = kid;
@@ -380,7 +380,7 @@ impl State {
         self.cycles[cy].state = "returned";
         let (h, s) = (self.cycles[cy].hero, self.cycles[cy].seer);
         let mut text = format!("**{v} returns** to {}, {t}, in the {} age of the curse. It seeks {}.", self.land_name(lid), ordinal(n), self.items[self.cycles[cy].relic].name);
-        text += &if h != NONE { format!(" {} bears {}.", self.who(h), HERO_MARK[0]) } else { " No one bearing the Hero's Mark has been born.".into() };
+        text += &if h != NONE { format!(" {} bears {}.", self.who(h), HERO_MARK[0]) } else { " No one bearing the Oath-Scar has been born.".into() };
         if s != NONE { text += &format!(" {} carries {}.", self.who(s), SEER_GIFT[0]); }
         self.say(text, false);
         let ln = self.land_name(lid);
@@ -391,7 +391,7 @@ impl State {
         let y = self.year;
         let (h, s) = (self.cycles[cy].hero, self.cycles[cy].seer);
         if h == NONE || (!self.chars[h].adult(y) && self.chars[h].age(y) < 14) { return; }
-        if !self.chars[h].hero { self.start_hero(h, Some(format!("takes up the road, {} burning on their hand", HERO_MARK[0]))); }
+        if !self.chars[h].hero { self.start_hero(h, Some(format!("takes up the road, {} burning over their heart", HERO_MARK[0]))); }
         let blade = self.cycles[cy].blade;
         if blade == NONE { return; }
         if !self.chars[h].items.contains(&blade) {
@@ -411,7 +411,7 @@ impl State {
             self.chars[h].hp -= self.rng.uniform(40.0, 120.0);
             if self.chars[h].hp <= 0.0 {
                 let v = self.cycles[cy].villain.clone();
-                let t = format!("{} falls before {v}. {} fades from their hand; it will be born again.", self.who(h), HERO_MARK[0]);
+                let t = format!("{} falls before {v}. {} fades from their breast; it will be born again.", self.who(h), HERO_MARK[0]);
                 self.say(t, false);
                 self.chars[h].items.retain(|&i| i != blade);
                 let title = self.cycles[cy].title;

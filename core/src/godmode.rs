@@ -62,7 +62,30 @@ impl State {
         }
     }
 
+    /// Every id an act names must exist before the act touches the world, so a bad or hand-edited record fails
+    /// cleanly instead of panicking half way through.
+    fn check_ids(&self, act: &str, a: &Args) -> Result<(), String> {
+        let realm_pair = matches!(act, "declare_war" | "impose_peace");
+        let bounds: [(&str, usize); 10] = [
+            ("c", self.chars.len()), ("kid", self.realms.len()), ("realm", self.realms.len()), ("hid", self.houses.len()),
+            ("culture", self.cultures.len()), ("town", self.towns.len()), ("home", self.towns.len()), ("people", PEOPLES.len()),
+            ("a", if realm_pair { self.realms.len() } else { self.chars.len() }), ("b", if realm_pair { self.realms.len() } else { self.chars.len() }),
+        ];
+        for (k, len) in bounds {
+            match a.get(k) {
+                Some(v) if v.is_null() => {}
+                Some(v) => match v.as_u64() {
+                    Some(n) if (n as usize) < len => {}
+                    _ => return Err(format!("argument {k}: {v} is not a known id")),
+                },
+                None => {}
+            }
+        }
+        Ok(())
+    }
+
     pub fn god_act(&mut self, act: &str, a: &Args) -> Result<String, String> {
+        self.check_ids(act, a)?;
         let y = self.year;
         Ok(match act {
             "create_character" => {
@@ -88,7 +111,7 @@ impl State {
                 self.raise_level(c, level);
                 self.chars[c].gold = opt(a, "gold")?.unwrap_or(0.0);
                 let home: Option<usize> = opt(a, "home")?;
-                self.chars[c].home = home.unwrap_or_else(|| self.alive_towns_of(realm).into_iter().max_by(|&x, &z| self.towns[x].pop.partial_cmp(&self.towns[z].pop).unwrap()).unwrap_or(NONE));
+                self.chars[c].home = home.unwrap_or_else(|| self.alive_towns_of(realm).into_iter().max_by(|&x, &z| self.towns[x].pop.total_cmp(&self.towns[z].pop)).unwrap_or(NONE));
                 if opt::<bool>(a, "hero")?.unwrap_or(false) { self.start_hero(c, None); }
                 // where they come from and what they want, as the player wrote them (lives.rs)
                 if let Some(o) = opt::<String>(a, "origin")? { if let Some(k) = crate::lives::ORIGINS.iter().find(|x| **x == o) { self.chars[c].origin = k; } }
@@ -113,7 +136,7 @@ impl State {
                     match key.as_str() {
                         "prowess" => ch.prowess = v, "talent" => ch.talent = v.clamp(0.0, 10.0), "renown" => ch.renown = v, "gold" => ch.gold = v,
                         "stress" => ch.stress = v, "happy" => ch.happy = v, "health" => ch.health = v, "life" => ch.life = v,
-                        "level" => { let target = v as u32; if target > ch.level { self.raise_level(c, target); } else { let d = ch.level - target.max(1); ch.level = target.max(1); let last = ch.classes.last_mut().unwrap(); last.1 = last.1.saturating_sub(d).max(1); } }
+                        "level" => { let target = v as u32; if target > ch.level { self.raise_level(c, target); } else { let d = ch.level - target.max(1); ch.level = target.max(1); if let Some(last) = ch.classes.last_mut() { last.1 = last.1.saturating_sub(d).max(1); } } }
                         _ => return Err(format!("unknown stat {key}")),
                     }
                 }
@@ -214,7 +237,7 @@ impl State {
             "send_plague" => {
                 let (kid, great): (usize, bool) = (get(a, "kid")?, opt(a, "great")?.unwrap_or(true));
                 let towns = self.alive_towns_of(kid);
-                let Some(&src) = towns.iter().max_by(|&&x, &&z| self.towns[x].pop.partial_cmp(&self.towns[z].pop).unwrap()) else { return Ok("No towns there.".into()) };
+                let Some(&src) = towns.iter().max_by(|&&x, &&z| self.towns[x].pop.total_cmp(&self.towns[z].pop)) else { return Ok("No towns there.".into()) };
                 self.epidemics.push(Epidemic { name: format!("the Gods' {}", if great { "Scourge" } else { "Fever" }), start: y, fatality: if great { 0.5 } else { 0.15 },
                     spread: if great { 0.75 } else { 0.4 }, great, deaths: 0.0, towns: Default::default(), front: vec![(src, 0.3)], end: None });
                 let t = format!("A plague is sent upon {}, starting in {}.", self.realms[kid].name, self.towns[src].name);
@@ -268,7 +291,7 @@ impl State {
                 let mut dks: Vec<DKey> = self.alive_towns_of(kid).into_iter().filter(|&t| self.towns[t].landmass == lid).filter_map(|t| self.towns[t].duchy).filter(|d| Some(*d) != cd).collect();
                 dks.sort(); dks.dedup();
                 if dks.is_empty() { return Ok("Nothing there to break away.".into()); }
-                let leader = dks.iter().filter_map(|d| self.duchies.get(d)).map(|d| d.holder).filter(|&h| h != NONE).max_by(|&x, &z| self.chars[x].renown.partial_cmp(&self.chars[z].renown).unwrap());
+                let leader = dks.iter().filter_map(|d| self.duchies.get(d)).map(|d| d.holder).filter(|&h| h != NONE).max_by(|&x, &z| self.chars[x].renown.total_cmp(&self.chars[z].renown));
                 let leader = match leader { Some(l) => l, None => self.make_character(kid, y - 35, None, NONE, NONE, NONE) };
                 self.secede(kid, &dks, leader, 0);
                 let t = format!("The gods tear {} from {}.", self.map.lands[lid as usize].name, self.realms[kid].name);
@@ -277,12 +300,12 @@ impl State {
             "curse_house" => { let h: usize = get(a, "hid")?; self.curse_house(h, "the gods", "divine displeasure"); format!("{} is cursed.", self.houses[h].name) }
             "name_concord" => {
                 let c: usize = get(a, "c")?;
-                if self.chars[c].element.is_none() { self.chars[c].element = Some(ELEMENTS[0]); self.chars[c].bend = vec![(0, 25.0)]; }
+                if self.chars[c].element.is_none() { self.chars[c].element = Some(ELEMENTS[0]); self.chars[c].tongues = vec![(0, 25.0)]; }
                 self.chars[c].concord = true;
                 self.concord = c;
                 let e = ELEMENTS.iter().position(|x| Some(*x) == self.chars[c].element).unwrap_or(0);
                 let born = self.chars[c].born;
-                self.concord_line.push(crate::bending::ConcordLife { id: c, born, element: e, need: "the gods' choosing".into(), revealed: None, died: None, deeds: vec![] });
+                self.concord_line.push(crate::tongues::ConcordLife { id: c, born, element: e, need: "the gods' choosing".into(), revealed: None, died: None, deeds: vec![] });
                 let t = format!("The gods name {} the Concord.", self.full(c));
                 self.god_say(t)
             }

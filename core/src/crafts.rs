@@ -13,7 +13,7 @@ const SKILL_LEGACY: [(&str, &str); 19] = [("Smithing", "smith"), ("Enchanting", 
     ("Restoration", "arcane"), ("Conjuration", "arcane"), ("Illusion", "arcane"), ("Alteration", "arcane")];
 const FAME_WORD: [(&str, &str); 14] = [("artist", "artist"), ("scholar", "scholar"), ("Smithing", "smith"), ("Enchanting", "enchanter"), ("Alchemy", "alchemist"), ("Mercantile", "merchant"),
     ("Speech", "speaker"), ("Sneak", "thief"), ("Security", "thief"), ("Pickpocket", "thief"), ("assassin", "assassin"),
-    ("shinobi", "shinobi"), ("bender", "bender"), ("prophet", "prophet")];
+    ("shinobi", "shinobi"), ("element-speaker", "element-speaker"), ("prophet", "prophet")];
 const GREATEST_AT: f64 = 5000.0;
 
 pub fn rarity_of(bonus: f64) -> usize {
@@ -29,7 +29,7 @@ impl State {
         match self.chars[c].fame.iter_mut().find(|x| x.0 == specialty) { Some(x) => x.1 = after, None => self.chars[c].fame.push((specialty, after)) }
         self.chars[c].renown += amount * 0.5;
         let kind = SKILL_LEGACY.iter().find(|x| x.0 == specialty).map(|x| x.1)
-            .or(if ["assassin", "shinobi", "bender", "prophet", "concord"].contains(&specialty) { Some(specialty) } else { None });
+            .or(if ["assassin", "shinobi", "element-speaker", "prophet", "concord"].contains(&specialty) { Some(specialty) } else { None });
         if let Some(kind) = kind { self.gain_legacy(c, kind, amount * 0.5); }
         let Some(&(_, word)) = FAME_WORD.iter().find(|x| x.0 == specialty) else { return };
         for (at, text) in [(500.0, "known in their own country as a fine"), (2000.0, "spoken of across the land as a great")] {
@@ -59,6 +59,7 @@ impl State {
 
     pub fn give_item(&mut self, c: usize, it: usize, quiet: bool) {
         if self.items[it].rarity >= 3 { let lb = self.items[it].label(); self.life(c, "heroes", format!("Comes to bear {lb}.")); }
+        let before_tier = self.tier(&self.chars[c]);
         self.chars[c].items.push(it);
         self.items[it].bearers.push(c);
         let mut items = std::mem::take(&mut self.chars[c].items);
@@ -69,6 +70,7 @@ impl State {
             if k < self.realms.len() { self.realms[k].treasury.push(spare); }
         }
         self.chars[c].items = items;
+        self.tier_rose(c, before_tier);
         if !quiet && self.items[it].rarity >= 4 {
             let note = if self.items[it].note.is_empty() { String::new() } else { format!(": {}", self.items[it].note) };
             let t = format!("{} claims {}{note}.", self.who(c), self.items[it].label());
@@ -120,7 +122,7 @@ impl State {
     fn enchant(&mut self, ench: usize, it: usize) {
         let k = self.chars[ench].realm;
         let sk = self.skill_val(&self.chars[ench], skill_ix("Enchanting"));
-        let mut t = (0..ENCHANT_TIERS.len()).filter(|&i| sk >= ENCHANT_TIERS[i].1).last().unwrap_or(0);
+        let mut t = (0..ENCHANT_TIERS.len()).rfind(|&i| sk >= ENCHANT_TIERS[i].1).unwrap_or(0);
         while t >= 2 && self.realms[k].soulstones[t] == 0 { t -= 1; }
         if t >= 2 { self.realms[k].soulstones[t] -= 1; }
         let perks = self.chars[ench].perks.iter().filter(|p| p.0 == skill_ix("Enchanting")).count() as f64;
@@ -151,7 +153,7 @@ impl State {
             if self.realms[f].extinct { continue; }
             let mut towns = self.alive_towns_of(f);
             if towns.is_empty() { continue; }
-            towns.sort_by(|&a, &b| self.towns[b].pop.partial_cmp(&self.towns[a].pop).unwrap());
+            towns.sort_by(|&a, &b| self.towns[b].pop.total_cmp(&self.towns[a].pop));
             let members: Vec<usize> = self.living.iter().map(|&i| &self.chars[i]).filter(|c| c.alive && c.realm == f).map(|c| c.id).collect();
             let n = towns.len();
             for &(pname, cap, prim, _) in PROFESSIONS.iter() {
@@ -199,7 +201,7 @@ impl State {
                 }
                 "enchanter" => {
                     let plain: Vec<usize> = self.realms[k].market.iter().copied().filter(|&it| self.items[it].enchants.is_empty()).collect();
-                    if let Some(&best) = plain.iter().max_by(|&&a, &&b| self.items[a].bonus.partial_cmp(&self.items[b].bonus).unwrap()) { self.enchant(i, best); }
+                    if let Some(&best) = plain.iter().max_by(|&&a, &&b| self.items[a].bonus.total_cmp(&self.items[b].bonus)) { self.enchant(i, best); }
                 }
                 "alchemist" => {
                     let sk = self.skill_val(&self.chars[i], skill_ix("Alchemy"));
@@ -222,7 +224,7 @@ impl State {
         for f in 0..self.realms.len() {
             if self.realms[f].extinct { continue; }
             let mut m = std::mem::take(&mut self.realms[f].market);
-            m.sort_by(|&a, &b| self.items[b].bonus.partial_cmp(&self.items[a].bonus).unwrap());
+            m.sort_by(|&a, &b| self.items[b].bonus.total_cmp(&self.items[a].bonus));
             m.truncate(30);
             self.realms[f].market = m;
             if !self.realms[f].made.is_empty() {
@@ -238,17 +240,17 @@ impl State {
         self.market();
     }
 
-    /// Heroes, shinobi, benders and the great of each people buy from their own people's market.
+    /// Heroes, shinobi, element-speakers and the great of each people buy from their own people's market.
     fn market(&mut self) {
         let mut buyers: Vec<usize> = self.living.iter().map(|&i| &self.chars[i]).filter(|c| c.alive && c.gold > 50.0 && (c.hero || c.ruled.is_some() || c.clan != NONE || c.element.is_some())).map(|c| c.id).collect();
-        buyers.sort_by(|&a, &b| self.chars[b].gold.partial_cmp(&self.chars[a].gold).unwrap());
+        buyers.sort_by(|&a, &b| self.chars[b].gold.total_cmp(&self.chars[a].gold));
         for c in buyers {
             let k = self.chars[c].realm;
             if k >= self.realms.len() { continue; }
             let worst = if self.chars[c].items.len() >= 4 { self.chars[c].items.iter().map(|&i| self.items[i].bonus).fold(f64::MAX, f64::min) } else { 0.0 };
             let gold = self.chars[c].gold;
             let best = self.realms[k].market.iter().copied().filter(|&it| self.items[it].value <= gold && self.items[it].bonus > worst + 0.02)
-                .max_by(|&a, &b| self.items[a].bonus.partial_cmp(&self.items[b].bonus).unwrap());
+                .max_by(|&a, &b| self.items[a].bonus.total_cmp(&self.items[b].bonus));
             let Some(it) = best else { continue };
             self.realms[k].market.retain(|&x| x != it);
             let (value, maker, ench) = (self.items[it].value, self.items[it].maker, self.items[it].enchanter);

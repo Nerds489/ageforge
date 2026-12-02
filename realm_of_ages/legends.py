@@ -3,7 +3,7 @@
 When a great power dies with spiritual force behind it (a calamity, a Wyrm-Sovereign, a lich, a tyrant, a
 betrayed hero), it may lay a curse: on a bloodline, on the land, on a weapon, on a hunter's line, or the
 greatest of them, a curse of return. A returning one swears to come back in every age on its continent to
-claim a relic it was denied. Each time, a hero bearing the Hero's Mark and a royal child with the Sealing Light
+claim a relic it was denied. Each time, a hero bearing the Oath-Scar and a royal child with the Unblinking Sight
 are born to answer it, and only the weapon sworn against it can seal it again. If the hero fails, the
 returned one takes the relic and the throne, and the land around it withers until a hero comes.
 
@@ -362,7 +362,7 @@ def on_birth(realm, kid):
         if cy.hero is None:
             cy.hero = kid.id
             kid.marks = getattr(kid, "marks", []) + [HERO_MARK]
-            realm.say(f"A child, {kid.name}, is born on {land_name(realm, cy.landmass)} with {HERO_MARK} on their "
+            realm.say(f"A child, {kid.name}, is born on {land_name(realm, cy.landmass)} with {HERO_MARK} over their "
                       f"hand. The old songs of {cy.villain} are sung again.", minor=True)
             cy.age["hero"] = kid.id
         elif cy.seer is None:
@@ -447,7 +447,7 @@ def ret(realm, cy):
     seer = realm.chars.get(cy.seer)
     realm.say(f"**{cy.villain} returns** to {land_name(realm, cy.landmass)}, {cy.title}, in the {ordinal(n)} age of "
               f"the curse. It seeks {cy.relic.name}."
-              + (f" {realm.who(hero)} bears {HERO_MARK}." if hero else " No one bearing the Hero's Mark has been born.")
+              + (f" {realm.who(hero)} bears {HERO_MARK}." if hero else " No one bearing the Oath-Scar has been born.")
               + (f" {realm.who(seer)} carries {SEER_GIFT}." if seer else ""))
     myth(realm, f"The {ordinal(n)} return of {cy.villain}", f"In year {realm.year} {cy.villain} came back to "
          f"{land_name(realm, cy.landmass)}.")
@@ -458,7 +458,7 @@ def ordinal(n):
 
 
 def hero_strikes(realm, cy, hero, seer):
-    """The marked hero must find the sworn blade, then face the returned one; the seer's light weakens it."""
+    """The marked hero must find the sworn blade, then face the returned one; the seer's sight holds it."""
     rng = realm.rng
     y = realm.year
     if hero is None:
@@ -467,7 +467,7 @@ def hero_strikes(realm, cy, hero, seer):
         return
     if not hero.hero:
         from .heroes import start_hero
-        start_hero(realm, hero, f"takes up the road, {HERO_MARK} burning on their hand")
+        start_hero(realm, hero, f"takes up the road, {HERO_MARK} burning over their heart")
     blade = cy.blade
     if blade is None:
         return
@@ -489,7 +489,7 @@ def hero_strikes(realm, cy, hero, seer):
     else:
         hero.hp -= rng.uniform(40, 120)
         if hero.hp <= 0:
-            realm.say(f"{realm.who(hero)} falls before {cy.villain}. {HERO_MARK} fades from their hand; it will "
+            realm.say(f"{realm.who(hero)} falls before {cy.villain}. {HERO_MARK} fades from their breast; it will "
                       f"be born again.")
             realm.kill(hero, f"fell before {cy.villain}, {cy.title}")
             if blade in hero.items:

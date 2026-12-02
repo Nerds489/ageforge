@@ -1,7 +1,8 @@
 //! Ageforge: the Realm of Ages, played in the terminal.
 //!
 //!     ageforge                                   the game
-//!     ageforge run --years 1000 --seed 7 --dir D  run without the interface (resumes the world in D if there is one)
+//!     ageforge run --years 1000 --seed 7 --dir D  run without the interface (resumes the world in D if there is one;
+//!                                                --fresh starts it again, and only a folder holding a world is cleared)
 
 mod books;
 mod events;
@@ -12,19 +13,27 @@ mod session;
 mod sheet;
 mod ui;
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 fn arg(args: &[String], name: &str) -> Option<String> { args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned()) }
 
-fn main() -> std::io::Result<()> {
+fn main() {
     let args: Vec<String> = std::env::args().collect();
-    match args.get(1).map(|s| s.as_str()) {
+    let r = match args.get(1).map(|s| s.as_str()) {
         Some("run") => batch(&args),
         Some("--help") | Some("-h") => { println!("ageforge                  play\nageforge run --years N --seed S --dir D [--fresh] [--width W --height H]"); Ok(()) }
         _ => ui::run(),
+    };
+    if let Err(e) = r {
+        eprintln!("ageforge: {e}");
+        std::process::exit(1);
     }
 }
+
+/// Print a progress line; a closed pipe (the output piped into `head`) is not a reason to stop the world.
+macro_rules! say { ($($t:tt)*) => { let _ = writeln!(std::io::stdout(), $($t)*); } }
 
 /// Years without the interface: the chronicle, the books, a map each century and a decade log.
 fn batch(args: &[String]) -> std::io::Result<()> {
@@ -34,12 +43,31 @@ fn batch(args: &[String]) -> std::io::Result<()> {
     let height: usize = arg(args, "--height").and_then(|v| v.parse().ok()).unwrap_or(270);
     let dir = PathBuf::from(arg(args, "--dir").unwrap_or_else(|| "realm_run".into()));
     let fresh = args.iter().any(|a| a == "--fresh");
-    let s = if dir.join("meta.json").exists() && !fresh {
+    if !(16..=4096).contains(&width) || !(16..=4096).contains(&height) {
+        return Err(std::io::Error::other(format!("a world is between 16 and 4096 cells a side, not {width} x {height}")));
+    }
+    if dir.exists() && !dir.is_dir() {
+        return Err(std::io::Error::other(format!("{} is a file, not a folder; choose a folder for the world", dir.display())));
+    }
+    let is_world = session::is_world_dir(&dir);
+    if !is_world && dir.join("meta.json").exists() {
+        return Err(std::io::Error::other(format!(
+            "{} has a meta.json this game cannot read as a world (damaged, or another program's); nothing was changed. \
+             Move it aside, or choose a new folder", dir.display())));
+    }
+    let s = if is_world && !fresh {
         let s = session::Session::load(&dir).map_err(std::io::Error::other)?;
-        println!("resumed at year {}", s.year_now.load(Ordering::SeqCst));
+        say!("resumed at year {}", s.year_now.load(Ordering::SeqCst));
         s
     } else {
-        let _ = std::fs::remove_dir_all(&dir);
+        // Only a folder that holds a world is ever cleared, and only when --fresh asks for it. Anything else that
+        // is already there and not empty is left alone.
+        if is_world {
+            session::clear_world_dir(&dir)?;
+        } else if std::fs::read_dir(&dir).map(|mut d| d.next().is_some()).unwrap_or(false) {
+            return Err(std::io::Error::other(format!(
+                "{} is not empty and holds no world (no meta.json); choose a new folder", dir.display())));
+        }
         let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "world".into());
         session::Session::create(&dir, &name, seed, width, height)?
     };
@@ -54,11 +82,11 @@ fn batch(args: &[String]) -> std::io::Result<()> {
                 let towns = st.towns.iter().filter(|t| t.alive).count();
                 let pop: f64 = st.towns.iter().filter(|t| t.alive).map(|t| t.pop).sum();
                 let realms = st.realms.iter().filter(|k| !k.extinct).count();
-                println!("year {:5}  pop={pop:.0} in {towns} towns  realms={realms}  wars={}  ({:.0} yr/s)", st.year, st.wars.len(), st.year as f64 / t0.elapsed().as_secs_f64().max(1e-9));
+                say!("year {:5}  pop={pop:.0} in {towns} towns  realms={realms}  wars={}  ({:.0} yr/s)", st.year, st.wars.len(), st.year as f64 / t0.elapsed().as_secs_f64().max(1e-9));
                 last = y;
             }
         }
     }
-    println!("stopped at year {}; outputs in {}", s.year_now.load(Ordering::SeqCst), dir.display());
+    say!("stopped at year {}; outputs in {}", s.year_now.load(Ordering::SeqCst), dir.display());
     Ok(())
 }

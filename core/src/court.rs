@@ -42,7 +42,7 @@ impl State {
         for (a, p) in pool.iter_mut().enumerate() { *p = self.chars[c].attrs[a]; }
         for p in [self.chars[c].father, self.chars[c].mother] {
             if p == NONE { continue; }
-            let best = (0..5).max_by(|&a, &b| self.chars[p].attrs[a].partial_cmp(&self.chars[p].attrs[b]).unwrap()).unwrap();
+            let best = (0..5).max_by(|&a, &b| self.chars[p].attrs[a].total_cmp(&self.chars[p].attrs[b])).unwrap();
             pool[best] += 2.0;
         }
         let mut best = (f64::MIN, 0);
@@ -107,12 +107,12 @@ impl State {
                 let t = format!("**A royal court.** {} gathers a royal court at {place}.", self.who(r));
                 self.say(t, false);
             }
-            let focus = (0..5).max_by(|&a, &b| self.chars[r].attr(a, y).partial_cmp(&self.chars[r].attr(b, y)).unwrap()).unwrap();
+            let focus = (0..5).max_by(|&a, &b| self.chars[r].attr(a, y).total_cmp(&self.chars[r].attr(b, y))).unwrap();
             let realm = &mut self.realms[k];
             let revenue = realm.income * realm.tax_now * realm.collect;
             let ct = realm.court.as_mut().unwrap();
             ct.kind = ["Diplomatic", "Warlike", "Administrative", "Intrigue", "Scholarly"][focus];
-            let cost = 1.0 + ct.amen.iter().map(|&v| (v as f64).powf(1.5)).sum::<f64>() / 4.0 * 0.08 * revenue;
+            let cost = (1.0f64).min(crate::stewardship::COURT_FLOOR_SHARE * revenue) + ct.amen.iter().map(|&v| (v as f64).powf(1.5)).sum::<f64>() / 4.0 * 0.08 * revenue;
             realm.gold -= cost;
             self.books.push((k, "court", -cost, String::new(), NONE));
             if realm.gold > cost * 6.0 { let i = (0..4).min_by_key(|&a| ct.amen[a]).unwrap(); ct.amen[i] = (ct.amen[i] + 1).min(5); }
@@ -133,7 +133,7 @@ impl State {
                     "Master of the Hunt" => c.skills[skill_ix("Archery")] + c.skills[skill_ix("Beast Taming")],
                     "Court Poet" => c.attr(5, y) * 5.0, "Royal Architect" => c.attr(2, y) * 5.0, "Antiquarian" => c.attr(4, y) * 4.0,
                     "Court Tutor" => c.attr(4, y) * 3.0 + c.attr(0, y) * 2.0, _ => self.eff_prowess(c) * 2.0 } };
-                let best = *cands.iter().max_by(|&&a, &&b| score(&self.chars[a]).partial_cmp(&score(&self.chars[b])).unwrap()).unwrap();
+                let best = *cands.iter().max_by(|&&a, &&b| score(&self.chars[a]).total_cmp(&score(&self.chars[b]))).unwrap();
                 self.realms[k].court.as_mut().unwrap().pos.push((pos, best));
                 used.push(best);
                 let t = format!("{pos} of {} from year {y}", self.realms[k].name);
@@ -196,7 +196,7 @@ impl State {
             if !smiths.is_empty() && self.realms[k].gold > 150.0 {
                 let sm = *smiths.iter().max_by(|&&a, &&b| {
                     let s = |c: usize| self.chars[c].skills[skill_ix("Smithing")] + self.chars[c].skills[skill_ix("Enchanting")];
-                    s(a).partial_cmp(&s(b)).unwrap()
+                    s(a).total_cmp(&s(b))
                 }).unwrap();
                 let smith = self.chars[sm].skills[skill_ix("Smithing")];
                 let nm = self.master_name();
@@ -242,10 +242,10 @@ impl State {
             let rate = 0.05 * mult * (20.0 / ((adult - 6) as f64).max(10.0));
             for &par in &parents {
                 let mut top: Vec<(f64, usize)> = self.chars[par].skills.iter().enumerate().map(|(s, &v)| (v, s)).collect();
-                top.sort_by(|a, b| b.partial_cmp(a).unwrap());
+                top.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
                 for &(v, s) in top.iter().take(4) { if v > self.chars[i].skills[s] { let d = (v - self.chars[i].skills[s]) * rate; self.chars[i].skills[s] += d; } }
                 let mut at: Vec<usize> = (0..8).collect();
-                at.sort_by(|&a, &b| self.chars[par].attributes[b].partial_cmp(&self.chars[par].attributes[a]).unwrap());
+                at.sort_by(|&a, &b| self.chars[par].attributes[b].total_cmp(&self.chars[par].attributes[a]));
                 for &a in at.iter().take(2) {
                     let (pv, cv) = (self.chars[par].attributes[a], self.chars[i].attributes[a]);
                     if pv > cv { self.chars[i].attributes[a] += ((pv - cv) * rate).floor().max(1.0); }
@@ -272,7 +272,7 @@ impl State {
         self.educate(c);
         let years = self.chars[c].practice;
         if years > 0 && !parents.is_empty() {
-            let best = (0..self.chars[c].skills.len()).max_by(|&a, &b| self.chars[c].skills[a].partial_cmp(&self.chars[c].skills[b]).unwrap());
+            let best = (0..self.chars[c].skills.len()).max_by(|&a, &b| self.chars[c].skills[a].total_cmp(&self.chars[c].skills[b]));
             self.chars[c].trained_in = best;
         }
         self.choose_ambition(c);

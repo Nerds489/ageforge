@@ -68,7 +68,7 @@ impl State {
             if self.guilds_soc[gi].members.is_empty() { continue; }
             let kind = self.guilds_soc[gi].kind;
             let mut ranked: Vec<(f64, usize)> = self.guilds_soc[gi].members.iter().map(|&m| (self.guild_score(m, kind), m)).collect();
-            ranked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+            ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
             for &(sc, c) in &ranked { self.chars[c].guild_rank = Some(GUILD_RANKS[((sc / 22.0) as usize).min(4)]); }
             let top = ranked[0].1;
             if self.guilds_soc[gi].master != top {
@@ -88,7 +88,7 @@ impl State {
     }
 
     pub fn faith_of_town(&self, t: usize) -> usize {
-        self.towns[t].faith.iter().max_by(|a, b| a.1.partial_cmp(&b.1).unwrap()).map(|f| f.0).unwrap_or(self.realms[self.towns[t].realm].faith)
+        self.towns[t].faith.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|f| f.0).unwrap_or(self.realms[self.towns[t].realm].faith)
     }
 
     pub fn crime_year(&mut self) {
@@ -164,7 +164,7 @@ impl State {
             self.say(t, true);
             return;
         }
-        let &(it, treasury) = targets.iter().max_by(|a, b| self.items[a.0].bonus.partial_cmp(&self.items[b.0].bonus).unwrap()).unwrap();
+        let &(it, treasury) = targets.iter().max_by(|a, b| self.items[a.0].bonus.total_cmp(&self.items[b.0].bonus)).unwrap();
         if treasury { self.realms[k].treasury.retain(|&x| x != it); } else { self.realms[k].market.retain(|&x| x != it); }
         self.give_item(c, it, true);
         let b = self.items[it].bonus;
@@ -236,7 +236,8 @@ impl State {
         let r = self.realms[self.towns[home].realm].ruler;
         let bounty = self.chars[c].bounty;
         if (r != NONE && self.chars[r].has_trait("cruel")) || bounty > 1500.0 {
-            let t = format!("{}, wanted for {} gold, is taken by the watch of {} and hanged.", self.who(c), crate::economy::thousands(bounty), self.towns[home].name);
+            let wanted = if bounty >= 1.0 { format!(", wanted for {} gold,", crate::economy::thousands(bounty)) } else { String::new() };
+            let t = format!("{}{wanted} is taken by the watch of {} and hanged.", self.who(c), self.towns[home].name);
             self.say(t, bounty < 1000.0);
             let why = format!("was hanged in {}", self.towns[home].name);
             self.kill(c, why);
@@ -252,7 +253,7 @@ impl State {
         let y = self.year;
         let realm = self.chars[h].realm;
         let target = self.living.iter().map(|&i| &self.chars[i]).filter(|c| c.alive && c.realm == realm && matches!(c.profession, Some("thief") | Some("assassin") | Some("bandit"))
-            && c.bounty > 50.0 && c.jailed_until <= y).max_by(|a, b| a.bounty.partial_cmp(&b.bounty).unwrap()).map(|c| c.id);
+            && c.bounty > 50.0 && c.jailed_until <= y).max_by(|a, b| a.bounty.total_cmp(&b.bounty)).map(|c| c.id);
         let Some(c) = target else { return 0.0 };
         let evade = self.skill_val(&self.chars[c], skill_ix("Sneak")) * 10.0 + self.chars[c].level as f64 * 20.0;
         self.use_skill(h, skill_ix("Sneak"), 0.5);
@@ -314,7 +315,7 @@ impl State {
                 let pop = self.towns[t].pop;
                 for &(rid, sh) in &self.towns[t].faith { match shares.iter_mut().find(|x| x.0 == rid) { Some(x) => x.1 += sh * pop, None => shares.push((rid, sh * pop)) } }
             }
-            let Some(&(major, _)) = shares.iter().max_by(|a, b| a.1.partial_cmp(&b.1).unwrap()) else { continue };
+            let Some(&(major, _)) = shares.iter().max_by(|a, b| a.1.total_cmp(&b.1)) else { continue };
             if major != self.realms[k].faith {
                 let t = format!("{} is now the faith of most of {}.", self.religions[major].name, self.realms[k].name);
                 self.say(t, false);

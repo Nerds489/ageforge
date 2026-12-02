@@ -139,7 +139,7 @@ impl State {
             // natural philosophy turns on what its author knows best
             let field = if kind == "philosophy" {
                 let sk = &self.chars[c].skills;
-                let top = (0..sk.len()).max_by(|&a, &b| sk[a].partial_cmp(&sk[b]).unwrap()).unwrap_or(0);
+                let top = (0..sk.len()).max_by(|&a, &b| sk[a].total_cmp(&sk[b])).unwrap_or(0);
                 match SKILLS[top] {
                     "Restoration" => "medicine", "Alchemy" | "Enchanting" => "alchemy", "Navigation" | "Seamanship" => "astronomy",
                     "Smithing" | "Heavy Armor" | "Block" => "engineering", "Mercantile" => "mathematics", "Beast Taming" => "agronomy",
@@ -182,7 +182,7 @@ impl State {
                     opts[self.rng.integers(0, 3) as usize].to_string()
                 }
                 "treatise" => {
-                    let best = (0..self.chars[c].skills.len()).max_by(|&a, &b| self.chars[c].skills[a].partial_cmp(&self.chars[c].skills[b]).unwrap()).unwrap_or(14);
+                    let best = (0..self.chars[c].skills.len()).max_by(|&a, &b| self.chars[c].skills[a].total_cmp(&self.chars[c].skills[b])).unwrap_or(14);
                     format!("On {}", SKILLS[best])
                 }
                 "chronicle" => format!("The Chronicle of {}", title_case(&self.realms[k].name)),
@@ -196,7 +196,7 @@ impl State {
             let title = if self.works.iter().any(|w| w.title == title) { format!("{title} of {mn}") } else { title };
             let subject = if kind == "theology" { format!("the teachings of {}", self.religions[faith.min(self.religions.len() - 1)].name) }
                 else if kind == "philosophy" { format!("{field}, as its author reasoned it out") }
-                else if kind == "treatise" { format!("the craft its author mastered") } else if kind == "chronicle" { format!("the history of {} up to year {y}", self.realms[k].name) } else { subject };
+                else if kind == "treatise" { "the craft its author mastered".to_string() } else if kind == "chronicle" { format!("the history of {} up to year {y}", self.realms[k].name) } else { subject };
             let w = self.add_work(kind, title.clone(), c, subject, q, k, town);
             self.works[w].hero = if kind == "epic" { hero } else { NONE };
             self.works[w].faith = if kind == "theology" { faith } else { NONE };
@@ -206,7 +206,7 @@ impl State {
                 let at = if town != NONE { town } else { self.capital_of(k) };
                 if at != NONE { self.works[w].copies.push(at); }
                 if kind == "treatise" {
-                    let best = (0..self.chars[c].skills.len()).max_by(|&a, &b| self.chars[c].skills[a].partial_cmp(&self.chars[c].skills[b]).unwrap()).unwrap_or(14);
+                    let best = (0..self.chars[c].skills.len()).max_by(|&a, &b| self.chars[c].skills[a].total_cmp(&self.chars[c].skills[b])).unwrap_or(14);
                     self.works[w].sector = match SKILLS[best] { "Smithing" | "Enchanting" | "Alchemy" => 2, "Mercantile" | "Speech" => 3, "Restoration" => 4,
                         "Destruction" | "Conjuration" | "Illusion" | "Alteration" => 6, "Seamanship" | "Navigation" => 3, "Beast Taming" => 0, _ => 5 };
                 }
@@ -223,7 +223,7 @@ impl State {
             self.life(c, "culture", format!("Finishes {title}, a {kind}."));
             if kind == "epic" && hero != NONE && self.chars[hero].alive {
                 // a hero sung is a hero remembered: the song carries their deeds into their line's legacy
-                let top = self.chars[hero].legacy.iter().max_by(|a, b| a.1.partial_cmp(&b.1).unwrap()).map(|x| x.0).unwrap_or(0);
+                let top = self.chars[hero].legacy.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0).unwrap_or(0);
                 self.gain_legacy(hero, LEGACY_KINDS[top], q * 3.0);
                 self.chars[hero].renown += q;
             }
@@ -259,10 +259,13 @@ impl State {
         let g = gene("artistic");
         // work on what is already building
         for p in (0..self.monument_works.len()).rev() {
+            let line = self.credit_line(self.monument_works[p].0);
             let (k, at, _, _, _, _, ref mut left, ref mut stalled) = self.monument_works[p];
             let pay = (self.realms[k].income * 0.15).min(*left);
             let alive = !self.realms[k].extinct && self.towns[at].alive && self.towns[at].realm == k;
-            if alive && self.realms[k].gold > -0.5 * self.realms[k].income {
+            // with coin the masons are paid only as far as the crown's credit runs; before coin, as far as its people's patience
+            let afford = match line { Some(line) => self.realms[k].gold - pay >= -line, None => self.realms[k].gold > -0.5 * self.realms[k].income };
+            if alive && afford {
                 *left -= pay;
                 self.realms[k].gold -= pay;
                 self.books.push((k, "monuments", -pay, String::new(), NONE));
@@ -294,7 +297,7 @@ impl State {
             let cost = 120.0 + 15.0 * self.alive_towns_of(k).len() as f64;
             if self.realms[k].income < cost / 8.0 || self.realms[k].gold < 0.0 || self.rng.random() > 0.03 { continue; }
             let builder = self.living.iter().copied().filter(|&i| { let c = &self.chars[i]; c.alive && c.realm == k && c.has(g) && c.adult(y) })
-                .max_by(|&a, &b| self.chars[a].attr(4, y).partial_cmp(&self.chars[b].attr(4, y)).unwrap());
+                .max_by(|&a, &b| self.chars[a].attr(4, y).total_cmp(&self.chars[b].attr(4, y)));
             let Some(b) = builder else { continue };
             let (stem, subject, _) = self.subject_for(k, NONE);
             if stem.starts_with("the likeness") || stem.starts_with("the hills") { continue; } // nothing yet worth the stone
@@ -349,7 +352,7 @@ impl State {
             let house = self.works[w].house;
             let mut next = self.heir_of(h);
             if next == NONE || !self.chars[next].alive || (house != NONE && self.chars[next].house != house) {
-                next = self.living.iter().copied().filter(|&i| self.chars[i].alive && self.chars[i].house == house).max_by(|&a, &b| self.chars[a].renown.partial_cmp(&self.chars[b].renown).unwrap()).unwrap_or(NONE);
+                next = self.living.iter().copied().filter(|&i| self.chars[i].alive && self.chars[i].house == house).max_by(|&a, &b| self.chars[a].renown.total_cmp(&self.chars[b].renown)).unwrap_or(NONE);
             }
             if next == NONE {
                 self.works[w].lost = Some(self.year);
@@ -373,7 +376,7 @@ impl State {
         for w in 0..self.works.len() {
             let kind = self.works[w].kind;
             if kind == "heirloom" { continue; }
-            if let Some(_) = self.works[w].lost {
+            if self.works[w].lost.is_some() {
                 // lost works lie in the ruins of the town they burned with, until someone clears it
                 let r = self.works[w].ruin;
                 if r != NONE && self.ruins[r].conquered == Some(y) {

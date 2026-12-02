@@ -23,7 +23,7 @@ the third and fourth tiers, a wraith's ash for the fifth and sixth, a demon's ho
 dragon's scale for the ninth and tenth. So hunting monsters is a trade, and a realm without hunters cannot write
 high magic. Scrolls arm hosts and walls, and sell abroad.
 
-THE WARDENS' HALL. Monster hunters are licensed by seal, from the Ash Seal to the Sun Seal, by their deeds. A town
+THE WARDENS' HALL. Heroes who hunt monsters hold seals, from the Ash Seal to the Sun Seal, by their deeds. A town
 threatened by a monster posts a bounty; the slayer collects it, and a dragon's hoard goes back into the world.
 
 MONSTERS AND THE ECONOMY. Every monster casts a shadow: fields near a lair go untended and roads go unused. A raid

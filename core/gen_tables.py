@@ -139,7 +139,7 @@ nums("LEGACY_LEVELS", data.LEGACY_LEVELS); nums("HOUSE_LEGACY_LEVELS", data.HOUS
 nums("LEVEL_CAP_T", [data.LEVEL_CAP, data.BLOOD_LEVEL_CAP])
 
 from realm_of_ages import characters as _ch, arcana as _ar  # noqa: E402
-strs("BORROWED", sorted(_ch.BORROWED)); strs("GIFTS", list(_ar.GIFTS)); nums("GIFT_CHANCE", [_ar.GIFT_CHANCE])
+out.append("pub const BORROWED: [u64; %d] = [%s];" % (len(_ch.BORROWED), ", ".join("0x%016x" % h for h in sorted(_ch.BORROWED)))); strs("GIFTS", list(_ar.GIFTS)); nums("GIFT_CHANCE", [_ar.GIFT_CHANCE])
 out.append("pub const COLORS: [[u8; 3]; 4] = [%s];" % ", ".join("[%d, %d, %d]" % c for c in data.COLORS))
 strs("SUCCESSION", data.SUCCESSION)
 
@@ -242,17 +242,17 @@ out.append("pub const DUNGEON_KINDS: [(&str, &[&str], &[&str]); %d] = [%s];" % (
 strs("CYCLE_TITLES", data2.CYCLE_TITLES); strs("OATH_A", data2.OATH_A)
 out.append("pub const LEGEND_MATERIALS: [(&str, &str); %d] = [%s];" % (len(data2.LEGEND_MATERIALS), ", ".join(f"({rs_str(k)}, {rs_str(v)})" for k, v in data2.LEGEND_MATERIALS.items())))
 
-# ---- beasts, bending, shinobi, the sea
+# ---- beasts, the Four Tongues, shinobi, the sea
 out.append("pub const BEASTS: [(&str, f64, f64, f64); %d] = [%s];" % (len(data2.BEASTS), ", ".join(f"({rs_str(k)}, {f(a)}, {f(b)}, {f(c)})" for k, (a, b, c) in data2.BEASTS.items())))
 out.append("pub const MERGED: [(&str, &str); %d] = [%s];" % (len(data.MERGED), ", ".join(f"({rs_str(k)}, {rs_str(v)})" for k, v in data.MERGED.items())))
 strs("ELEMENTS", data2.ELEMENTS)
 out.append("pub const ELEMENT_GENE: [&str; 4] = [%s];" % ", ".join(rs_str(data2.ELEMENT_GENE[e]) for e in data2.ELEMENTS))
 out.append("pub const TRIBES: [&str; 4] = [%s];" % ", ".join(rs_str(data2.TRIBES[e]) for e in data2.ELEMENTS))
-out.append("pub const BEND_FORMS: [([&str; 4], [&str; 2]); 4] = [%s];" % ", ".join(
-    f"([{', '.join(rs_str(x) for x in data2.BEND_FORMS[e][0])}], [{', '.join(rs_str(x) for x in data2.BEND_FORMS[e][1])}])" for e in data2.ELEMENTS))
-strs("BEND_TIER_NAMES", data2.BEND_TIER_NAMES); strs("CONCORD", [data2.CONCORD])
+out.append("pub const TONGUE_FORMS: [([&str; 4], [&str; 2]); 4] = [%s];" % ", ".join(
+    f"([{', '.join(rs_str(x) for x in data2.TONGUE_FORMS[e][0])}], [{', '.join(rs_str(x) for x in data2.TONGUE_FORMS[e][1])}])" for e in data2.ELEMENTS))
+strs("TONGUE_TIER_NAMES", data2.TONGUE_TIER_NAMES); strs("CONCORD", [data2.CONCORD])
 strs("SHINOBI_CLANS", data2.SHINOBI_CLANS); strs("SHINOBI_RANKS", data2.SHINOBI_RANKS); strs("SHINOBI_HEAD", [data2.SHINOBI_HEAD])
-out.append("pub const NATURES: [(&str, [&str; 5]); %d] = [%s];" % (len(data2.NATURES), ", ".join(f"({rs_str(k)}, [{', '.join(rs_str(x) for x in v)}])" for k, v in data2.NATURES.items())))
+out.append("pub const CURRENTS: [(&str, [&str; 5]); %d] = [%s];" % (len(data2.CURRENTS), ", ".join(f"({rs_str(k)}, [{', '.join(rs_str(x) for x in v)}])" for k, v in data2.CURRENTS.items())))
 out.append("pub const SHINOBI_ARTS: [(&str, [&str; 5]); %d] = [%s];" % (len(data2.ARTS), ", ".join(f"({rs_str(k)}, [{', '.join(rs_str(x) for x in v)}])" for k, v in data2.ARTS.items())))
 out.append("pub const SHINOBI_EYES: [(&str, &str); %d] = [%s];" % (len(data2.SHINOBI_EYES), ", ".join(f"({rs_str(k)}, {rs_str(v)})" for k, v in data2.SHINOBI_EYES.items())))
 strs("SUMMON_PACTS", data2.SUMMON_PACTS)

@@ -3,7 +3,7 @@
 From the age of six until they come of age, a child of notable parents may practise, year by year, whatever
 their parents were best at: their best skills, their strongest attributes, their gifts for war or rule or
 lore. Diligent children practise nearly every year, lazy ones seldom. Each year of practice closes part of the
-gap between child and parent. A child marked by fate (the Hero's Mark, the Sealing Light) is drilled twice as
+gap between child and parent. A child marked by fate (the Oath-Scar, the Unblinking Sight) is drilled twice as
 hard by old masters who know what is coming, and comes of age already spoken of: renown and fame in proportion
 to the years they put in."""
 from .characters import gain_xp

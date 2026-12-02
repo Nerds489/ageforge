@@ -53,9 +53,9 @@ PROF_SKILL = {"smith": "Smithing", "enchanter": "Enchanting", "alchemist": "Alch
               "merchant": "Mercantile", "captain": "Navigation", "priest": "Speech", "tamer": "Beast Taming"}
 SECTOR_BUILDING = {"farm": "Mill and Granary", "mine": "Mine Works", "craft": "Workshops", "trade": "Market Hall",
                    "clergy": "School", "arcane": "Arcane College"}
-MINERAL = {"stone", "copper", "iron", "gold", "silver", "gems", "mithril", "adamantine ore", "salt",
+MINERAL = {"stone", "copper", "iron", "gold", "silver", "gems", "brightsilver", "adamantine ore", "salt",
            "dragonbone fossils", "mana crystals"}
-MATERIAL = {"iron", "copper", "timber", "mithril", "adamantine ore", "ancient wood", "furs", "silk", "ivory", "amber"}
+MATERIAL = {"iron", "copper", "timber", "brightsilver", "adamantine ore", "ancient wood", "furs", "silk", "ivory", "amber"}
 BULLION = {"gold": 0.6, "silver": 0.25}
 VELOCITY = 4.0
 STAGES = ["barter", "coin", "credit"]

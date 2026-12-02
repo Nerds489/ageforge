@@ -37,10 +37,13 @@ def awaken(realm, c, why):
     if not c.latent:
         return None
     g = sorted(c.latent)[int(realm.rng.integers(len(c.latent)))]
+    before_tier = c.tier()
     c.latent.discard(g)
     c.genetic.add(g)
     apply_gene(c, g)
     realm.say(f"**The {g.replace('blood', ' blood')} wakes in {realm.who(c)}** {why}. It {POWER_GENES[g]}.")
+    if c.tier() > before_tier:
+        realm.on_new_tier(c, c.tier())
     realm.awakenings.append((realm.year, c.id, g))
     return g
 

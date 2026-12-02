@@ -24,9 +24,9 @@ use crate::god;
 use crate::kit::*;
 use crate::session::{list_worlds, Session, PRESETS, SIZES};
 
-const TABS: [&str; 10] = ["Realms", "Chronicle", "Transactions", "Economy", "Guild", "Wars", "People", "Tracked", "Map", "Books"];
-const BOOKS: [&str; 15] = ["summary.md", "realms.md", "dynasties.md", "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md",
-                           "society.md", "works.md", "dungeons.md", "bestiary.md", "calibration.md", "tracked.md"];
+const TABS: [&str; 11] = ["Realms", "Chronicle", "Transactions", "Economy", "Guild", "Wars", "People", "Tracked", "Map", "Books", "Minds"];
+const BOOKS: [&str; 16] = ["summary.md", "realms.md", "dynasties.md", "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md",
+                           "society.md", "works.md", "dungeons.md", "bestiary.md", "calibration.md", "tracked.md", "minds.md"];
 
 fn cat_color(c: &str) -> Color {
     match c {
@@ -93,12 +93,13 @@ struct Views {
     map: Vec<Line<'static>>,
     map_size: (u16, u16),
     book: (usize, String),
+    minds: String,
     last: Option<Instant>,
 }
 
 pub fn run() -> std::io::Result<()> {
     let mut term = ratatui::init();
-    execute!(std::io::stdout(), EnableMouseCapture)?;
+    if let Err(e) = execute!(std::io::stdout(), EnableMouseCapture) { ratatui::restore(); return Err(e); }
     let res = main_loop(&mut term);
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
@@ -340,7 +341,7 @@ impl App {
         let mut traits = god::personality_opts();
         traits.extend(god::gene_opts(false));
         let have: Vec<String> = ch.personality.iter().map(|&p| PERSONALITY[p].to_string()).chain(ch.genetic.iter().map(|&g| GENETIC[g].to_string())).collect();
-        for t in traits.iter_mut() { if have.iter().any(|h| Value::from(h.as_str()) == t.1) { t.0 = format!("✓ {}", t.0); } }
+        for t in traits.iter_mut() { if have.iter().any(|h| h.as_str() == t.1) { t.0 = format!("✓ {}", t.0); } }
         u.selects.insert("trait".into(), Select::new("Trait (✓ = has it)", traits));
         u.selects.insert("cls".into(), Select::new("Class", god::class_opts(true)));
         u.set_input("in:relic", "");
@@ -415,13 +416,13 @@ impl App {
             "break" => { let Some(l) = land else { notify(&mut self.toasts, "pick a continent", true); return }; ("break_realm", m(vec![("kid", a.unwrap()), ("lid", l)])) }
             "curse" => {
                 let s = self.s.clone().unwrap();
-                let h = s.world.lock().unwrap().realms[a.clone().unwrap().as_u64().unwrap_or(0) as usize].house;
+                let h = crate::session::lk(&s.world).realms[a.clone().unwrap().as_u64().unwrap_or(0) as usize].house;
                 if h == world::people::NONE { notify(&mut self.toasts, "that realm has no ruling house", true); return; }
                 ("curse_house", m(vec![("hid", json!(h))]))
             }
             "smite" => {
                 let s = self.s.clone().unwrap();
-                let cap = { let st = s.world.lock().unwrap(); st.capital_of(a.clone().unwrap().as_u64().unwrap_or(0) as usize) };
+                let cap = { let st = crate::session::lk(&s.world); st.capital_of(a.clone().unwrap().as_u64().unwrap_or(0) as usize) };
                 if cap == world::people::NONE { notify(&mut self.toasts, "no seat", true); return; }
                 ("smite_town", m(vec![("town", json!(cap))]))
             }
@@ -474,8 +475,8 @@ impl App {
         if let Some(s) = u.selects.get_mut("cclass") { *s = s.clone().with(json!(cls)); }
         u.set_input("in:clevel", &lvl.to_string());
         u.set_input("in:cattrs", &stats.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
-        if let Some(s) = u.selects.get_mut("cpers") { for i in 0..s.opts.len() { let v = s.opts[i].1.clone(); s.checked[i] = pers.iter().any(|p| Value::from(*p) == v); } }
-        if let Some(s) = u.selects.get_mut("cgen") { for i in 0..s.opts.len() { let v = s.opts[i].1.clone(); s.checked[i] = genes.iter().any(|g| Value::from(*g) == v); } }
+        if let Some(s) = u.selects.get_mut("cpers") { for i in 0..s.opts.len() { let v = s.opts[i].1.clone(); s.checked[i] = pers.iter().any(|p| *p == v); } }
+        if let Some(s) = u.selects.get_mut("cgen") { for i in 0..s.opts.len() { let v = s.opts[i].1.clone(); s.checked[i] = genes.iter().any(|g| *g == v); } }
         if let Some(s) = u.selects.get_mut("corigin") { *s = s.clone().with(json!(origin)); }
         if let Some(s) = u.selects.get_mut("cambition") { *s = s.clone().with(json!(amb)); }
         if let Some(s) = u.selects.get_mut("chero") { *s = s.clone().with(json!(hero)); }
@@ -546,7 +547,7 @@ impl App {
         let items: Vec<String> = self.worlds.iter().map(|(_, m)| {
             let state = if m["ended"].as_bool().unwrap_or(false) { "ended".to_string() } else { format!("year {}", m["year"].as_i64().unwrap_or(0)) };
             let old = if m["engine"].as_str() != Some("rust") { ", old engine: read its books on disk" }
-                      else if m["rules"].as_i64().unwrap_or(1) < crate::session::RULES_VERSION { ", older rules: regrows differently" } else { "" };
+                      else if m["rules"].as_i64().unwrap_or(1) != crate::session::RULES_VERSION { ", other rules: read its books on disk" } else { "" };
             format!("{}  ({state}, seed {}{old})", m["name"].as_str().unwrap_or("?"), m["seed"])
         }).collect();
         self.ui.option_list(f, col(top + 9, 12), "worlds", &items);
@@ -591,6 +592,7 @@ impl App {
                 if self.views.book.0 != i { self.ui.scroll.insert("book".into(), 0); }
                 self.views.book = (i, t.chars().take(300_000).collect());
             }
+            10 => self.views.minds = crate::books::minds_book(&st).join("\n"),
             _ => {}
         }
         self.views.built[self.tab] = stamp;
@@ -601,7 +603,7 @@ impl App {
         let y0 = area.y;
         let body = Rect { x: area.x, y: y0 + 8, width: area.width, height: area.height.saturating_sub(9) };
         self.refresh(body);
-        let msg = s.message.lock().unwrap().take();
+        let msg = crate::session::lk(&s.message).take();
         if let Some(msg) = msg { notify(&mut self.toasts, msg, false); self.acts += 1; self.views.built = [-1; TABS.len()]; self.run_started = None; }
         header(f, Rect { y: y0, height: 1, ..area }, "Realm of Ages", &s.name());
         let year = s.year_now.load(Ordering::SeqCst);
@@ -647,7 +649,7 @@ impl App {
                 self.ui.text_input(f, Rect { x: row.x + 31, width: sw, ..row }, "in:chron", "search...");
                 self.ui.select(f, Rect { x: row.x + 32 + sw, width: 30, ..row }, "chron-level");
                 let s = self.s.clone().unwrap();
-                let ev = s.events.lock().unwrap();
+                let ev = crate::session::lk(&s.events);
                 let cat = self.ui.sel("chron-cat").and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "all".into());
                 let major = self.ui.sel("chron-level").and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "major".into()) == "major";
                 let q = self.ui.input("in:chron").to_lowercase();
@@ -722,6 +724,10 @@ impl App {
                 let right = Rect { x: r.x + 25, width: r.width.saturating_sub(25), ..r };
                 let text = self.views.book.1.clone();
                 self.ui.log(f, right, "book", markdown(&text), false);
+            }
+            10 => {
+                let text = self.views.minds.clone();
+                self.ui.log(f, r, "minds", markdown(&text), false);
             }
             _ => {}
         }
@@ -849,8 +855,8 @@ fn tidy_personality(s: &mut Select) {
     let mut kept: Vec<usize> = vec![];
     for i in 0..s.opts.len() {
         if !s.checked[i] { continue; }
-        let opp = PERSONALITY.iter().position(|p| Value::from(*p) == s.opts[i].1).map(|j| PERSONALITY[j ^ 1]);
-        if kept.iter().any(|&k| opp.is_some_and(|o| Value::from(o) == s.opts[k].1)) || kept.len() >= 4 { s.checked[i] = false; continue; }
+        let opp = PERSONALITY.iter().position(|p| *p == s.opts[i].1).map(|j| PERSONALITY[j ^ 1]);
+        if kept.iter().any(|&k| opp.is_some_and(|o| o == s.opts[k].1)) || kept.len() >= 4 { s.checked[i] = false; continue; }
         kept.push(i);
     }
 }
@@ -874,7 +880,7 @@ fn people_list(st: &State, query: &str) -> Vec<(usize, String)> {
     let mut ids: Vec<usize> = if dead { (0..st.chars.len()).collect() } else { st.living.iter().copied().filter(|&c| st.chars[c].alive).collect() };
     if !q.is_empty() { ids.retain(|&c| crate::sheet::full_name(st, c).to_lowercase().contains(&q) || q.parse::<usize>().ok() == Some(c)); }
     let score = |c: usize| { let ch = &st.chars[c]; ch.renown + if ch.tracked { 5000.0 } else { 0.0 } + if ch.ruled.is_some_and(|r| r.2.is_none()) { 3000.0 } else { 0.0 } };
-    ids.sort_by(|&a, &b| score(b).partial_cmp(&score(a)).unwrap());
+    ids.sort_by(|&a, &b| score(b).total_cmp(&score(a)));
     ids.truncate(60);
     ids.into_iter().map(|c| {
         let ch = &st.chars[c];

@@ -184,7 +184,7 @@ impl Ui {
         let inner = inner1(r);
         let mut row = inner.y;
         if s.opts.len() > 8 {
-            buf.set_stringn(inner.x, row, &format!("search: {}▏", s.query), inner.width as usize, Style::default().fg(ACCENT).bg(PANEL));
+            buf.set_stringn(inner.x, row, format!("search: {}▏", s.query), inner.width as usize, Style::default().fg(ACCENT).bg(PANEL));
             row += 1;
         }
         let rows = (inner.y + inner.height).saturating_sub(row) as usize - if s.multi { 1 } else { 0 };
@@ -193,7 +193,7 @@ impl Ui {
             let on = n == s.hl;
             let mark = if s.multi { if s.checked[i] { "[x] " } else { "[ ] " } } else if Some(i) == s.sel { "● " } else { "  " };
             let st = if on { Style::default().fg(Color::White).bg(PRIMARY).add_modifier(Modifier::BOLD) } else { Style::default().fg(TEXT).bg(PANEL) };
-            buf.set_stringn(inner.x, row, &format!("{mark}{:<w$}", s.opts[i].0, w = inner.width as usize), inner.width as usize, st);
+            buf.set_stringn(inner.x, row, format!("{mark}{:<w$}", s.opts[i].0, w = inner.width as usize), inner.width as usize, st);
             self.hits.push((Rect { x: inner.x, y: row, width: inner.width, height: 1 }, format!("{id}#{n}")));
             row += 1;
         }
@@ -202,7 +202,7 @@ impl Ui {
             let help = &s.opts[i].2;
             if !help.is_empty() && r.y + r.height < area.height {
                 let hr = Rect { x: r.x, y: r.y + r.height, width: r.width, height: 1 };
-                buf.set_stringn(hr.x, hr.y, &format!(" {help}"), hr.width as usize, Style::default().fg(Color::Black).bg(ACCENT));
+                buf.set_stringn(hr.x, hr.y, format!(" {help}"), hr.width as usize, Style::default().fg(Color::Black).bg(ACCENT));
             }
         }
     }
@@ -220,7 +220,7 @@ impl Ui {
         for (n, it) in items.iter().enumerate().skip(start).take(h) {
             let y = inner.y + (n - start) as u16;
             let st = if n == cur { Style::default().fg(Color::White).bg(if focus { PRIMARY } else { Color::Rgb(50, 60, 80) }).add_modifier(Modifier::BOLD) } else { Style::default().fg(TEXT).bg(SURFACE) };
-            buf.set_stringn(inner.x, y, &format!("{:<w$}", it, w = inner.width as usize), inner.width as usize, st);
+            buf.set_stringn(inner.x, y, format!("{:<w$}", it, w = inner.width as usize), inner.width as usize, st);
         }
     }
 

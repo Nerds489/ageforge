@@ -260,7 +260,7 @@ impl State {
             if deserving.is_empty() { continue; }
             let mut best = (f64::MIN, NONE);
             for c in deserving { let sc = self.chars[c].renown + self.rng.random() * 50.0; if sc > best.0 { best = (sc, c); } }
-            let s = *vacant.iter().max_by(|&&a, &&b| self.towns[a].pop.partial_cmp(&self.towns[b].pop).unwrap()).unwrap();
+            let s = *vacant.iter().max_by(|&&a, &&b| self.towns[a].pop.total_cmp(&self.towns[b].pop)).unwrap();
             self.grant_lordship(best.1, s, " by grant of the crown");
         }
     }

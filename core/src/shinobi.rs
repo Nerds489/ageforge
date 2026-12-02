@@ -1,4 +1,4 @@
-//! The shinobi clans (shinobi.py): hidden villages in the wild; ki, natures and arts in ladders of five; ranks,
+//! The shinobi clans (shinobi.py): hidden halls in the wild; ki, currents and arts in ladders of five; ranks,
 //! eye bloodlines, forbidden arts; missions, trump cards, contracts bid for between clans, feuds and clan wars.
 
 use crate::monsters::mdist;
@@ -16,20 +16,20 @@ pub struct Clan { pub id: usize, pub name: &'static str, pub pos: (usize, usize)
 /// Their strongest technique and its tier.
 pub fn technique(c: &Character) -> (u8, &'static str) {
     let mut best = (0u8, "");
-    for &(n, lv) in &c.natures { if lv > best.0 { best = (lv, NATURES[n].1[lv as usize - 1]); } }
+    for &(n, lv) in &c.currents { if lv > best.0 { best = (lv, CURRENTS[n].1[lv as usize - 1]); } }
     for &(a, lv) in &c.sarts { if lv > best.0 && lv > 0 { best = (lv, SHINOBI_ARTS[a].1[lv as usize - 1]); } }
     best
 }
 
 pub fn shinobi_power(c: &Character) -> f64 {
-    let lv: f64 = c.natures.iter().map(|x| x.1 as f64).sum::<f64>() + c.sarts.iter().map(|x| x.1 as f64).sum::<f64>();
+    let lv: f64 = c.currents.iter().map(|x| x.1 as f64).sum::<f64>() + c.sarts.iter().map(|x| x.1 as f64).sum::<f64>();
     let top = technique(c).0 as i32;
     let mut p = c.ki.powf(0.6) * (1.0 + lv * 0.25) * 1.8f64.powi(top) * (1.0 + c.level as f64 / 60.0);
     if c.has(gene("hollow-eye")) { p *= 1.4; }
     p
 }
 
-fn has_trump(c: &Character) -> bool { c.natures.iter().any(|x| x.1 == 5) || c.sarts.iter().any(|x| x.1 == 5) }
+fn has_trump(c: &Character) -> bool { c.currents.iter().any(|x| x.1 == 5) || c.sarts.iter().any(|x| x.1 == 5) }
 
 impl State {
     pub fn found_clans(&mut self) {
@@ -43,7 +43,7 @@ impl State {
             for _ in 0..4 { self.recruit(n, true); }
         }
         let names = self.clans.iter().map(|c| c.name).collect::<Vec<_>>().join(", ");
-        self.say(format!("Three hidden clans keep their villages in the wild places: {names}. No king rules them; every king hires them."), false);
+        self.say(format!("Three hidden clans keep their halls in the wild places: {names}. No king rules them; every king hires them."), false);
     }
 
     fn recruit(&mut self, cl: usize, founding: bool) -> usize {
@@ -60,13 +60,13 @@ impl State {
         self.chars[c].clan = cl;
         self.clans[cl].members.push(c);
         self.chars[c].ki = self.rng.uniform(40.0, 80.0);
-        let n1 = self.rng.integers(0, NATURES.len() as i64) as usize;
-        let mut natures = vec![(n1, 1u8)];
+        let n1 = self.rng.integers(0, CURRENTS.len() as i64) as usize;
+        let mut currents = vec![(n1, 1u8)];
         if self.rng.random() < 0.25 {
-            let others: Vec<usize> = (0..NATURES.len()).filter(|&n| n != n1).collect();
-            natures.push((others[self.rng.integers(0, others.len() as i64) as usize], 1));
+            let others: Vec<usize> = (0..CURRENTS.len()).filter(|&n| n != n1).collect();
+            currents.push((others[self.rng.integers(0, others.len() as i64) as usize], 1));
         }
-        self.chars[c].natures = natures;
+        self.chars[c].currents = currents;
         self.chars[c].sarts = (0..SHINOBI_ARTS.len()).filter(|&a| SHINOBI_ARTS[a].0 != "Forbidden").map(|a| (a, 0)).collect();
         self.chars[c].srank = 0;
         self.chars[c].missions = 0;
@@ -106,7 +106,7 @@ impl State {
         let ms: Vec<usize> = self.clans[cl].members.iter().copied().filter(|&m| self.chars[m].alive).collect();
         let tr: Vec<usize> = ms.iter().copied().filter(|&m| has_trump(&self.chars[m])).collect();
         let pool = if tr.is_empty() { ms } else { tr };
-        pool.into_iter().max_by(|&a, &b| shinobi_power(&self.chars[a]).partial_cmp(&shinobi_power(&self.chars[b])).unwrap()).unwrap_or(NONE)
+        pool.into_iter().max_by(|&a, &b| shinobi_power(&self.chars[a]).total_cmp(&shinobi_power(&self.chars[b]))).unwrap_or(NONE)
     }
 
     pub fn shinobi_year(&mut self) {
@@ -127,15 +127,16 @@ impl State {
                 }
             }
             if self.clans[cl].members.len() < CLAN_CAP && self.rng.random() < 0.3 { self.recruit(cl, false); }
-            for m in self.clans[cl].members.clone() { if self.chars[m].alive { self.train_shinobi(m, cl); } if self.chars[m].alive { self.mission(m, cl); } }
+            for m in self.clans[cl].members.clone() { if self.chars[m].alive { self.train_shinobi(m, cl); }
+            if self.chars[m].alive { self.mission(m, cl); } }
             let alive: Vec<usize> = self.clans[cl].members.iter().copied().filter(|&m| self.chars[m].alive).collect();
-            if let Some(&head) = alive.iter().max_by(|&&a, &&b| shinobi_power(&self.chars[a]).partial_cmp(&shinobi_power(&self.chars[b])).unwrap()) {
+            if let Some(&head) = alive.iter().max_by(|&&a, &&b| shinobi_power(&self.chars[a]).total_cmp(&shinobi_power(&self.chars[b]))) {
                 if self.clans[cl].head != head {
                     self.clans[cl].head = head;
                     self.clans[cl].heads.push((y, head));
                     let cn = self.clans[cl].name;
                     self.chars[head].titles.push(format!("{} of {cn} from year {y}", SHINOBI_HEAD[0]));
-                    let t = format!("{} takes the veil as {} of {cn}, master of {}.", self.who(head), SHINOBI_HEAD[0], technique(&self.chars[head]).1);
+                    let t = format!("{} takes the keys as {} of {cn}, master of {}.", self.who(head), SHINOBI_HEAD[0], technique(&self.chars[head]).1);
                     self.say(t, true);
                 }
             }
@@ -153,13 +154,13 @@ impl State {
         self.use_skill(c, skill_ix("Sneak"), 1.0);
         self.use_skill(c, skill_ix("Blade"), 0.8);
         if self.rng.random() < 0.12 * speed {
-            let i = self.rng.integers(0, self.chars[c].natures.len() as i64) as usize;
-            let (n, lv) = self.chars[c].natures[i];
+            let i = self.rng.integers(0, self.chars[c].currents.len() as i64) as usize;
+            let (n, lv) = self.chars[c].currents[i];
             if lv < 5 && self.chars[c].ki >= 40.0 * (lv as f64).powf(1.6) && (lv < 4 || self.may_trump(c, cl)) {
-                self.chars[c].natures[i].1 += 1;
+                self.chars[c].currents[i].1 += 1;
                 let nl = lv + 1;
-                if nl == 5 { self.announce_trump(c, cl, NATURES[n].1[4]); }
-                if nl == 4 { let t = format!("{} of {} masters {}, a tier-IV {} technique.", self.who(c), self.clans[cl].name, NATURES[n].1[3], NATURES[n].0); self.say(t, true); }
+                if nl == 5 { self.announce_trump(c, cl, CURRENTS[n].1[4]); }
+                if nl == 4 { let t = format!("{} of {} masters {}, a tier-IV {} technique.", self.who(c), self.clans[cl].name, CURRENTS[n].1[3], CURRENTS[n].0); self.say(t, true); }
             }
         }
         if self.rng.random() < 0.1 * speed && !self.chars[c].sarts.is_empty() {
@@ -214,7 +215,7 @@ impl State {
             "beast" => {
                 let cp = self.clans[cl].pos;
                 let Some(m) = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].kind != "calamity" && !self.monsters[m].sea && mdist(self.monsters[m].pos, cp) < 30.0)
-                    .min_by(|&a, &b| mdist(self.monsters[a].pos, cp).partial_cmp(&mdist(self.monsters[b].pos, cp)).unwrap()) else { return };
+                    .min_by(|&a, &b| mdist(self.monsters[a].pos, cp).total_cmp(&mdist(self.monsters[b].pos, cp))) else { return };
                 if self.rng.random() < pw / (pw + 0.6 * self.monsters[m].power) {
                     self.hit(m, pw * 1.5);
                     if self.monsters[m].power <= 0.0 && self.monsters[m].alive {
@@ -264,12 +265,12 @@ impl State {
     }
 
     fn steal_scroll(&mut self, win: usize, lose: usize, wc: usize) {
-        let best = self.chars[lose].natures.iter().find(|x| x.1 == 5).map(|x| (true, x.0)).or(self.chars[lose].sarts.iter().find(|x| x.1 == 5).map(|x| (false, x.0)));
+        let best = self.chars[lose].currents.iter().find(|x| x.1 == 5).map(|x| (true, x.0)).or(self.chars[lose].sarts.iter().find(|x| x.1 == 5).map(|x| (false, x.0)));
         let Some((nature, i)) = best else { return };
         if !self.may_trump(win, wc) || self.rng.random() > 0.35 { return; }
         let tech = if nature {
-            let Some(x) = self.chars[win].natures.iter_mut().find(|x| x.0 == i) else { return };
-            x.1 = 5; NATURES[i].1[4]
+            let Some(x) = self.chars[win].currents.iter_mut().find(|x| x.0 == i) else { return };
+            x.1 = 5; CURRENTS[i].1[4]
         } else {
             match self.chars[win].sarts.iter_mut().find(|x| x.0 == i) { Some(x) => x.1 = 5, None => self.chars[win].sarts.push((i, 5)) }
             SHINOBI_ARTS[i].1[4]
@@ -350,7 +351,7 @@ impl State {
                 let hp = if head != NONE { shinobi_power(&self.chars[head]).powf(0.3) } else { 0.0 };
                 ((self.clans[c].standing + 5.0 * hold).max(0.0).sqrt() * hp * self.rng.uniform(0.6, 1.4), c)
             }).collect();
-            bids.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+            bids.sort_by(|a, b| b.0.total_cmp(&a.0));
             let cl = bids[0].1;
             for &(_, loser) in &bids[1..] {
                 if !self.clans[loser].holds.iter().any(|h| h.0 == reg) || !self.clans[cl].holds.iter().any(|h| h.0 == reg) { continue; }
@@ -358,7 +359,7 @@ impl State {
                 match self.clan_rivalry.iter_mut().find(|r| r.0 == key) { Some(r) => r.1 += 0.5, None => self.clan_rivalry.push((key, 0.5)) }
             }
             let agent = if kind != "guard" { self.target_in(cl) } else {
-                self.clans[cl].members.iter().copied().filter(|&m| self.chars[m].alive).max_by(|&a, &b| shinobi_power(&self.chars[a]).partial_cmp(&shinobi_power(&self.chars[b])).unwrap()).unwrap_or(NONE)
+                self.clans[cl].members.iter().copied().filter(|&m| self.chars[m].alive).max_by(|&a, &b| shinobi_power(&self.chars[a]).total_cmp(&shinobi_power(&self.chars[b]))).unwrap_or(NONE)
             };
             if agent == NONE { continue; }
             let ok = self.rng.random() < if kind == "escort" { 0.85 } else { 0.85 + 0.03 * self.chars[agent].srank as f64 };
@@ -378,7 +379,7 @@ impl State {
                 }
             }
         }
-        let first = *live.iter().max_by(|&&a, &&b| self.clans[a].standing.partial_cmp(&self.clans[b].standing).unwrap()).unwrap();
+        let first = *live.iter().max_by(|&&a, &&b| self.clans[a].standing.total_cmp(&self.clans[b].standing)).unwrap();
         let cur = self.first_clan;
         if cur != first && self.clans[first].standing > 40.0 && (cur == NONE || self.clans[first].standing > 1.3 * self.clans[cur].standing) {
             self.first_clan = first;

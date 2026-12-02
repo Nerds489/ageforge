@@ -11,7 +11,7 @@ use numpy::{PyArray2, PyReadonlyArray1, PyReadonlyArray2, IntoPyArray};
 use pyo3::prelude::*;
 
 pub mod beasts;
-pub mod bending;
+pub mod tongues;
 pub mod civics;
 pub mod climate;
 pub mod court;
@@ -45,6 +45,8 @@ pub mod rng;
 pub mod tables;
 pub mod works;
 pub mod lives;
+pub mod mind;
+pub mod minds;
 #[cfg(feature = "python")]
 pub mod world;
 pub mod engine;
@@ -105,7 +107,7 @@ pub fn territory_of(h: usize, w: usize, is_ocean: impl Fn(usize, usize) -> bool,
 }
 
 /// "the open sea" -> "Open Sea": a title for a place.
-pub fn bending_title(s: &str) -> String {
+pub fn place_title(s: &str) -> String {
     s.split(' ').map(|w| { let mut c = w.chars(); match c.next() { Some(f) => f.to_uppercase().collect::<String>() + c.as_str(), None => String::new() } }).collect::<Vec<_>>().join(" ")
 }
 

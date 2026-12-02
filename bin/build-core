@@ -6,6 +6,6 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
 cargo build --release -p ageforge_core --features python
 # install by rename, never by overwriting: a process running on the old library keeps its copy instead of crashing
-cp target/release/lib_core.so "$here/realm_of_ages/_core.abi3.so.new"
+cp "${CARGO_TARGET_DIR:-target}/release/lib_core.so" "$here/realm_of_ages/_core.abi3.so.new"
 mv -f "$here/realm_of_ages/_core.abi3.so.new" "$here/realm_of_ages/_core.abi3.so"
 echo "Rust core installed: realm_of_ages/_core.abi3.so"

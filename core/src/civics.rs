@@ -157,7 +157,7 @@ impl State {
             let realm = &mut self.realms[k];
             let tax = match realm.gov { "tribal" => 0.015, "clan" => 0.025, "feudal" => 0.03, "republic" => 0.05, "theocracy" => 0.035, _ => 0.05 };
             realm.tax_now = (0.12 + (tax - 0.03) * 4.0 + 0.05 * (realm.crown_law as f64 - 1.0)) * if realm.tax_relief > year { 0.6 } else { 1.0 };
-            let taxes = base * realm.tax_now * (1.0 - realm.corruption) * (1.0 + wealth) * realm.tax_mult * realm.collect;
+            let taxes = base * realm.tax_now * (1.0 - realm.corruption) * (1.0 + wealth) * (realm.tax_mult + realm.surtax) * realm.collect;
             realm.gold += taxes;
             self.books.push((k, "taxes", taxes, String::new(), NONE));
             // (hosts in the field are fed from here once warfare is ported)
@@ -168,7 +168,7 @@ impl State {
             realm.gold -= upkeep;
             self.books.push((k, "army upkeep", -upkeep, String::new(), NONE));
             while realm.gold < -2.0 * (10.0f64).max(base * realm.tax_now) && !realm.maa.is_empty() {
-                let j = (0..realm.maa.len()).max_by(|&a, &b| MAA[realm.maa[a].0].2.partial_cmp(&MAA[realm.maa[b].0].2).unwrap()).unwrap();
+                let j = (0..realm.maa.len()).max_by(|&a, &b| MAA[realm.maa[a].0].2.total_cmp(&MAA[realm.maa[b].0].2)).unwrap();
                 realm.maa[j].1 -= 1;
                 realm.gold += MAA[realm.maa[j].0].2 * 8.0;
                 if realm.maa[j].1 == 0 { realm.maa.remove(j); }
@@ -178,7 +178,7 @@ impl State {
             let people = realm.people;
             let mut avail: Vec<&str> = avail_all.iter().map(|&m| if m == "culture" { CULTURE_UNIT[people] } else { m })
                 .filter(|&m| (!CAVALRY.contains(&m) || has("horses") || has("war beasts")) && (m != "War Mages" || has("mana crystals"))
-                        && (m != "Wolf Riders" || has("war beasts") || has("horses"))).collect();
+                        && (m != "Pack Riders" || has("war beasts") || has("horses"))).collect();
             let mage = realm.council[3];
             if avail.contains(&"War Mages") && (mage == NONE || self.tier(&self.chars[mage]) < 3) { avail.retain(|&m| m != "War Mages"); }
             let realm = &self.realms[k];

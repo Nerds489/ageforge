@@ -57,7 +57,7 @@ impl State {
             let tier = tier.min(cap) as u32;
             if tier > self.realms[k].ship_tier {
                 self.realms[k].ship_tier = tier;
-                let who = wrights.iter().copied().max_by(|&a, &b| self.skill_val(&self.chars[a], skill_ix("Seamanship")).partial_cmp(&self.skill_val(&self.chars[b], skill_ix("Seamanship"))).unwrap());
+                let who = wrights.iter().copied().max_by(|&a, &b| self.skill_val(&self.chars[a], skill_ix("Seamanship")).total_cmp(&self.skill_val(&self.chars[b], skill_ix("Seamanship"))));
                 if let (true, Some(w)) = (tier >= 2, who) {
                     let t = format!("{} lays down the first {} of {}.", self.who(w), SHIPS[tier as usize].0, self.realms[k].name);
                     self.say(t, tier < 3);
@@ -163,9 +163,9 @@ impl State {
                 for rr in r.saturating_sub(2)..(r + 3).min(self.map.h) { for cc in c.saturating_sub(2)..(c + 3).min(self.map.w) { s += FOOD[p][self.map.terrain.at(rr, cc) as usize]; } }
                 s
             };
-            let best = *cells.iter().max_by(|a, b| score(a).partial_cmp(&score(b)).unwrap()).unwrap();
+            let best = *cells.iter().max_by(|a, b| score(a).total_cmp(&score(b))).unwrap();
             if score(&best) < 12.0 { continue; }
-            let src = *ps.iter().max_by(|&&a, &&b| self.towns[a].pop.partial_cmp(&self.towns[b].pop).unwrap()).unwrap();
+            let src = *ps.iter().max_by(|&&a, &&b| self.towns[a].pop.total_cmp(&self.towns[b].pop)).unwrap();
             let settlers = 0.25 * self.towns[src].pop;
             self.towns[src].pop -= settlers;
             self.towns[src].wealth -= 40.0;
@@ -199,7 +199,7 @@ impl State {
                 let big = self.realms[i].warships + self.realms[j].warships > 40.0;
                 let (ws, ls) = (SHIPS[self.realms[win].ship_tier as usize].0, SHIPS[self.realms[lose].ship_tier as usize].0);
                 self.naval_battles.push((self.year, where_.clone(), self.realms[win].short.clone(), self.realms[lose].short.clone(), ws, ls));
-                let title = crate::bending_title(&where_.replacen("the ", "", 1));
+                let title = crate::place_title(&where_.replacen("the ", "", 1));
                 let t = format!("**The Battle of {title}.** The {}s of {} break the fleet of {}; its ports are blockaded.", ws.to_lowercase(), self.realms[win].name, self.realms[lose].name);
                 self.say(t, !big);
                 for (k, won) in [(win, true), (lose, false)] {
@@ -235,7 +235,7 @@ impl State {
             let n = self.monsters.iter().filter(|m| m.alive && m.kind == kind).count();
             if n < cap * share && self.rng.random() < p0 * share as f64 && !deep.is_empty() {
                 let pos = deep[self.rng.integers(0, deep.len() as i64) as usize];
-                let name = format!("{} the {}", self.name(&SEA_MONSTER_A, &SEA_MONSTER_B), crate::bending_title(kind));
+                let name = format!("{} the {}", self.name(&SEA_MONSTER_A, &SEA_MONSTER_B), crate::place_title(kind));
                 let p = self.rng.uniform(prange.0, prange.1);
                 let m = self.new_monster(kind, pos, p, Some(name.clone()), &[], true, false);
                 self.monsters[m].sea = true;
@@ -310,7 +310,8 @@ impl State {
         } else {
             let c = &self.chars[src];
             let o = match c.profession {
-                Some("thief") => format!("a thief of {}, wanted for {} gold, who fled to sea", self.realms[c.realm].name, crate::economy::thousands(c.bounty)),
+                Some("thief") if c.bounty >= 1.0 => format!("a thief of {}, wanted for {} gold, who fled to sea", self.realms[c.realm].name, crate::economy::thousands(c.bounty)),
+                Some("thief") => format!("a thief of {} who fled to sea", self.realms[c.realm].name),
                 Some("bandit") => "a bandit chief who traded the road for the waves".into(),
                 _ => format!("once {}, now fallen", c.titles.last().cloned().unwrap_or("a nobody".into())),
             };
@@ -342,7 +343,7 @@ impl State {
         let cap = PIRATE_CAP_BASE + self.map.lands.len() / 8;
         if alive.len() < cap && self.rng.random() < 0.3 {
             let wanted = self.living.iter().map(|&i| &self.chars[i]).find(|c| c.alive && matches!(c.profession, Some("thief") | Some("bandit")) && c.bounty > 400.0 && !c.pirate).map(|c| c.id);
-            let src = if wanted.is_some() && self.rng.random() < 0.5 { wanted.unwrap() } else { NONE };
+            let src = match wanted { Some(w) if self.rng.random() < 0.5 => w, _ => NONE };
             alive.push(self.new_pirate(src));
         }
         for p in alive { if self.chars[p].alive { self.pirate_turn(p); } }
@@ -480,7 +481,7 @@ impl State {
             }
             "beast" => {
                 let hp = self.havens[self.chars[p].haven].pos;
-                let Some(m) = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].sea).min_by(|&a, &b| mdist(self.monsters[a].pos, hp).partial_cmp(&mdist(self.monsters[b].pos, hp)).unwrap()) else { return };
+                let Some(m) = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].sea).min_by(|&a, &b| mdist(self.monsters[a].pos, hp).total_cmp(&mdist(self.monsters[b].pos, hp))) else { return };
                 let mn = self.monsters[m].name.clone();
                 if self.rng.random() < pw * 3.0 / (pw * 3.0 + self.monsters[m].power) {
                     self.monsters[m].power -= pw * 4.0;
@@ -561,7 +562,9 @@ impl State {
     fn captured(&mut self, p: usize, k: usize) {
         let kn = self.realms[k].name.clone();
         self.plog(p, format!("is taken by the navy of {kn} and hanged at the harbour mouth."));
-        let tx = format!("{}, the pirate, is taken by the navy of {kn} and hanged; the bounty was {} gold.", self.who(p), crate::economy::thousands(self.chars[p].bounty));
+        let b = self.chars[p].bounty;
+        let tx = if b >= 1.0 { format!("{}, the pirate, is taken by the navy of {kn} and hanged; the bounty was {} gold.", self.who(p), crate::economy::thousands(b)) }
+                 else { format!("{}, the pirate, is taken by the navy of {kn} and hanged.", self.who(p)) };
         let minor = self.chars[p].infamy < 300.0;
         self.say(tx, minor);
         let adm = self.realms[k].council[5];
@@ -596,7 +599,7 @@ impl State {
     }
 
     fn crown_pirate_king(&mut self) {
-        let Some(top) = self.pirates.iter().copied().filter(|&p| self.chars[p].alive && self.chars[p].pirate).max_by(|&a, &b| self.chars[a].infamy.partial_cmp(&self.chars[b].infamy).unwrap()) else { return };
+        let Some(top) = self.pirates.iter().copied().filter(|&p| self.chars[p].alive && self.chars[p].pirate).max_by(|&a, &b| self.chars[a].infamy.total_cmp(&self.chars[b].infamy)) else { return };
         if self.chars[top].infamy < 400.0 || self.pirate_king == top { return; }
         let old = self.pirate_king;
         self.pirate_king = top;

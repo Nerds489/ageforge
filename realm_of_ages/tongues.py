@@ -1,10 +1,10 @@
-"""The four bending tribes, and the Concord.
+"""The tribes of the Four Tongues, and the Concord.
 
-Bending is a bloodline: tidebound, stoneborn, flameheart and skyborn children can move water, stone, fire
-and air. It is common among the four remote tribes and rare everywhere else. A bender climbs four tiers of
+Each element has a tongue, and speaking it is a bloodline: tidebound, stoneborn, flameheart and skyborn children
+are answered by tide, stone, flame and sky. It is common among the four remote tribes and rare everywhere else. A speaker climbs four tiers of
 forms and, at mastery, opens one of two high arts of their element.
 
-The Concord is one soul, reborn again and again as a bender of each element in turn. It comes only when the
+The Concord is one soul, reborn again and again as a speaker of each tongue in turn, in whom all four come to agree. It comes only when the
 world needs a hero: a calamity walks, a tyrant rules, the peoples are at war on every side, or the
 Wyrm-Sovereign grows too strong. When the need comes and no Concord lives, the next child born with the next
 element's gift, anywhere in the world, carries the soul. At adulthood it is revealed, learns all four
@@ -15,7 +15,7 @@ import numpy as np
 
 from .characters import make_character
 from .data import ADULT, PEOPLES, ROMAN
-from .data2 import BEND_FORMS, BEND_TIER_NAMES, CONCORD, ELEMENT_GENE, ELEMENTS, GENE_ELEMENT, TRIBES
+from .data2 import TONGUE_FORMS, TONGUE_TIER_NAMES, CONCORD, ELEMENT_GENE, ELEMENTS, GENE_ELEMENT, TRIBES
 from .skills import use
 
 TRIBE_CAP = 7
@@ -43,24 +43,24 @@ def found_tribes(realm):
         t = Tribe(e, TRIBES[e], (int(r), int(c)))
         realm.tribes[e] = t
         for _ in range(4):
-            join_tribe(realm, t, new_bender(realm, e, None))
-    realm.say("Far from the kingdoms live the four bending tribes: " + "; ".join(t.name for t in realm.tribes.values())
-              + ". It is told that once in every age of need, one soul is born who can bend all four.")
+            join_tribe(realm, t, new_speaker(realm, e, None))
+    realm.say("Far from the kingdoms live the tribes of the Four Tongues: " + "; ".join(t.name for t in realm.tribes.values())
+              + ". It is told that once in every age of need, one soul is born who can speak all four.")
 
 
-def new_bender(realm, e, parent):
+def new_speaker(realm, e, parent):
     rng = realm.rng
     y = realm.year
     f = int(rng.choice(4, p=[0.55, 0.15, 0.15, 0.15]))
     c = make_character(realm, f, born=y - ADULT[f] - int(rng.integers(0, 12)))
     c.genetic.add(ELEMENT_GENE[e])
-    setup_bender(c, e, rng)
+    setup_speaker(c, e, rng)
     return c
 
 
-def setup_bender(c, e, rng):
+def setup_speaker(c, e, rng):
     c.element = e
-    c.bend = {e: float(rng.uniform(15, 35))}
+    c.tongues = {e: float(rng.uniform(15, 35))}
     c.high_art = None
 
 
@@ -69,25 +69,25 @@ def join_tribe(realm, t, c):
     c.tribe = t.element
 
 
-def bend_tier(lv):
+def tongue_tier(lv):
     return min(3, int(lv // 25))
 
 
-def bend_power(realm, c):
+def tongue_power(realm, c):
     from .lineage import legacy_bonus
     tot = 0.0
-    for e, lv in c.bend.items():
-        lv = min(120.0, lv + legacy_bonus(realm, c, "bend"))
+    for e, lv in c.tongues.items():
+        lv = min(120.0, lv + legacy_bonus(realm, c, "tongue"))
         tot += 25 * 1.9 ** (lv / 15)
     if c.high_art:
         tot *= 1.3
     if getattr(c, "concord", False) and c.adult(realm.year):
-        tot *= 2.0 + 0.5 * len(c.bend)
+        tot *= 2.0 + 0.5 * len(c.tongues)
     return tot * (1 + c.level / 80)
 
 
-def born_bender(realm, c):
-    """Called on every birth: does the child carry a bending gift, and is it the Concord?"""
+def born_speaker(realm, c):
+    """Called on every birth: does the child carry a tongue of the elements, and is it the Concord?"""
     rng = realm.rng
     parents = [realm.chars[p] for p in (c.father, c.mother) if p is not None]
     gift = None
@@ -100,7 +100,7 @@ def born_bender(realm, c):
     if gift is None:
         return
     c.genetic.add(ELEMENT_GENE[gift])
-    setup_bender(c, gift, rng)
+    setup_speaker(c, gift, rng)
     tribe_parent = next((p for p in parents if getattr(p, "tribe", None)), None)
     if tribe_parent is not None:
         t = realm.tribes[tribe_parent.tribe]
@@ -133,15 +133,15 @@ def world_need(realm):
     return None
 
 
-def bending_year(realm):
+def tongues_year(realm):
     rng = realm.rng
     y = realm.year
     for t in realm.tribes.values():
         t.members = {m for m in t.members if realm.chars[m].alive}
         if len(t.members) < TRIBE_CAP and rng.random() < 0.2:
-            join_tribe(realm, t, new_bender(realm, t.element, None))
+            join_tribe(realm, t, new_speaker(realm, t.element, None))
         if t.members:
-            chief = max((realm.chars[m] for m in t.members), key=lambda c: bend_power(realm, c))
+            chief = max((realm.chars[m] for m in t.members), key=lambda c: tongue_power(realm, c))
             if t.chief != chief.id:
                 t.chief = chief.id
                 t.chiefs.append((y, chief.id))
@@ -153,7 +153,7 @@ def bending_year(realm):
                 mate = make_character(realm, c.realm, born=c.born + int(rng.integers(-5, 6)), female=not c.female)
                 if rng.random() < 0.5:
                     mate.genetic.add(ELEMENT_GENE[t.element])
-                    setup_bender(mate, t.element, rng)
+                    setup_speaker(mate, t.element, rng)
                     join_tribe(realm, t, mate)
                 marry(c, mate)
     for i in list(realm.living):
@@ -168,33 +168,33 @@ def train(realm, c):
     rng = realm.rng
     if not c.adult(realm.year) and c.age(realm.year) < 8:
         return
-    for e in list(c.bend):
-        before = c.bend[e]
+    for e in list(c.tongues):
+        before = c.tongues[e]
         from .characters import power_gate
         top = {3: 49.9, 4: 74.9}.get(max(power_gate(c), power_gate(c, martial=True)), 100.0)   # Master and Grandmaster are rare
-        c.bend[e] = min(top, before + rng.uniform(0.5, 2.5) * (1 - before / 110) * (1.5 if getattr(c, "concord", False)
+        c.tongues[e] = min(top, before + rng.uniform(0.5, 2.5) * (1 - before / 110) * (1.5 if getattr(c, "concord", False)
                                                                                      else 1.0))
-        tb, ta = bend_tier(before), bend_tier(c.bend[e])
+        tb, ta = tongue_tier(before), tongue_tier(c.tongues[e])
         if ta > tb and ta >= 2:
-            realm.say(f"{realm.who(c)} becomes a {BEND_TIER_NAMES[ta]} of {e}-bending, master of "
-                      f"{BEND_FORMS[e][0][ta]}.", minor=not getattr(c, "concord", False))
+            realm.say(f"{realm.who(c)} becomes a {TONGUE_TIER_NAMES[ta]} of {e}-speech, master of "
+                      f"{TONGUE_FORMS[e][0][ta]}.", minor=not getattr(c, "concord", False))
             from .crafts import gain_fame
-            gain_fame(realm, c, "bender", 30 * ta)
-        if before < 70 <= c.bend[e] and c.high_art is None:
-            c.high_art = str(rng.choice(BEND_FORMS[e][1]))
+            gain_fame(realm, c, "element-speaker", 30 * ta)
+        if before < 70 <= c.tongues[e] and c.high_art is None:
+            c.high_art = str(rng.choice(TONGUE_FORMS[e][1]))
             realm.say(f"{realm.who(c)} opens the high art of {c.high_art}.", minor=True)
     from .characters import gain_xp
     gain_xp(c, 40 + 2 * c.level, realm)
     use(realm, c, "Alteration", 0.5)
-    c.peak_cr = max(c.peak_cr, bend_power(realm, c))
-    # benders in the tribes guard their homes from monsters
+    c.peak_cr = max(c.peak_cr, tongue_power(realm, c))
+    # speakers in the tribes guard their homes from monsters
     if getattr(c, "tribe", None) and c.adult(realm.year) and rng.random() < 0.15:
         t = realm.tribes[c.tribe]
         ms = [m for m in realm.monsters if m.alive and m.kind not in ("calamity", "dragon") and not getattr(m, "sea", False)
               and math.hypot(m.pos[0] - t.pos[0], m.pos[1] - t.pos[1]) < 20]       # no one hunts a dragon alone
         if ms:
             m = ms[0]
-            pw = bend_power(realm, c)
+            pw = tongue_power(realm, c)
             if rng.random() < pw / (pw + 0.6 * m.power):
                 m.power -= pw * 1.5
                 if m.power <= 0 and m.alive:
@@ -202,9 +202,9 @@ def train(realm, c):
                     from .monsters import on_monster_slain
                     on_monster_slain(realm, m, c)
                     from .crafts import gain_fame
-                    gain_fame(realm, c, "bender", 20 + m.base / 40)
+                    gain_fame(realm, c, "element-speaker", 20 + m.base / 40)
                     if m.kind in ("dragon", "demon"):
-                        realm.say(f"{realm.who(c)} of {t.name} brings down {m.name} with {BEND_FORMS[c.element][0][bend_tier(c.bend[c.element])]}.")
+                        realm.say(f"{realm.who(c)} of {t.name} brings down {m.name} with {TONGUE_FORMS[c.element][0][tongue_tier(c.tongues[c.element])]}.")
             else:
                 c.hp -= rng.uniform(20, 70)
                 if c.hp <= 0:
@@ -232,21 +232,21 @@ def concord_year(realm):
             rec["revealed"] = y
             c.epithet = c.epithet or "the Concord"
             realm.say(f"**{CONCORD} returns.** In a time of need ({rec['need']}), {realm.who(c)}, born a "
-                      f"{c.element}-bender of the {PEOPLES[c.people]}, is revealed as {CONCORD}: the soul who can bend "
-                      f"all four elements.")
+                      f"{c.element}-speaker of the {PEOPLES[c.people]}, is revealed as {CONCORD}: the soul in whom all "
+                      f"four tongues agree.")
             c.hero = True
             realm.hero_ids.add(c.id)
             realm.guilds[c.people].heroes_total += 1
         return
     # the Concord learns the next element each few years, in the cycle's order
-    if len(c.bend) < 4 and rng.random() < 0.15:
-        nxt = ELEMENTS[(ELEMENTS.index(c.element) + len(c.bend)) % 4]
-        c.bend[nxt] = 20.0
-        realm.say(f"{CONCORD}, {c.name}, learns {nxt}-bending from {realm.tribes[nxt].name}.", minor=True)
-        if len(c.bend) == 4:
-            realm.say(f"**{CONCORD} masters the fourth element.** {c.name} can bend tide, stone, flame and sky.")
+    if len(c.tongues) < 4 and rng.random() < 0.15:
+        nxt = ELEMENTS[(ELEMENTS.index(c.element) + len(c.tongues)) % 4]
+        c.tongues[nxt] = 20.0
+        realm.say(f"{CONCORD}, {c.name}, learns {nxt}-speech from {realm.tribes[nxt].name}.", minor=True)
+        if len(c.tongues) == 4:
+            realm.say(f"**{CONCORD} masters the fourth tongue.** {c.name} can speak tide, stone, flame and sky.")
     from .crafts import gain_fame
-    pw = bend_power(realm, c)
+    pw = tongue_power(realm, c)
     need = world_need(realm)
     if need is None:
         gain_fame(realm, c, "concord", 5)
@@ -261,14 +261,14 @@ def concord_year(realm):
             m.alive = False
             realm.calamity_log.append((m.name, m.born, y, f"ended by {CONCORD}, {c.name}"))
             m.slain_by = c.id
-            realm.say(f"**{CONCORD} ends {m.name}.** {c.name} enters the Concord State, all four elements at once, "
+            realm.say(f"**{CONCORD} ends {m.name}.** {c.name} speaks the Fourfold Word, all four elements at once, "
                       f"and the calamity is unmade.")
             gain_fame(realm, c, "concord", 800)
             c.renown += 1000
         else:
             c.hp -= rng.uniform(10, 60) * min(3.0, m.power / max(1.0, pw))
             if c.hp <= 0:
-                realm.kill(c, f"fell in the Concord State against {m.name}", killer=m)
+                realm.kill(c, f"fell speaking the Fourfold Word against {m.name}", killer=m)
         return
     for k in realm.kingdoms:
         r = realm.chars.get(k.ruler)

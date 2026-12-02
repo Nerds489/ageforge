@@ -15,7 +15,7 @@ SKILL_LEGACY = {"Smithing": "smith", "Enchanting": "enchanter", "Alchemy": "alch
                 "Restoration": "arcane", "Conjuration": "arcane", "Illusion": "arcane", "Alteration": "arcane"}
 FAME_WORD = {"Smithing": "smith", "Enchanting": "enchanter", "Alchemy": "alchemist", "Mercantile": "merchant",
              "Speech": "speaker", "Sneak": "thief", "Security": "thief", "Pickpocket": "thief", "assassin": "assassin",
-             "shinobi": "shinobi", "bender": "bender", "prophet": "prophet", "artist": "artist", "scholar": "scholar"}
+             "shinobi": "shinobi", "element-speaker": "element-speaker", "prophet": "prophet", "artist": "artist", "scholar": "scholar"}
 FAME_STEPS = [(500, "known in their own country as a fine {}"), (2000, "spoken of across the land as a great {}")]
 GREATEST_AT = 5000
 
@@ -35,7 +35,7 @@ def gain_fame(realm, c, specialty, amount):
     before = c.fame.get(specialty, 0.0)
     c.fame[specialty] = before + amount
     c.renown += amount * 0.5
-    kind = SKILL_LEGACY.get(specialty, specialty if specialty in ("assassin", "shinobi", "bender", "prophet",
+    kind = SKILL_LEGACY.get(specialty, specialty if specialty in ("assassin", "shinobi", "element-speaker", "prophet",
                                                                   "concord") else None)
     if kind is not None:
         from .lineage import gain_legacy
@@ -224,7 +224,7 @@ def specialists_year(realm):
 
 
 def market(realm):
-    """Heroes, shinobi, benders and the great of each people buy from their own people's market."""
+    """Heroes, shinobi, element-speakers and the great of each people buy from their own people's market."""
     buyers = [realm.chars[i] for i in realm.living if realm.chars[i].gold > 50 and
               (realm.chars[i].hero or realm.chars[i].ruled or getattr(realm.chars[i], "clan", None) is not None
                or getattr(realm.chars[i], "element", None) is not None)]

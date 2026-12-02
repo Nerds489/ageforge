@@ -28,7 +28,7 @@ pub fn people_opts() -> Vec<Opt> {
 }
 pub fn char_opts(st: &State) -> Vec<Opt> {
     let mut cs: Vec<usize> = st.living.iter().copied().filter(|&c| st.chars[c].alive).collect();
-    cs.sort_by(|&a, &b| st.chars[b].renown.partial_cmp(&st.chars[a].renown).unwrap());
+    cs.sort_by(|&a, &b| st.chars[b].renown.total_cmp(&st.chars[a].renown));
     cs.into_iter().take(3000).map(|c| (char_label(st, c), json!(c), String::new())).collect()
 }
 pub fn char_label(st: &State, c: usize) -> String {

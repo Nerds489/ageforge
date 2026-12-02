@@ -78,11 +78,11 @@ pub struct State {
     pub works: Vec<crate::works::Work>,
     /// Monuments being built: (realm, town, designer, title, subject, quality, cost left, years stalled).
     pub monument_works: Vec<(usize, usize, usize, String, String, f64, f64, u32)>,
-    pub tribes: Vec<crate::bending::Tribe>,
+    pub tribes: Vec<crate::tongues::Tribe>,
     pub concord: usize,
     pub concord_next: usize,
     pub concord_waiting_child: bool,
-    pub concord_line: Vec<crate::bending::ConcordLife>,
+    pub concord_line: Vec<crate::tongues::ConcordLife>,
     pub clans: Vec<crate::shinobi::Clan>,
     pub clan_rivalry: Vec<((usize, usize), f64)>,
     pub clan_war: Vec<((usize, usize), i64)>,
@@ -115,6 +115,16 @@ pub struct State {
     pub famines: Vec<(i64, usize, f64)>,
     pub migrants: f64,
     pub grain_moved: f64,
+    /// The minds' own generator (`mind`): network weights, mutation and exploration draw from it, never from `rng`.
+    pub mind_rng: Pcg64,
+    /// Each realm's policy this year, read from its ruling house's mind (`minds::POLICY`); zero is the old rules.
+    pub policy: Vec<[f64; crate::minds::POLICY_N]>,
+    /// What each people has learned about which ambitions its young can reach (`minds::AmbitionMind`).
+    pub ambition_minds: Vec<crate::minds::AmbitionMind>,
+    /// Doctrines that turned: (year, house, realm, what changed).
+    pub doctrine_turns: Vec<(i64, usize, usize, String)>,
+    /// Towns each realm has founded (world.founded): the first three and every twenty-fifth are told.
+    pub founded_by: Vec<u32>,
 }
 
 impl State {
@@ -353,10 +363,10 @@ impl State {
             vendettas: vec![], grief: 0.0, coping: vec![], pet: None, orientation: 0, affair: NONE, items: vec![], fame: vec![],
             bounty: 0.0, jailed_until: 0, education: None, ls_xp: 0.0, perk_list: vec![], practice: 0, tutored: 0.0, trained_in: None,
             marks: vec![], clan: NONE, element: None, last_deed: None, rite_ready: 0, peak_cr: 0.0, seal: None, merit: 0.0,
-            party: NONE, pending: None, kills: 0, beyond_ready: 0, posted: 0.0, beast: None, merged: None, bend: vec![], high_art: None, tribe: NONE,
-            last_peace: -99, ki: 0.0, natures: vec![], sarts: vec![], srank: 0, missions: 0, pirate: false, ship: (String::new(), 0, 0), haven: 0,
+            party: NONE, pending: None, kills: 0, beyond_ready: 0, posted: 0.0, beast: None, merged: None, tongues: vec![], high_art: None, tribe: NONE,
+            last_peace: -99, ki: 0.0, currents: vec![], sarts: vec![], srank: 0, missions: 0, pirate: false, ship: (String::new(), 0, 0), haven: 0,
             infamy: 0.0, marque: NONE, resume: vec![], guilds: vec![], guild_rank: None, extra: [0.0; 6], alive: true, died: None, cause: None, home: NONE,
-            gold: 0.0, origin: "", origin_story: String::new(), birthplace: NONE, ambition: "", ambition_met: None, orphan: false,
+            gold: 0.0, origin: "", origin_story: String::new(), birthplace: NONE, ambition: "", ambition_met: None, ambition_judged: false, ambition_seen: 0, orphan: false,
             orphaned_by: NONE, tracked: false, journal: vec![], in_trust: vec![],
         };
         // a gift (arcana.maybe_gift)
@@ -369,7 +379,7 @@ impl State {
                 "Silver Tongue" => c.attrs[0] += 4.0,
                 "Born Captain" => c.attrs[1] += 4.0,
                 "Seer's Eye" => c.attrs[3] += 4.0,
-                "Beastspeech" => if !c.has(gene("beastspeaker")) { c.genetic.push(gene("beastspeaker")) },
+                "Beastspeech" if !c.has(gene("beastspeaker")) => { c.genetic.push(gene("beastspeaker")) },
                 _ => {}
             }
         }
@@ -389,11 +399,12 @@ impl State {
         self.chars[cid].xp += xp;
         while self.chars[cid].level < cap && self.chars[cid].xp >= xp_needed(self.chars[cid].level) {
             let need = xp_needed(self.chars[cid].level);
+            let before_tier = self.tier(&self.chars[cid]);
             let c = &mut self.chars[cid];
             c.xp -= need;
             c.level += 1;
             c.classes.last_mut().unwrap().1 += 1;
-            if c.level % 2 == 0 {
+            if c.level.is_multiple_of(2) {
                 self.spend_point(cid);
             }
             if self.chars[cid].level == 40 || self.chars[cid].level == 70 {
@@ -423,6 +434,7 @@ impl State {
                 let text = format!("**{} reaches the hundred-and-thirtieth level.** The dragon blood has carried them past the summit of mortals.", self.who(cid));
                 self.say(text, false);
             }
+            self.tier_rose(cid, before_tier);
         }
     }
 
@@ -458,7 +470,7 @@ impl State {
     pub fn new_house(&mut self, founder: usize, name: Option<String>) -> usize {
         let f = self.chars[founder].people;
         let name = name.unwrap_or_else(|| { let [a, b] = TOWN_SYL[f]; self.name(a, b) });
-        let track = match self.chars[founder].legacy.iter().max_by(|a, b| a.1.partial_cmp(&b.1).unwrap()) {
+        let track = match self.chars[founder].legacy.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
             Some(&(k, _)) => LEGACY_KINDS[k].to_string(),
             None => rng_pick(&mut self.rng, &["warrior", "ruler", "arcane", "guardian"]).to_string(),
         };
@@ -466,7 +478,7 @@ impl State {
         let legacy = self.chars[founder].legacy.iter().map(|x| x.1).sum::<f64>() * 0.5;
         let origin = format!("founded in year {} by {}", self.year, self.chars[founder].name);
         self.houses.push(House { id, name: HOUSE_STYLE[f].replace("{}", &name), people: f, founder,
-                                 founded: self.year, prestige: 0.0, rulers: 0, track, legacy, origin, cursed: false, reign_years: 0 });
+                                 founded: self.year, prestige: 0.0, rulers: 0, track, legacy, origin, cursed: false, reign_years: 0, mind: None, parent: NONE });
         self.chars[founder].house = id;
         id
     }
@@ -508,9 +520,13 @@ impl State {
         let c = &mut self.chars[cid];
         c.regnal = Some(roman(n));
         c.ruled = Some((k, self.year, None));
+        // a ruler belongs to the realm they rule, whatever realm they were born in
+        c.realm = k;
         c.hero = false;
         let h = c.house;
         self.houses[h].rulers += 1;
+        // the house's mind passes to the new ruler, a little changed (minds::HouseMind)
+        self.mind_on_reign(h, k, cid);
         // legitimacy at the crowning (governance.on_crown)
         const CROWN_BASE: [(&str, f64); 12] = [("by right of birth", 70.0), ("as eldest", 68.0), ("chosen by the great of the realm", 62.0),
             ("by strength of arm", 55.0), ("the first of the line", 75.0), ("raised up when the line failed", 45.0),
@@ -606,7 +622,7 @@ impl State {
                 realm_tier: 0, fear_until: 0, corrupt_seats: vec![], done: vec![], great: vec![], tax_relief: 0, regent: NONE, taken: 0, lost: 0,
                 civil_wars: 0, physician: false, parent: NONE, founded_year: 0, ended: None, battle_mult: 1.0, warships: 4.0,
                 ship_tier: 0, allies: vec![], factions: vec![], faction_since: vec![], ultimatum_cooldown: vec![], council: [NONE; 6],
-                council_for: NONE, econ_distress: 0.0, corruption: 0.0, collect: 1.0, tax_mult: 1.0, levy: 0.0,
+                council_for: NONE, econ_distress: 0.0, corruption: 0.0, collect: 1.0, tax_mult: 1.0, surtax: 0.0, levy: 0.0,
                 income: 0.0, real_gdp: 0.0, credit: None, defaults: 0, rate: 0.0, money: 0.0, trade_val: 0.0,
                 trade_net: 0.0, partners: 0, trade_protectionist: false, last_forced: -99, last_default: -99,
                 mint_skill: 0.0, sector_boost: [0.0; 7], econ_prev_gdp: None, goods: vec![], market: vec![], treasury: vec![], soulstones: [0; 5], dragonbone: 0, potions: 0.0,

@@ -214,7 +214,7 @@ impl State {
         if cands.is_empty() { return; }
         let i = cands[self.rng.integers(0, cands.len() as i64) as usize];
         let base = self.eco.species[i].clone();
-        let last = base.name.split(' ').last().unwrap().to_string();
+        let last = base.name.split(' ').next_back().unwrap().to_string();
         let mut name = None;
         for _ in 0..20 {
             let n = format!("{} {last}", VARIANT_PREFIX[self.rng.integers(0, VARIANT_PREFIX.len() as i64) as usize].to_lowercase());
@@ -231,7 +231,7 @@ impl State {
         sp.origin = format!("split from the {} in year {}", base.name, self.year);
         sp.peak = 0.0;
         sp.danger = base.danger * 1.4;
-        let j = (0..nreg).max_by(|&a, &b| (self.eco.pop[i][a] * hot[a] as u8 as f64).partial_cmp(&(self.eco.pop[i][b] * hot[b] as u8 as f64)).unwrap()).unwrap();
+        let j = (0..nreg).max_by(|&a, &b| (self.eco.pop[i][a] * hot[a] as u8 as f64).total_cmp(&(self.eco.pop[i][b] * hot[b] as u8 as f64))).unwrap();
         let mut seed = vec![0.0; nreg];
         seed[j] = (self.eco.pop[i][j] * 0.3).max(2.0);
         self.eco.species.push(sp);
@@ -275,7 +275,7 @@ impl State {
         let sp = &self.eco.species[i];
         if sp.extinct.is_some() || sp.troph < 2 || sp.danger <= 0.0 { return; }
         if self.eco.alphas.iter().filter(|a| a.1 == i).count() >= 2 { return; }
-        let j = (0..self.eco.pop[i].len()).max_by(|&a, &b| self.eco.pop[i][a].partial_cmp(&self.eco.pop[i][b]).unwrap()).unwrap();
+        let j = (0..self.eco.pop[i].len()).max_by(|&a, &b| self.eco.pop[i][a].total_cmp(&self.eco.pop[i][b])).unwrap();
         let cap = self.eco.capacity(i, None);
         if self.eco.pop[i][j] / (cap[j] + 1e-6) < 0.6 { return; }
         let (ey, ex) = (j / self.eco.ew, j % self.eco.ew);

@@ -41,7 +41,7 @@ impl State {
             if (tt.threat < 0.25 && !raided) || tt.wealth < 30.0 || self.rng.random() > 0.3 { continue; }
             let near: Vec<usize> = (0..self.monsters.len()).filter(|&m| { let mo = &self.monsters[m];
                 mo.alive && !mo.sea && mo.kind != "calamity" && mo.landmass == tt.landmass && mdist(mo.pos, tt.pos) <= MONSTER.iter().find(|x| x.0 == mo.kind).unwrap().3 + 10.0 }).collect();
-            let Some(&m) = near.iter().max_by(|&&a, &&b| { let f = |m: usize| self.monsters[m].power * (-mdist(self.monsters[m].pos, tt.pos) / 15.0).exp(); f(a).partial_cmp(&f(b)).unwrap() }) else { continue };
+            let Some(&m) = near.iter().max_by(|&&a, &&b| { let f = |m: usize| self.monsters[m].power * (-mdist(self.monsters[m].pos, tt.pos) / 15.0).exp(); f(a).total_cmp(&f(b)) }) else { continue };
             if self.monsters[m].bounties.iter().any(|b| b.0 == t) && !raided { continue; }
             let purse = (0.2 * tt.wealth).min(3.0 + 0.01 * self.monsters[m].base) * if raided { 1.5 } else { 1.0 };
             self.towns[t].wealth -= purse;
@@ -57,7 +57,7 @@ impl State {
         for t in 0..self.towns.len() {
             if !self.towns[t].alive || self.towns[t].crime < 0.2 || self.towns[t].wealth < 30.0 || self.rng.random() > 0.2 { continue; }
             let here = self.living.iter().map(|&i| &self.chars[i]).filter(|c| c.alive && c.home == t && c.jailed_until <= y && matches!(c.profession, Some("thief") | Some("assassin") | Some("bandit")))
-                .max_by(|a, b| a.bounty.partial_cmp(&b.bounty).unwrap()).map(|c| c.id);
+                .max_by(|a, b| a.bounty.total_cmp(&b.bounty)).map(|c| c.id);
             let Some(c) = here else { continue };
             let purse = 0.1 * self.towns[t].wealth;
             self.towns[t].wealth -= purse;
@@ -232,7 +232,7 @@ impl State {
             if !traders.is_empty() && towns.len() >= 2 {
                 let a = traders[self.rng.integers(0, traders.len() as i64) as usize];
                 let ap = self.towns[a].pos;
-                let b = towns.iter().copied().filter(|&x| x != a && self.towns[x].landmass == self.towns[a].landmass).min_by(|&x, &y| mdist(self.towns[x].pos, ap).partial_cmp(&mdist(self.towns[y].pos, ap)).unwrap());
+                let b = towns.iter().copied().filter(|&x| x != a && self.towns[x].landmass == self.towns[a].landmass).min_by(|&x, &y| mdist(self.towns[x].pos, ap).total_cmp(&mdist(self.towns[y].pos, ap)));
                 if let Some(b) = b {
                     let title = format!("Escort the merchants of {} to {}", self.towns[a].name, self.towns[b].name);
                     let danger = 100.0 + 900.0 * (self.towns[a].threat + self.towns[b].threat);
@@ -329,7 +329,7 @@ impl State {
             if self.monsters[m].power <= 0.0 && self.monsters[m].alive {
                 self.monsters[m].alive = false;
                 let alive: Vec<usize> = members.iter().copied().filter(|&h| self.chars[h].alive).collect();
-                let slayer = alive.iter().copied().max_by(|&a, &b| self.cr(&self.chars[a], true).partial_cmp(&self.cr(&self.chars[b], true)).unwrap()).unwrap_or(NONE);
+                let slayer = alive.iter().copied().max_by(|&a, &b| self.cr(&self.chars[a], true).total_cmp(&self.cr(&self.chars[b], true))).unwrap_or(NONE);
                 let purse: f64 = self.monsters[m].bounties.iter().map(|b| b.1).sum();
                 self.on_monster_slain(m, slayer);
                 if slayer != NONE && purse > 0.0 {

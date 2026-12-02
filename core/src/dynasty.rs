@@ -46,6 +46,9 @@ impl State {
             let text = format!("{} {}, aged {}.", self.who(cid), cause, self.chars[cid].age(y));
             self.say(text, false);
         }
+        // an ambition not yet reached dies with its holder, and the people's mind learns from that too (otherwise
+        // it would hear only from those who lived long enough to be judged late in life)
+        if !self.chars[cid].ambition.is_empty() && self.chars[cid].ambition_met.is_none() { self.judge_ambition(cid, false); }
     }
 
     /// A year's chance of death, calibrated on the medieval elite and scaled to a lifespan.
@@ -103,6 +106,7 @@ impl State {
             }
             let t = std::time::Instant::now();
             self.marriages(k);
+            self.princes_errant(k);
             t_marry += t.elapsed().as_secs_f64();
             let t = std::time::Instant::now();
             for c in self.court(k) {
@@ -121,6 +125,27 @@ impl State {
         let t = std::time::Instant::now(); self.councils(); self.council_effects(); self.sub_tick("dynasty: councils", t);
     }
 
+    /// Brave or ambitious young courtiers, neither the ruler nor the heir, leave the court to become heroes
+    /// (dynasty.princes_errant).
+    fn princes_errant(&mut self, k: usize) {
+        let y = self.year;
+        let r = self.realms[k].ruler;
+        if r == NONE { return; }
+        let heir = self.chars[r].children.iter().copied().min_by_key(|&i| self.chars[i].born).unwrap_or(NONE);
+        let mut n = self.living.iter().filter(|&&i| self.chars[i].alive && self.chars[i].hero && self.chars[i].realm == k).count();
+        let adult = ADULT[self.realms[k].people] as i64;
+        for c in self.court(k) {
+            let cc = &self.chars[c];
+            if c == r || c == heir || cc.hero || !cc.adult(y) || cc.age(y) > adult + 25 || !(cc.has_trait("brave") || cc.has_trait("ambitious")) { continue; }
+            if n < crate::heroes::HERO_CAP + 2 && self.rng.random() < 0.03 {
+                self.chars[c].home = NONE;
+                let why = format!("leaves the court of {} to seek glory", self.realms[k].name);
+                self.start_hero(c, Some(why));
+                n += 1;
+            }
+        }
+    }
+
     /// A power gene carried unseen wakes (lineage.awaken).
     pub fn awaken(&mut self, cid: usize, why: &str) {
         let mut lat = self.chars[cid].latent.clone();
@@ -128,6 +153,7 @@ impl State {
         lat.sort_by_key(|&g| GENETIC[g]);
         let g = lat[self.rng.integers(0, lat.len() as i64) as usize];
         let fx = GENETIC_FX[g];
+        let before_tier = self.tier(&self.chars[cid]);
         let c = &mut self.chars[cid];
         c.latent.retain(|&x| x != g);
         c.genetic.push(g);
@@ -138,6 +164,7 @@ impl State {
         let what = POWER_GENES.iter().find(|p| p.0 == GENETIC[g]).map(|p| p.1).unwrap_or("");
         let text = format!("**The {} wakes in {}** {why}. It {what}.", GENETIC[g].replace("blood", " blood"), self.who(cid));
         self.say(text, false);
+        self.tier_rose(cid, before_tier);
     }
 
     fn births(&mut self) {
@@ -163,7 +190,7 @@ impl State {
             if self.rng.random() >= p { continue; }
             let hs: Vec<(f64, usize)> = [dad, m].iter().filter(|&&p| self.chars[p].house != NONE)
                 .map(|&p| (self.houses[self.chars[p].house].prestige, self.chars[p].house)).collect();
-            let house = hs.iter().max_by(|a, b| a.partial_cmp(b).unwrap()).map(|x| x.1).unwrap_or(NONE);
+            let house = hs.iter().max_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))).map(|x| x.1).unwrap_or(NONE);
             let pid = if house != NONE && self.chars[dad].house == house { self.chars[dad].realm } else { self.chars[m].realm };
             let kid = self.make_character(pid, y, None, dad, m, house);
             self.assign_origin(kid);
@@ -171,7 +198,7 @@ impl State {
             self.life(dad, "heart", format!("A {ks}, {kn}, is born."));
             self.life(m, "heart", format!("A {ks}, {kn}, is born."));
             self.heart_on_birth(kid);
-            self.born_bender(kid);
+            self.born_speaker(kid);
             self.legends_on_birth(kid);
             if !self.chars[m].undead && self.rng.random() < 0.012 { self.kill(m, "died in childbirth".into()); }
             if self.rng.random() < 0.16 { self.kill(kid, "died in infancy".into()); }
@@ -212,12 +239,18 @@ impl State {
         let y = self.year;
         let mut best = NONE;
         let mut best_r = f64::MIN;
+        // what the house weighs in a match (minds::MATCH_FEATURES): renown alone until its mind says otherwise
+        let ch = self.chars[c].house;
+        let mw = self.houses.get(ch).and_then(|h| h.mind.as_ref()).map(|m| m.matches).unwrap_or([1.0, 0.0, 0.0, 0.0]);
         for &o in pool {
             let (oc, cc) = (&self.chars[o], &self.chars[c]);
             if oc.alive && oc.spouse == NONE && oc.female != cc.female && oc.adult(y) && !oc.undead && o != c
                 && oc.age(y) <= FERTILE_END[oc.people] as i64 && oc.house != cc.house {
-                let score = oc.renown + self.rng.random();
-                if best == NONE || score > best_r { best = o; best_r = self.chars[o].renown.max(score); }
+                let prestige = if oc.house != NONE { self.houses[oc.house].prestige / 10.0 } else { 0.0 };
+                let youth = (FERTILE_END[oc.people] as i64 - oc.age(y)) as f64 * 20.0;
+                let base = mw[0] * oc.renown + mw[1] * prestige + mw[2] * self.opinion(c, o) * 10.0 + mw[3] * youth;
+                let score = base + self.rng.random();
+                if best == NONE || score > best_r { best = o; best_r = base.max(score); }
             }
         }
         best
@@ -289,7 +322,7 @@ impl State {
             let house = self.realms[k].house;
             reg = *cands.iter().max_by(|&&a, &&b| {
                 let s = |c: usize| self.chars[c].attr(2, y) + self.chars[c].attr(0, y) + if self.chars[c].house == house { 5.0 } else { 0.0 };
-                s(a).partial_cmp(&s(b)).unwrap()
+                s(a).total_cmp(&s(b))
             }).unwrap();
             self.realms[k].regent = reg;
             let text = format!("{} is a child; {} rules {} as regent.", self.who(r), self.who(reg), self.realms[k].name);
@@ -370,7 +403,7 @@ impl State {
         let mut out: Vec<usize> = if house != NONE { self.adults_of(k, house) } else { vec![] };
         let mut nobles: Vec<usize> = self.adults_of(k, NONE).into_iter()
             .filter(|&c| self.chars[c].house != NONE && self.chars[c].house != house && !self.chars[c].hero).collect();
-        nobles.sort_by(|&a, &b| self.houses[self.chars[b].house].prestige.partial_cmp(&self.houses[self.chars[a].house].prestige).unwrap());
+        nobles.sort_by(|&a, &b| self.houses[self.chars[b].house].prestige.total_cmp(&self.houses[self.chars[a].house].prestige));
         for c in nobles.into_iter().take(4) { if !out.contains(&c) { out.push(c); } }
         out
     }
@@ -463,7 +496,7 @@ impl State {
             let cands = self.pool(k);
             if !cands.is_empty() {
                 let mut scored: Vec<(f64, usize)> = cands.iter().map(|&c| (self.might_score(c), c)).collect();
-                scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+                scored.sort_by(|a, b| b.0.total_cmp(&a.0));
                 heir = scored[0].1;
                 reason = "by strength of arm".into();
                 if scored.len() > 1 && scored[1].0 > 0.85 * scored[0].0 && self.chars[scored[1].1].has_trait("ambitious") { rival = scored[1].1; }

@@ -21,9 +21,9 @@ const PEOPLE_SKILL: [[f64; 7]; 4] = [
     [0.30, 0.60, 0.60, 0.45, 0.40, 0.35, 0.45],
     [0.35, 0.40, 0.30, 0.25, 0.30, 0.30, 0.30],
 ];
-const MINERAL: [&str; 11] = ["stone", "copper", "iron", "gold", "silver", "gems", "mithril", "adamantine ore", "salt",
+const MINERAL: [&str; 11] = ["stone", "copper", "iron", "gold", "silver", "gems", "brightsilver", "adamantine ore", "salt",
                              "dragonbone fossils", "mana crystals"];
-const MATERIAL: [&str; 10] = ["iron", "copper", "timber", "mithril", "adamantine ore", "ancient wood", "furs", "silk",
+const MATERIAL: [&str; 10] = ["iron", "copper", "timber", "brightsilver", "adamantine ore", "ancient wood", "furs", "silk",
                               "ivory", "amber"];
 const SUBSIST: f64 = 0.0030;
 // farm mine craft trade clergy service arcane
@@ -55,8 +55,9 @@ fn erf(x: f64) -> f64 {
 }
 
 pub fn poor_share(line: f64, mean: f64, sigma: f64) -> f64 {
-    if mean <= 0.0 { return 1.0; }
+    if mean.is_nan() || mean <= 0.0 { return 1.0; }
     let z = ((line / mean).ln() + sigma * sigma / 2.0) / sigma;
+    if z.is_nan() { return 1.0; }
     0.5 * (1.0 + erf(z / std::f64::consts::SQRT_2))
 }
 
@@ -210,7 +211,7 @@ impl State {
     fn famine_news(&mut self, towns: &[usize]) {
         let dead: f64 = towns.iter().map(|&t| self.towns[t].hunger_dead).sum();
         if towns.is_empty() || dead < 1000.0 { return; }
-        let worst = *towns.iter().max_by(|&&a, &&b| self.towns[a].famine.partial_cmp(&self.towns[b].famine).unwrap()).unwrap();
+        let worst = *towns.iter().max_by(|&&a, &&b| self.towns[a].famine.total_cmp(&self.towns[b].famine)).unwrap();
         let mut lands: Vec<i32> = towns.iter().map(|&t| self.towns[t].landmass).collect();
         lands.sort();
         lands.dedup();
@@ -234,8 +235,8 @@ impl State {
                 let p = self.towns[t].pos;
                 ((p.0 as f64 - pos.0 as f64).hypot(p.1 as f64 - pos.1 as f64), t)
             }).collect();
-            by.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-            let near: Vec<usize> = by.iter().take(3).filter(|x| x.0 < 25.0 && self.towns[x.1].landmass == land).map(|x| x.1).collect();
+            by.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let near: Vec<usize> = by.iter().filter(|x| x.0 < 25.0 && self.towns[x.1].landmass == land).take(3).map(|x| x.1).collect();
             if near.is_empty() { continue; }
             self.towns[s].pop -= n;
             for &t in &near { self.towns[t].pop += n / near.len() as f64; }
@@ -368,7 +369,10 @@ impl State {
             let bound_val = (b_farm * VALUE[0] + b_mine * VALUE[1]) * 0.84 * UNIT * safe;
             let value = (val.iter().sum::<f64>() + bound_val) / UNIT + idle * IDLE_VALUE;
             s.labour_value = value * UNIT;
-            let real = (value * UNIT + 0.3 * terr_wealth[i] + s.trade_gain) * if s.occupied_by != NONE { 0.6 } else { 1.0 };
+            // an occupier takes two fifths of everything the town makes, from every class alike
+            let occ = if s.occupied_by != NONE { 0.6 } else { 1.0 };
+            let gross = value * UNIT + 0.3 * terr_wealth[i] + s.trade_gain;
+            let real = gross * occ;
             s.real_income = real;
             s.income = real;
             s.wealth = s.wealth * 0.96 + real;
@@ -378,7 +382,7 @@ impl State {
                 s.walls += 1;
             }
             // the classes: who earns what, who owns what, how many fall below the line (markets.classes)
-            let rest = real - s.labour_value;
+            let rest = gross - s.labour_value;
             let r_ = rent(gov) * val[0];
             s.land_value = r_ / 0.06;
             let vf = val[0] - r_;
@@ -386,7 +390,7 @@ impl State {
                 vf * 0.8 + val[1] * 0.55 + val[2] * 0.3 + val[3] * 0.1 + val[5] * 0.6 + idle * IDLE_VALUE * UNIT + soldiers * 0.6 * UNIT,
                 vf * 0.2 + r_ * 0.1 + val[2] * 0.6 + val[3] * 0.6 + val[4] + val[5] * 0.4 + rest * 0.4 + val[6] * 0.6,
                 r_ * 0.9 + val[1] * 0.45 + val[2] * 0.1 + val[3] * 0.3 + rest * 0.6 + val[6] * 0.4 + bound_val,
-            ];
+            ].map(|x| x * occ);
             let heads = [
                 filled[0] * 0.9 + filled[1] + filled[2] * 0.4 + filled[3] * 0.1 + filled[5] * 0.6 + idle + soldiers,
                 filled[0] * 0.08 + filled[2] * 0.55 + filled[3] * 0.7 + filled[4] + filled[5] * 0.4 + filled[6] * 0.8,
@@ -430,7 +434,7 @@ impl State {
             let towns: Vec<usize> = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].realm == f).collect();
             if towns.len() < 2 { continue; }
             let fed: Vec<usize> = towns.iter().copied().filter(|&t| self.towns[t].food_prod > 1.1 * self.towns[t].pop).collect();
-            let Some(&need) = fed.iter().max_by(|&&a, &&b| self.towns[a].labour_short.partial_cmp(&self.towns[b].labour_short).unwrap()) else { continue };
+            let Some(&need) = fed.iter().max_by(|&&a, &&b| self.towns[a].labour_short.total_cmp(&self.towns[b].labour_short)) else { continue };
             if self.towns[need].labour_short <= 0.05 { continue; }
             let mut room = 0.5 * (self.towns[need].food_prod - 1.05 * self.towns[need].pop);
             for &t in &towns {
@@ -484,7 +488,14 @@ impl State {
             let settlers = 0.3 * self.towns[s].pop;
             self.towns[s].pop -= settlers;
             self.towns[s].wealth -= 30.0;
-            self.add_town(f, cand[best.1], settlers, false);
+            let t = self.add_town(f, cand[best.1], settlers, false);
+            // the chronicle tells a people's first towns and every twenty-fifth (world.found_settlement)
+            if self.founded_by.len() <= f { self.founded_by.resize(f + 1, 0); }
+            self.founded_by[f] += 1;
+            let n = self.alive_towns_of(f).len();
+            let text = if self.founded_by[f] <= 3 { Some((format!("The {} found {}.", self.pname(f), self.towns[t].name), true)) }
+                else if n.is_multiple_of(25) { Some((format!("With the founding of {}, the {} now hold {n} towns.", self.towns[t].name, self.pname(f)), false)) } else { None };
+            if let Some((text, minor)) = text { self.say(text, minor); }
         }
     }
 }
