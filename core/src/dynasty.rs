@@ -103,6 +103,7 @@ impl State {
             }
             let t = std::time::Instant::now();
             self.marriages(k);
+            self.princes_errant(k);
             t_marry += t.elapsed().as_secs_f64();
             let t = std::time::Instant::now();
             for c in self.court(k) {
@@ -119,6 +120,27 @@ impl State {
             match self.phase_times.iter_mut().find(|x| x.0 == n) { Some(x) => x.1 += v, None => self.phase_times.push((n, v)) }
         }
         let t = std::time::Instant::now(); self.councils(); self.council_effects(); self.sub_tick("dynasty: councils", t);
+    }
+
+    /// Brave or ambitious young courtiers, neither the ruler nor the heir, leave the court to become heroes
+    /// (dynasty.princes_errant).
+    fn princes_errant(&mut self, k: usize) {
+        let y = self.year;
+        let r = self.realms[k].ruler;
+        if r == NONE { return; }
+        let heir = self.chars[r].children.iter().copied().min_by_key(|&i| self.chars[i].born).unwrap_or(NONE);
+        let mut n = self.living.iter().filter(|&&i| self.chars[i].alive && self.chars[i].hero && self.chars[i].realm == k).count();
+        let adult = ADULT[self.realms[k].people] as i64;
+        for c in self.court(k) {
+            let cc = &self.chars[c];
+            if c == r || c == heir || cc.hero || !cc.adult(y) || cc.age(y) > adult + 25 || !(cc.has_trait("brave") || cc.has_trait("ambitious")) { continue; }
+            if n < crate::heroes::HERO_CAP + 2 && self.rng.random() < 0.03 {
+                self.chars[c].home = NONE;
+                let why = format!("leaves the court of {} to seek glory", self.realms[k].name);
+                self.start_hero(c, Some(why));
+                n += 1;
+            }
+        }
     }
 
     /// A power gene carried unseen wakes (lineage.awaken).

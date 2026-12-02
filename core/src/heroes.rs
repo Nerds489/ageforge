@@ -15,7 +15,7 @@ const REST: usize = 0; const TRAIN: usize = 1; const HUNT: usize = 2; const DELV
 const GUARD: usize = 5; const STUDY: usize = 6; const SERVE: usize = 7; const BOUNTY: usize = 8;
 /// The guild's deeds, in the order of its network's outputs.
 pub const DEEDS: [&str; 9] = ["rest", "train", "hunt", "delve", "war", "guard", "study", "serve", "bounty"];
-const HERO_CAP: usize = 8;
+pub const HERO_CAP: usize = 8;
 
 /// What a guild's network sees of a hero and their year, each scaled to about 0 to 1.
 pub const GUILD_INPUTS: [&str; 14] = ["level", "health", "threat", "monster near", "at war", "ruin near", "calamity abroad", "tier",

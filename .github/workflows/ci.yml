@@ -42,6 +42,21 @@ jobs:
           for f in summary.md realms.md calibration.md minds.md; do cmp "$RUNNER_TEMP/a/$f" "$RUNNER_TEMP/b/$f"; done
           cmp <(tail -n +2 "$RUNNER_TEMP/a/chronicle.md") <(tail -n +2 "$RUNNER_TEMP/b/chronicle.md")
 
+  tables:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: core/src/tables.rs is exactly what gen_tables.py makes from the Python data
+        run: |
+          cd core && python gen_tables.py
+          git diff --exit-code src/tables.rs
+      - name: The Python reference engine compiles
+        run: python -m compileall -q realm_of_ages tools core/gen_tables.py
+
   reference:
     if: github.event_name == 'workflow_dispatch' && inputs.reference
     runs-on: ubuntu-latest

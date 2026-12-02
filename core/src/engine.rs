@@ -71,7 +71,7 @@ impl State {
                          climate: crate::climate::Climate::setup(&Grid::new(1, 1, 0i8), &mut Pcg64::from_state(0, 1)), blight: 0,
                          cultures: (0..4).map(crate::people::Culture::new).collect(),
                          famines: vec![], migrants: 0.0, grain_moved: 0.0, policy: vec![],
-                         ambition_minds: (0..4).map(|_| crate::minds::AmbitionMind::new(&mut mind_rng)).collect(), doctrine_turns: vec![], mind_rng };
+                         ambition_minds: (0..4).map(|_| crate::minds::AmbitionMind::new(&mut mind_rng)).collect(), doctrine_turns: vec![], founded_by: vec![], mind_rng };
         let mut st = st;
         st.place_resources();
         st.setup_ecology();

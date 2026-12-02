@@ -61,6 +61,10 @@ Python engine is itself deterministic.
 At 300 years on seeds 1, 4 and 7 (before the rules-3 changes below) the demography, plague, famine, risings and
 class numbers agree; population is 0.38 of Python's and towns 0.64 (the housing and food strain below); wars,
 battles and new realms run at about three quarters; sieges, naval battles and bankruptcies run well below.
+Since then, rules 3 brought wars level with Python (every realm pair is weighed) and ported two things the Rust world
+had missed: courtiers who leave the court to seek glory (`princes_errant`) and the chronicle's lines for a people's
+first towns and every twenty-fifth. Still below Python, and not explained by a documented difference: crime events
+(about half), magic events (about half to two thirds), and lives events (about 0.6).
 
 
 ## Speed in long worlds

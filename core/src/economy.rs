@@ -488,7 +488,14 @@ impl State {
             let settlers = 0.3 * self.towns[s].pop;
             self.towns[s].pop -= settlers;
             self.towns[s].wealth -= 30.0;
-            self.add_town(f, cand[best.1], settlers, false);
+            let t = self.add_town(f, cand[best.1], settlers, false);
+            // the chronicle tells a people's first towns and every twenty-fifth (world.found_settlement)
+            if self.founded_by.len() <= f { self.founded_by.resize(f + 1, 0); }
+            self.founded_by[f] += 1;
+            let n = self.alive_towns_of(f).len();
+            let text = if self.founded_by[f] <= 3 { Some((format!("The {} found {}.", self.pname(f), self.towns[t].name), true)) }
+                else if n.is_multiple_of(25) { Some((format!("With the founding of {}, the {} now hold {n} towns.", self.towns[t].name, self.pname(f)), false)) } else { None };
+            if let Some((text, minor)) = text { self.say(text, minor); }
         }
     }
 }

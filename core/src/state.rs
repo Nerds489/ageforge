@@ -123,6 +123,8 @@ pub struct State {
     pub ambition_minds: Vec<crate::minds::AmbitionMind>,
     /// Doctrines that turned: (year, house, realm, what changed).
     pub doctrine_turns: Vec<(i64, usize, usize, String)>,
+    /// Towns each realm has founded (world.founded): the first three and every twenty-fifth are told.
+    pub founded_by: Vec<u32>,
 }
 
 impl State {
