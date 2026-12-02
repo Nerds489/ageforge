@@ -128,9 +128,18 @@ forced loans, the share of people on the land, poverty, the classes, and how wea
 
 ## Tests
 
-`cargo test --workspace --release` runs the networks' own tests and whole-world checks: one seed grows one world bit
-for bit, a world run in steps equals one run at once, the minds stay in range, and hundreds of malformed acts of the
-gods cannot bring a world down. CI runs those, clippy, and a short world twice that must write the same books.
+`cargo test --workspace --release` runs the networks' own tests and whole-world checks:
+
+- one seed grows one world bit for bit, and a world run in steps equals one run at once;
+- a world with acts of the gods in its record (one failing on purpose) reopens as the same world;
+- the minds stay in range, and a line of house minds drifted a thousand reigns keeps its spread;
+- hundreds of malformed acts of the gods cannot bring a world down, and a small world runs a millennium with every
+  number finite;
+- three full-size worlds grown 300 years keep the demography inside the calibration bands (infant deaths, deaths
+  before 15, age at death, children per woman, deaths in childbirth, the share working the land).
+
+CI runs those, clippy with warnings as errors, a short world grown twice that must write the same books, and a check
+that `core/src/tables.rs` is exactly what `core/gen_tables.py` makes from the Python engine's data.
 
 `tools/reference_check.py` grows the same seeds in the original Python engine and in the Rust world and sets their
 numbers side by side (it needs `pip install -r requirements.txt` and the built game):
@@ -147,7 +156,7 @@ its module (`climate`, `economy`, `stewardship`, `populace`, `dynasty`, `titles`
 `beasts`, `tongues`, `shinobi`, `works`, `lives`). `mind.rs` is a small neural network and `minds.rs` the houses'
 and the peoples' minds built on it. `godmode.rs` takes the gods' acts.
 
-`game/` is the game: `ui.rs` the terminal interface, `forms.rs` its forms and searchable lists, `god.rs` god mode, the
+`game/` is the game: `ui.rs` the terminal interface, `kit.rs` its buttons, tabs, inputs and dialogs, `god.rs` god mode, the
 creator and the editor, `session.rs` a world in play, `sheet.rs` character sheets and the tabs' tables, `books.rs`
 the books, `map.rs` the maps, `events.rs` the chronicle's kinds.
 

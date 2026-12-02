@@ -858,7 +858,7 @@ fn calibration(st: &State) -> Vec<String> {
         "mostly are. Counted events are also given per century of this world.".into(), "".into(),
         "| Measure | Band (medieval Europe, approximate) | This run | Verdict |".into(), "|---|---|---|---|".into()];
     for b in calibration_bands(st) {
-        let v = if b.name.starts_with("Children") { format!("{:.1}", b.value) } else { format!("{:.0}", b.value) };
+        let v = if b.name.starts_with("Children") || b.name.starts_with("Deaths in childbirth") { format!("{:.1}", b.value) } else { format!("{:.0}", b.value) };
         l.push(format!("| {} | {}-{} | {v} (of {}) | {} |", b.name, b.lo, b.hi, b.sample, b.verdict()));
     }
     l.extend(["".into(), "| Event | Reference | This run (per century) |".into(), "|---|---|---|".into()]);

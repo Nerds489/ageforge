@@ -340,27 +340,38 @@ def parse_calibration(text):
     rows = {}
     for line in text.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if line.startswith("|") and len(cells) == 3:
+        # three columns (measure, reference, this run) in the old books; the Rust book's banded rows add a verdict
+        if line.startswith("|") and len(cells) in (3, 4):
             rows[cells[0]] = cells[2]
     m = {}
 
-    def take(key, label, pattern, group=1):
-        hit = re.search(pattern, rows.get(label, ""))
-        m[key] = _num(hit.group(group)) if hit else None
+    def take(key, labels, pattern, group=1):
+        for label in (labels if isinstance(labels, tuple) else (labels,)):
+            hit = re.search(pattern, rows.get(label, ""))
+            if hit:
+                m[key] = _num(hit.group(group))
+                return
+        m[key] = None
 
-    take("cal_infant_pct", "Infant deaths (first year)", r"(\d+)% of ([\d,]+)")
-    take("cal_cohort", "Infant deaths (first year)", r"(\d+)% of ([\d,]+)", 2)
-    take("cal_child_pct", "Deaths before 15", r"(\d+)%")
+    # old rows: "17% of 1,771"; banded rows (Rust, rules 3): "17 (of 1771)"
+    take("cal_infant_pct", ("Infant deaths (first year)", "Infant deaths (first year), %"), r"([\d.]+)%? \(?of ([\d,]+)")
+    take("cal_cohort", ("Infant deaths (first year)", "Infant deaths (first year), %"), r"([\d.]+)%? \(?of ([\d,]+)", 2)
+    take("cal_child_pct", ("Deaths before 15", "Deaths before 15, %"), r"([\d.]+)")
     take("cal_age_at_death", "Mean age at death, for those reaching 15", r"([\d.]+)")
     take("cal_children", "Children per married woman (completed)", r"([\d.]+)")
     take("cal_childbed", "Deaths in childbirth", r"([\d,]+) of")
-    take("great_pandemics", "Great pandemics (Black Death scale)", r"(\d+) in \d+ years")
+    if m["cal_childbed"] is None:
+        take("cal_childbed_pct", "Deaths in childbirth, % of births", r"([\d.]+)")
+        if m["cal_childbed_pct"] is not None and m["cal_cohort"]:
+            m["cal_childbed"] = round(m["cal_childbed_pct"] * m["cal_cohort"] / 100)
+        del m["cal_childbed_pct"]
+    take("great_pandemics", "Great pandemics (Black Death scale)", r"^(\d+)(?: in \d+ years| \()")
     take("small_epidemics", "Small epidemics", r"(\d+)")
     take("famines", "Famines (killing over 1,000)", r"(\d+)")
     take("risings", "Peasant risings", r"(\d+)")
     take("bankruptcies", "Bankrupt crowns", r"(\d+)")
     take("forced_loans", "Forced loans (seizing merchants' gold)", r"(\d+)")
-    take("cal_farm_pct", "Share of workers on the land", r"(\d+)%")
+    take("cal_farm_pct", ("Share of workers on the land", "Share of workers on the land, %"), r"(\d+)%?")
     take("cal_food_per_head", "Food eaten per head (after seed, beasts and losses)", r"([\d.]+)")
     take("cal_overcrowded_pct", "Townsfolk in overcrowded housing", r"(\d+)%")
     take("cal_poor_pct", "Poor (below subsistence)", r"(\d+)%")

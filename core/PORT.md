@@ -89,13 +89,18 @@ Systems added after the port live only in the Rust world; the Python engine has 
 - `lives.rs`: origins, ambitions and life stories.
 - `mind.rs` and `minds.rs` (rules 3): the guilds' Q-networks, the houses' doctrines and the peoples' ambition
   minds. They draw only on `State::mind_rng`, a generator of their own, so the size of a network never reshuffles
-  the rest of a world.
+  the rest of a world. A house mind's policy weights are pulled 0.6% toward zero at each change, so a long line of
+  minds keeps its spread instead of walking out to doctrines pinned at the ends of their range. An ambition not yet
+  reached counts as unmet when its holder dies, and glory is reached at 400 renown (it was 1,500, which almost no one
+  ever had).
 - Crown finance (rules 3): a default is a settlement that leaves half the debt and costs the towns' coin, the
   lenders remember for 25 years, austerity strips the court and pays off regiments, a crisis surtax compounds, and
   monuments, indemnities and dragon tribute are bounded by credit. The Python twin keeps the old rules.
 - Magic tiers (rules 3): a tier gained by levelling, a gift or an item is recorded (the port had dropped the check
   on level-up), and the magic gate asks talent 4.5, 5 and 6 at levels 22, 27 and 27 for the fourth, fifth and sixth
   tiers. The Python twin has the same change.
+- Great pandemics (rules 3): at most one in 300 years (it was 120), so about one in 550, against the record of one in
+  500-800 years in a region. The Python twin has the same change.
 - `works.rs`: art, books, heirlooms and monuments, made only by the `artistic` (a new ordinary gene, 1.5% of births).
 - Housing and food strain (`economy.rs`): houses decay and are built only as fast as a town's builders, wealth and
   timber or stone allow; crowding lowers births, raises deaths and drives people out; a harvest loses its seed grain
