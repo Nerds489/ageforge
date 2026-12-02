@@ -31,8 +31,9 @@ def power_gate(c, martial=False):
 
 def _power_gate(c, martial=False):
     """The highest tier of power a mortal can reach, magic or martial, by the world's own measure: three for anyone
-    capable; four for rare masters of talent and long training; five and six for the near-mythic, who need a gift of
-    power besides. Characters the player makes have no ordinary limit."""
+    capable; four for rare masters of talent and long training; five and six for the near-mythic (in arms they need
+    a gift of power besides; in magic the sixth needs a prodigy's talent). Characters the player makes have no
+    ordinary limit."""
     d = c.__dict__
     if d.get("custom"):
         return 10
@@ -45,12 +46,15 @@ def _power_gate(c, martial=False):
         skill = c.eff_talent() / 10
         gift = getattr(c, "gift", None) == "Mana Well" or bool({"starblood", "abyssblood"} & c.genetic) or \
             any(it.special == "tier" for it in c.items)
+    # The share of talent (or prowess) and the level each of the fourth, fifth and sixth tiers asks. Magic is
+    # measured where its masters live: court casters level off at 27 to 33 and none is born to a talent of 8.5.
+    s, l = ((0.6, 0.85, 0.95), (22, 40, 55)) if martial else ((0.45, 0.5, 0.6), (22, 27, 27))
     g = 3
-    if skill >= 0.6 and lv >= 22:
+    if skill >= s[0] and lv >= l[0]:
         g = 4
-        if skill >= 0.85 and lv >= 40 and gift:
+        if skill >= s[1] and lv >= l[1] and (gift or not martial):
             g = 5
-            if skill >= 0.95 and lv >= 55:
+            if skill >= s[2] and lv >= l[2]:
                 g = 6
     if d.get("concord"):
         g = max(g, 5)
@@ -228,7 +232,9 @@ class Character:
         well = getattr(self, "gift", None) == "Mana Well"
         cap = self.tier_cap() + sum(1 for it in self.items if it.special == "tier") + well
         limit = power_gate(self)                                        # the world's measure of a mortal
-        return max(0, min(limit, cap, base + self.mods()["tier"] + well))
+        # those the world measures at the sixth gate cast one tier above their training
+        prodigy = not self.__dict__.get("custom") and limit >= 6
+        return max(0, min(limit, cap, base + self.mods()["tier"] + well + prodigy))
 
     def tier_cap(self):
         if self.__dict__.get("custom"):                                # only characters the player makes go further

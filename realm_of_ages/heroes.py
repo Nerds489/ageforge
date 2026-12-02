@@ -90,6 +90,7 @@ def make_item(realm, rarity, origin):
 
 
 def give_item(realm, c, it, quiet=False):
+    before_tier = c.tier()
     c.items.append(it)
     it.bearers.append(c.id)
     c.items.sort(key=lambda i: -i.rarity)
@@ -98,6 +99,8 @@ def give_item(realm, c, it, quiet=False):
         k = realm.kingdoms[c.realm]
         k.treasury.append(spare)
     c.invalidate()
+    if c.tier() > before_tier:
+        realm.on_new_tier(c, c.tier())
     if not quiet and it.rarity >= 4:
         realm.say(f"{realm.who(c)} claims {it.label()}" + (f": {it.note}" if it.note else "") + ".")
 

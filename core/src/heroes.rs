@@ -370,6 +370,12 @@ impl State {
         }
     }
 
+    /// Call after anything that may have raised a person's tier, with the tier they had before it.
+    pub fn tier_rose(&mut self, h: usize, before: i64) {
+        let t = self.tier(&self.chars[h]);
+        if t > before { self.on_new_tier(h, t); }
+    }
+
     pub fn on_new_tier(&mut self, h: usize, t: i64) {
         let p = self.chars[h].people;
         self.chars[h].peak_cr = self.chars[h].peak_cr.max(0.0);

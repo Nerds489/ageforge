@@ -397,6 +397,7 @@ impl State {
         self.chars[cid].xp += xp;
         while self.chars[cid].level < cap && self.chars[cid].xp >= xp_needed(self.chars[cid].level) {
             let need = xp_needed(self.chars[cid].level);
+            let before_tier = self.tier(&self.chars[cid]);
             let c = &mut self.chars[cid];
             c.xp -= need;
             c.level += 1;
@@ -431,6 +432,7 @@ impl State {
                 let text = format!("**{} reaches the hundred-and-thirtieth level.** The dragon blood has carried them past the summit of mortals.", self.who(cid));
                 self.say(text, false);
             }
+            self.tier_rose(cid, before_tier);
         }
     }
 

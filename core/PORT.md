@@ -45,9 +45,23 @@ A slice is done when its numbers sit inside the Python engine's own seed-to-seed
 | 6 | The fantastic: magic, arcana, monsters, dragons, gates, ecology, dungeons, beasts, the Four Tongues, shinobi, heroes, legends, the sea | the rest | done. Over 300 years on 2 seeds: Concord returns 5 vs 5 (both), sightings 93 vs 94, sea monsters 24 vs 20 and 22 vs 21, naval battles 472 vs 402 and 314 vs 340, pirates 75 vs 91 and 94 vs 110, dragon tributes 19 vs 19, wild magic 3 vs 3; 300 years in 6.5 s (Python 34-38 s) before the speed pass |
 | 7 | Flip: the TUI and the books read from `_core.World`; the Python engine is retired | session, tui, output, godmode | done. The game, the books, god mode and `python3 -m realm_of_ages` run on the Rust world. Every tab, all 28 acts of the gods, and save and reload (a replay that rebuilds the identical world) checked; the books over 6 seeds at 300 years; 300 years with the books in 10-20 s |
 
+| 8 | The game in Rust: the terminal interface, god mode, the character creator and editor, the books, the maps and saving (`game/`), with no Python at all | tui, session, bridge, godmode, output | done. NumPy's seed sequence ported (`engine::seed_state`, checked on 8 seeds), so every seed grows the same world as before; the pure Rust world and the Python extension give the same 300 years event for event. 300 years with every book and three maps in 4.5 s |
+
 The Python engine stays in the tree as the reference the port is checked against; the game no longer runs it.
 
-| 8 | The game in Rust: the terminal interface, god mode, the character creator and editor, the books, the maps and saving (`game/`), with no Python at all | tui, session, bridge, godmode, output | done. NumPy's seed sequence ported (`engine::seed_state`, checked on 8 seeds), so every seed grows the same world as before; the pure Rust world and the Python extension give the same 300 years event for event. 300 years with every book and three maps in 4.5 s |
+## Checking the port again
+
+`tools/reference_check.py` grows the same seeds in both engines and sets their numbers side by side, with a verdict
+per row (inside the Python engine's spread, overlapping it, near it, or outside it). Each engine's chronicle is
+counted by one classifier (`realm_of_ages.events.classify`), and each engine's own counters must match its chronicle
+before anything is compared. The Python engine needs one file back for this: `realm_of_ages/godmode.py`, restored as
+it stood at `75d6772` (slice 7 had dropped the `snapshot` that `world.py` still calls). With `PYTHONHASHSEED` fixed the
+Python engine is itself deterministic.
+
+At 300 years on seeds 1, 4 and 7 (before the rules-3 changes below) the demography, plague, famine, risings and
+class numbers agree; population is 0.38 of Python's and towns 0.64 (the housing and food strain below); wars,
+battles and new realms run at about three quarters; sieges, naval battles and bankruptcies run well below.
+
 
 ## Speed in long worlds
 
@@ -68,18 +82,29 @@ On seed 4: years 450-500 took 31 s and take 10 s; the mirror at year 700 took 13
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.
 
+- `lives.rs`: origins, ambitions and life stories.
+- `mind.rs` and `minds.rs` (rules 3): the guilds' Q-networks, the houses' doctrines and the peoples' ambition
+  minds. They draw only on `State::mind_rng`, a generator of their own, so the size of a network never reshuffles
+  the rest of a world.
+- Crown finance (rules 3): a default is a settlement that leaves half the debt and costs the towns' coin, the
+  lenders remember for 25 years, austerity strips the court and pays off regiments, a crisis surtax compounds, and
+  monuments, indemnities and dragon tribute are bounded by credit. The Python twin keeps the old rules.
+- Magic tiers (rules 3): a tier gained by levelling, a gift or an item is recorded (the port had dropped the check
+  on level-up), and the magic gate asks talent 4.5, 5 and 6 at levels 22, 27 and 27 for the fourth, fifth and sixth
+  tiers. The Python twin has the same change.
 - `works.rs`: art, books, heirlooms and monuments, made only by the `artistic` (a new ordinary gene, 1.5% of births).
 - Housing and food strain (`economy.rs`): houses decay and are built only as fast as a town's builders, wealth and
   timber or stone allow; crowding lowers births, raises deaths and drives people out; a harvest loses its seed grain
   (yields of three to four and a half to one, by field rotation) and the share eaten by beasts, rats and mould before
-  anyone eats, and fertility follows what is eaten. Over 400 years on 3 seeds the world ends about half as populous,
+  anyone eats, and fertility follows what is eaten. Over 300 to 400 years on 3 seeds the world ends a third to a half as populous,
   with famines in their historical range (8-11 killing over 1,000).
 
 ## Python bugs found while porting
 
-Kept in the Rust engine for now so the two can be compared; to be fixed in both once the port is checked.
+The Rust world fixed these in rules 3; the Python reference still has them, so its numbers for them are the old
+behaviour.
 
-- **Starting relations are indexed by realm, not by people** (`world.Realm.__init__`): `relation` is seeded
+- **Fixed in Rust:** **starting relations are indexed by realm, not by people** (`world.Realm.__init__`): `relation` is seeded
   from `BASE_REL` (people against people) as a 4x4 table, but every table of war and peace is indexed by realm
   id. So realms 0-3 start with the Human/Elf/Dwarf/Orc relations whatever their peoples are, and every later
   tribe starts at 0 with everyone. The intent is plainly per people: seed `relation[a][b]` from
@@ -87,10 +112,10 @@ Kept in the Rust engine for now so the two can be compared; to be fixed in both 
 - **Fixed:** `dynasty.dynasty_year` crashed (`KeyError: None` in `council`) when a ruler died in a plot and the
   crown passed to someone already ruling elsewhere: the second `succeed` call lacked the extinct check the first
   one has. Found on seed 3 near year 200.
-- **Diplomacy pairs every realm only with realms 0-3** (`world.Realm.diplomacy`): the inner loop is
+- **Fixed in Rust:** **diplomacy pairs every realm only with realms 0-3** (`world.Realm.diplomacy`): the inner loop is
   `for j in range(i + 1, 4)`, so relations drift, border wars break out and wars end by weariness only between the
   first four realm ids and the rest; every other pair reaches war only through `statecraft.ambitions_year`. It
   should be `range(i + 1, self.npol)`.
-- **Dead code in factions** (`titles.factions_year`): the faction's strength is scaled by its leader's martial
+- **Fixed in Rust:** **dead code in factions** (`titles.factions_year`): the faction's strength is scaled by its leader's martial
   skill and by how long its grievances have hardened, but only after `ratio` is computed, and `fp` is never read
-  again, so neither has any effect. Either scale before the ratio or remove the lines.
+  again, so neither has any effect. Rust now scales before the ratio.

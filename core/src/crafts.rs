@@ -59,6 +59,7 @@ impl State {
 
     pub fn give_item(&mut self, c: usize, it: usize, quiet: bool) {
         if self.items[it].rarity >= 3 { let lb = self.items[it].label(); self.life(c, "heroes", format!("Comes to bear {lb}.")); }
+        let before_tier = self.tier(&self.chars[c]);
         self.chars[c].items.push(it);
         self.items[it].bearers.push(c);
         let mut items = std::mem::take(&mut self.chars[c].items);
@@ -69,6 +70,7 @@ impl State {
             if k < self.realms.len() { self.realms[k].treasury.push(spare); }
         }
         self.chars[c].items = items;
+        self.tier_rose(c, before_tier);
         if !quiet && self.items[it].rarity >= 4 {
             let note = if self.items[it].note.is_empty() { String::new() } else { format!(": {}", self.items[it].note) };
             let t = format!("{} claims {}{note}.", self.who(c), self.items[it].label());

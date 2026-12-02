@@ -78,7 +78,8 @@ between controls and Enter presses them; `←` `→` switch tabs.
 **Tabs:** Realms, Chronicle (filter by kind, search, major only), Transactions (every crown's books and notable
 dealings), Economy (output, debt, poverty, classes and what they own, the richest people), Guild, Wars, People
 (search, sheets, **Track**, **Untrack**, **Edit (god)**; prefix a search with `dead:` for the dead), Tracked (the
-life story of everyone you track), Map, and Books.
+life story of everyone you track), Map, Books, and Minds (what the guilds, the ruling houses and the peoples have
+learnt).
 
 **God mode** has the world's acts as buttons (calamities, monsters, plague, famine and plenty, gold, war and peace,
 governments, eras, golden ages, breaking realms, curses, smiting) with the realms, continents and peoples to pick
@@ -95,6 +96,15 @@ age, forms an ambition from it: glory, wealth, knowledge, faith, power, love, a 
 orphaned them. The ambition steers what they do, and fulfilling it makes them content. Tracked characters keep their
 own life story.
 
+**Minds.** Small networks lean the world's choices, and they learn. Each people's heroes' guild learns the worth of
+each deed (rest, train, hunt, delve, war, guard, study, serve, bounty) from what its heroes' deeds earned. Each
+ruling house carries a doctrine: how readily it relieves the poor, lifts taxes, saves, seizes forced loans, goes to
+war and makes peace, and whom it seats on its council and marries its children to. A reign hands the doctrine on a
+little changed and a cadet branch carries a changed copy away, so houses that rule badly lose their thrones and the
+doctrines that last are the ones that kept them. Each people's ambitions begin from the old table of origins and
+traits and shift towards the ambitions its young actually reach. The minds are grown from the seed, never saved,
+and regrown exactly on replay. The Minds tab and `minds.md` show them.
+
 A world never ends until you end it. Each lives in `worlds/<name>/` with the chronicle, the books, maps, and
 `meta.json`, which records the seed, every run of years and every act of the gods. A world is deterministic, so
 opening one replays that record and arrives at exactly the same world.
@@ -105,9 +115,10 @@ opening one replays that record and arrives at exactly the same world.
 target/release/ageforge run --years 1000 --seed 7 --dir my-run
 ```
 
-Options: `--years`, `--seed`, `--width`/`--height` (default 480 x 270), `--dir`, `--fresh`. A run writes the
-chronicle, the books, a map every century and `calibration.md`, and picks up where it left off when run again on the
-same `--dir`.
+Options: `--years`, `--seed`, `--width`/`--height` (16 to 4096, default 480 x 270), `--dir`, `--fresh`. A run
+writes the chronicle, the books, a map every century and `calibration.md`, and picks up where it left off when run
+again on the same `--dir`. `--fresh` starts that world again; it only ever clears a folder that holds a world (and
+then only the world's own files), and a folder that holds anything else is refused.
 
 ## Measured against history
 
@@ -115,12 +126,26 @@ Every run writes `calibration.md`, which sets the world's numbers beside the med
 deaths, age at death, children per woman, deaths in childbirth, pandemics, famines, risings, bankrupt crowns,
 forced loans, the share of people on the land, poverty, the classes, and how wealth is held.
 
+## Tests
+
+`cargo test --workspace --release` runs the networks' own tests and whole-world checks: one seed grows one world bit
+for bit, a world run in steps equals one run at once, the minds stay in range, and hundreds of malformed acts of the
+gods cannot bring a world down. CI runs those, clippy, and a short world twice that must write the same books.
+
+`tools/reference_check.py` grows the same seeds in the original Python engine and in the Rust world and sets their
+numbers side by side (it needs `pip install -r requirements.txt` and the built game):
+
+```
+python3 tools/reference_check.py --seeds 1 4 7 --years 300 --out realm_run/reference-check
+```
+
 ## Layout
 
 `core/` is the world: `state.rs` holds it and founds it, `engine.rs` seeds it and runs its years, and each system has
 its module (`climate`, `economy`, `stewardship`, `populace`, `dynasty`, `titles`, `civics`, `governance`, `war`, `sea`,
 `court`, `heart`, `opinion`, `crafts`, `society`, `power`, `monsters`, `ecology`, `heroes`, `wardens`, `legends`,
-`beasts`, `tongues`, `shinobi`, `works`, `lives`). `godmode.rs` takes the gods' acts.
+`beasts`, `tongues`, `shinobi`, `works`, `lives`). `mind.rs` is a small neural network and `minds.rs` the houses'
+and the peoples' minds built on it. `godmode.rs` takes the gods' acts.
 
 `game/` is the game: `ui.rs` the terminal interface, `forms.rs` its forms and searchable lists, `god.rs` god mode, the
 creator and the editor, `session.rs` a world in play, `sheet.rs` character sheets and the tabs' tables, `books.rs`

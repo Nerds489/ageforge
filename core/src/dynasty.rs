@@ -128,6 +128,7 @@ impl State {
         lat.sort_by_key(|&g| GENETIC[g]);
         let g = lat[self.rng.integers(0, lat.len() as i64) as usize];
         let fx = GENETIC_FX[g];
+        let before_tier = self.tier(&self.chars[cid]);
         let c = &mut self.chars[cid];
         c.latent.retain(|&x| x != g);
         c.genetic.push(g);
@@ -138,6 +139,7 @@ impl State {
         let what = POWER_GENES.iter().find(|p| p.0 == GENETIC[g]).map(|p| p.1).unwrap_or("");
         let text = format!("**The {} wakes in {}** {why}. It {what}.", GENETIC[g].replace("blood", " blood"), self.who(cid));
         self.say(text, false);
+        self.tier_rose(cid, before_tier);
     }
 
     fn births(&mut self) {

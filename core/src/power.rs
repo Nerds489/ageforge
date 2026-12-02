@@ -93,12 +93,15 @@ impl State {
              c.gift.is_some_and(|g| GIFTS[g] == "Mana Well") || c.has(gene("starblood")) || c.has(gene("abyssblood"))
                  || c.items.iter().any(|&i| self.items[i].special == Some("tier")))
         };
+        // The share of talent (or prowess) and the level each of the fourth, fifth and sixth tiers asks. Magic is
+        // measured where its masters live: court casters level off at 27 to 33 and none is born to a talent of 8.5.
+        let (s, l) = if martial { ([0.6, 0.85, 0.95], [22, 40, 55]) } else { ([0.45, 0.5, 0.6], [22, 27, 27]) };
         let mut g = 3;
-        if skill >= 0.6 && lv >= 22 {
+        if skill >= s[0] && lv >= l[0] {
             g = 4;
-            if skill >= 0.85 && lv >= 40 && gift {
+            if skill >= s[1] && lv >= l[1] && (gift || !martial) {
                 g = 5;
-                if skill >= 0.95 && lv >= 55 { g = 6; }
+                if skill >= s[2] && lv >= l[2] { g = 6; }
             }
         }
         if c.concord { g = g.max(5); }
@@ -114,7 +117,8 @@ impl State {
         let tier_items = c.items.iter().filter(|&&i| self.items[i].special == Some("tier")).count() as i64;
         let cap = if c.custom { 10 } else { TIER_CAP[c.people] as i64 + c.has(gene("starblood")) as i64 } + well + tier_items;
         let limit = self.power_gate(c, false);
-        (base + self.mods(c)[TIER] as i64 + well).min(cap).min(limit).max(0)
+        let prodigy = (!c.custom && limit >= 6) as i64; // those the world measures at the sixth gate cast one tier above their training
+        (base + self.mods(c)[TIER] as i64 + well + prodigy).min(cap).min(limit).max(0)
     }
 
     pub fn skill_val(&self, c: &Character, s: usize) -> f64 {
