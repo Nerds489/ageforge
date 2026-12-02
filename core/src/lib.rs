@@ -45,6 +45,8 @@ pub mod rng;
 pub mod tables;
 pub mod works;
 pub mod lives;
+pub mod mind;
+pub mod minds;
 #[cfg(feature = "python")]
 pub mod world;
 pub mod engine;

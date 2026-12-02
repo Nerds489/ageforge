@@ -229,7 +229,7 @@ impl Climate {
         let r2 = (radius * B as i64).pow(2);
         let hit: Vec<&((usize, usize), f64, String)> = towns.iter()
             .filter(|t| (t.0 .0 as i64 - pos.0).pow(2) + (t.0 .1 as i64 - pos.1).pow(2) <= r2).collect();
-        if let Some(t) = hit.iter().max_by(|a, b| a.1.partial_cmp(&b.1).unwrap()) {
+        if let Some(t) = hit.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
             let lead = if locusts { "Locusts darken the sky over" } else { "The blight and the black rye spread through" };
             said.push((format!("{lead} the fields around {}; {} towns lose their harvest.", t.2, hit.len()), hit.len() < 8));
         }

@@ -246,17 +246,18 @@ impl State {
                 } else {
                     rest.iter().map(|&t| strength(&self.towns[t])).sum::<f64>() * bm
                 };
-                let mut ratio = fp0 / lp.max(1.0);
-                if at_war { ratio *= 1.25; }
                 let mut uniq: Vec<usize> = members.iter().map(|m| m.0).collect();
                 uniq.sort();
                 uniq.dedup();
                 let leader = *uniq.iter().max_by(|&&a, &&b| {
                     let s = |c: usize| self.chars[c].renown + self.chars[c].attr(1, y) * 10.0;
-                    s(a).partial_cmp(&s(b)).unwrap()
+                    s(a).total_cmp(&s(b))
                 }).unwrap();
-                // (titles.py also scales the faction's strength by its leader and its age, but after the ratio is
-                // taken, so neither counts: see PORT.md "Python bugs")
+                // a war leader worth following, and grievances that harden with the years, both before the ratio
+                let since = self.realms[k].faction_since.iter().find(|f| f.0 == (kind, land)).map(|f| f.1).unwrap_or(y);
+                let fp0 = fp0 * (1.0 + self.chars[leader].attr(1, y) / 30.0) * (1.0 + ((y - since) as f64 / 30.0).min(1.0));
+                let mut ratio = fp0 / lp.max(1.0);
+                if at_war { ratio *= 1.25; }
                 if !self.realms[k].faction_since.iter().any(|f| f.0 == (kind, land)) { self.realms[k].faction_since.push(((kind, land), y)); }
                 self.realms[k].factions.push((kind, land, uniq.clone(), leader, ratio));
                 let cool = self.realms[k].ultimatum_cooldown.iter().find(|c| c.0 == kind).map(|c| c.1).unwrap_or(0);
@@ -345,11 +346,11 @@ impl State {
     pub fn secede(&mut self, k: usize, dks: &[DKey], leader: usize, war_years: i64) {
         let towns: Vec<usize> = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].duchy.is_some_and(|d| dks.contains(&d))).collect();
         if towns.is_empty() { return; }
-        let cap = *towns.iter().max_by(|&&a, &&b| self.towns[a].pop.partial_cmp(&self.towns[b].pop).unwrap()).unwrap();
+        let cap = *towns.iter().max_by(|&&a, &&b| self.towns[a].pop.total_cmp(&self.towns[b].pop)).unwrap();
         let nid = self.realms.len();
         let mut by_culture = [0.0; 4];
         for &t in &towns { by_culture[self.towns[t].culture] += self.towns[t].pop; }
-        let culture = (0..4).max_by(|&a, &b| by_culture[a].partial_cmp(&by_culture[b]).unwrap()).unwrap();
+        let culture = (0..4).max_by(|&a, &b| by_culture[a].total_cmp(&by_culture[b])).unwrap();
         let place = self.towns[cap].name.clone();
         let mut color = COLORS[culture];
         for v in color.iter_mut() { *v = (*v as f64 * self.rng.uniform(0.55, 1.25)).clamp(30.0, 255.0) as u8; }

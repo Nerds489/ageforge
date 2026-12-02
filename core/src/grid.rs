@@ -61,7 +61,7 @@ pub fn value_noise(h: usize, w: usize, rng: &mut Pcg64, octaves: u32, base: u32)
 /// The q-quantile of a set of values (linear interpolation, as NumPy's default).
 pub fn quantile(vals: &[f64], q: f64) -> f64 {
     let mut s: Vec<f64> = vals.to_vec();
-    s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    s.sort_by(|a, b| a.total_cmp(b));
     if s.is_empty() {
         return 0.0;
     }

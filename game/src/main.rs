@@ -1,7 +1,8 @@
 //! Ageforge: the Realm of Ages, played in the terminal.
 //!
 //!     ageforge                                   the game
-//!     ageforge run --years 1000 --seed 7 --dir D  run without the interface (resumes the world in D if there is one)
+//!     ageforge run --years 1000 --seed 7 --dir D  run without the interface (resumes the world in D if there is one;
+//!                                                --fresh starts it again, and only a folder holding a world is cleared)
 
 mod books;
 mod events;
@@ -34,12 +35,23 @@ fn batch(args: &[String]) -> std::io::Result<()> {
     let height: usize = arg(args, "--height").and_then(|v| v.parse().ok()).unwrap_or(270);
     let dir = PathBuf::from(arg(args, "--dir").unwrap_or_else(|| "realm_run".into()));
     let fresh = args.iter().any(|a| a == "--fresh");
-    let s = if dir.join("meta.json").exists() && !fresh {
+    if !(16..=4096).contains(&width) || !(16..=4096).contains(&height) {
+        return Err(std::io::Error::other(format!("a world is between 16 and 4096 cells a side, not {width} x {height}")));
+    }
+    let is_world = session::is_world_dir(&dir);
+    let s = if is_world && !fresh {
         let s = session::Session::load(&dir).map_err(std::io::Error::other)?;
         println!("resumed at year {}", s.year_now.load(Ordering::SeqCst));
         s
     } else {
-        let _ = std::fs::remove_dir_all(&dir);
+        // Only a folder that holds a world is ever cleared, and only when --fresh asks for it. Anything else that
+        // is already there and not empty is left alone.
+        if is_world {
+            session::clear_world_dir(&dir)?;
+        } else if std::fs::read_dir(&dir).map(|mut d| d.next().is_some()).unwrap_or(false) {
+            return Err(std::io::Error::other(format!(
+                "{} is not empty and holds no world (no meta.json); choose a new folder", dir.display())));
+        }
         let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "world".into());
         session::Session::create(&dir, &name, seed, width, height)?
     };

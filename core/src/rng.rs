@@ -44,10 +44,11 @@ impl Pcg64 {
 
     /// A whole number in [lo, hi) (Lemire's nearly-divisionless method).
     pub fn integers(&mut self, lo: i64, hi: i64) -> i64 {
-        let range = (hi - lo) as u64;
-        if range == 0 {
+        // An empty or reversed range has one answer and takes no draw (the stream is the same as for an empty range).
+        if hi <= lo {
             return lo;
         }
+        let range = hi.wrapping_sub(lo) as u64;
         let mut m = (self.next_u64() as u128) * (range as u128);
         let mut l = m as u64;
         if l < range {
@@ -77,11 +78,13 @@ impl Pcg64 {
     }
 
     pub fn choose<'a, T>(&mut self, xs: &'a [T]) -> &'a T {
+        assert!(!xs.is_empty(), "choose from an empty list");
         &xs[self.integers(0, xs.len() as i64) as usize]
     }
 
     /// An index drawn with the given weights (which need not sum to one).
     pub fn weighted(&mut self, w: &[f64]) -> usize {
+        assert!(!w.is_empty(), "a weighted choice from no weights");
         let total: f64 = w.iter().sum();
         let mut x = self.random() * total;
         for (i, v) in w.iter().enumerate() {

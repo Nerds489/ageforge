@@ -96,7 +96,7 @@ pub struct Character {
     pub seal: Option<usize>,
     pub merit: f64,
     pub party: usize,
-    pub pending: Option<(usize, usize, f64)>,   // (state, action, renown before)
+    pub pending: Option<(Vec<f64>, usize, f64)>,   // (what the guild saw, the deed, renown before)
     pub kills: u32,
     pub beyond_ready: i64,
     pub posted: f64,

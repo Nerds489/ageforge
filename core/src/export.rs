@@ -267,9 +267,9 @@ impl State {
             "quests" => self.hall.quests.iter().map(|q| (q.rank, q.kind, q.title.clone(), q.reward, q.posted, q.expires)).collect::<Vec<_>>(),
             "log" => self.hall.log.clone());
         s.set_item("hall", hall)?;
-        s.set_item("hero_guilds", self.hero_guilds.iter().map(|g| (g.heroes_total, g.deaths_total, g.acts.to_vec(), g.hunts, g.hunt_wins, g.slain, g.q.len(),
+        s.set_item("hero_guilds", self.hero_guilds.iter().map(|g| (g.heroes_total, g.deaths_total, g.acts.to_vec(), g.hunts, g.hunt_wins, g.slain, g.lessons as usize,
             { let mut v: Vec<(String, f64, u32)> = g.branch_val.iter().filter(|x| x.1 .1 >= 20).map(|(&(c, b), &(m, n))| (format!("{} / {}", CLASSES[c].name, CLASSES[c].branches[b].0), m, n)).collect();
-              v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap()); v.truncate(3); v })).collect::<Vec<_>>())?;
+              v.sort_by(|a, b| b.1.total_cmp(&a.1)); v.truncate(3); v })).collect::<Vec<_>>())?;
         s.set_item("eco", self.eco.species.iter().map(|sp| d!(py, "name" => sp.name.clone(), "troph" => sp.troph, "mythic" => sp.mythic, "extinct" => sp.extinct,
             "origin" => sp.origin.clone(), "peak" => sp.peak, "size" => sp.size, "tame" => sp.tame, "danger" => sp.danger)).collect::<Vec<_>>())?;
         s.set_item("eco_shape", (self.eco.eh, self.eco.ew))?;

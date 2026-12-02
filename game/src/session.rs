@@ -9,18 +9,73 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, Once};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use world::state::State;
 
 use crate::events::classify;
 
-/// The version of the world's rules. A world saved under older rules replays under the new ones, so it grows into a
-/// different world from the one its chronicle describes; the worlds list says so.
-pub const RULES_VERSION: i64 = 2;
+/// The version of the world's rules. A world saved under other rules would replay into a different world from the
+/// one its chronicle describes, so it is not opened: its books and maps stay readable in its folder.
+pub const RULES_VERSION: i64 = 3;
+
+/// How often a run in progress writes its record, so a crash or a kill loses at most this much.
+const SAVE_EVERY: Duration = Duration::from_secs(2);
+
+/// The name of the thread the years run on; a panic there is caught and reported instead of ending the program.
+const WORKER: &str = "ageforge-years";
+
+static LAST_PANIC: Mutex<Option<String>> = Mutex::new(None);
+static HOOK: Once = Once::new();
+
+/// A lock that outlives a panic elsewhere: the data behind it is still read, never left to wedge the screens.
+pub fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
+
+/// Panics on the years thread are kept for the message line; every other panic goes to the hook already in place
+/// (the terminal's, which restores the screen).
+fn install_hook() {
+    HOOK.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if thread::current().name() == Some(WORKER) {
+                let what = info.payload().downcast_ref::<&str>().map(|s| s.to_string())
+                    .or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_else(|| "unknown failure".into());
+                let at = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
+                *lk(&LAST_PANIC) = Some(format!("{what}{at}"));
+            } else {
+                prev(info);
+            }
+        }));
+    });
+}
+
+/// True when the folder holds a world: a meta.json this game wrote.
+pub fn is_world_dir(dir: &Path) -> bool {
+    fs::read_to_string(dir.join("meta.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .is_some_and(|m| m.get("seed").is_some() && m.get("ops").is_some())
+}
+
+/// The files a world writes. Clearing a world for a fresh start removes these and nothing else, so anything a player
+/// keeps beside them survives.
+pub fn clear_world_dir(dir: &Path) -> std::io::Result<()> {
+    if !is_world_dir(dir) { return Err(std::io::Error::other(format!("{} holds no world", dir.display()))); }
+    for e in fs::read_dir(dir)?.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        if p.is_file() && (name.ends_with(".md") || name == "meta.json" || name == "meta.json.tmp") { fs::remove_file(&p)?; }
+    }
+    let maps = dir.join("maps");
+    if maps.is_dir() {
+        for e in fs::read_dir(&maps)?.flatten() {
+            if e.path().extension().is_some_and(|x| x == "png") { fs::remove_file(e.path())?; }
+        }
+        let _ = fs::remove_dir(&maps);
+    }
+    Ok(())
+}
 
 pub const PRESETS: [i64; 9] = [1, 5, 10, 50, 100, 200, 300, 500, 1000];
 pub const SIZES: [(&str, usize, usize); 3] = [("Small (240 x 135)", 240, 135), ("Standard (480 x 270)", 480, 270), ("Huge (640 x 360)", 640, 360)];
@@ -45,6 +100,8 @@ pub struct Session {
     pub total: AtomicI64,
     pub year_now: AtomicI64,
     pub message: Mutex<Option<String>>,
+    /// Set when a year failed part-way: the world in memory is no longer trusted, so it takes no more years or acts.
+    pub broken: AtomicBool,
 }
 
 /// Where worlds are kept: $AGEFORGE_WORLDS, else the repository's worlds/ (next to target/), else ./worlds.
@@ -77,10 +134,12 @@ pub fn list_worlds() -> Vec<(PathBuf, Value)> {
     out
 }
 
-fn found(meta: &Value) -> State {
+fn found(meta: &Value) -> Result<State, String> {
     let seed = meta["seed"].as_u64().unwrap_or(1);
+    let (w, h) = (meta["width"].as_u64().unwrap_or(480), meta["height"].as_u64().unwrap_or(270));
+    if !(16..=4096).contains(&w) || !(16..=4096).contains(&h) { return Err(format!("its size, {w} x {h}, is outside 16 to 4096 a side")); }
     let (s, i) = world::engine::seed_state(seed);
-    State::new_world(meta["width"].as_u64().unwrap_or(480) as usize, meta["height"].as_u64().unwrap_or(270) as usize, s, i)
+    Ok(State::new_world(w as usize, h as usize, s, i))
 }
 
 impl Session {
@@ -88,7 +147,7 @@ impl Session {
         let year = st.year;
         Arc::new(Session { dir, meta: Mutex::new(meta), world: Mutex::new(st), events: Mutex::new(vec![]), ev_index: Mutex::new(0),
                            running: AtomicBool::new(false), stop: AtomicBool::new(false), done: AtomicI64::new(0), total: AtomicI64::new(0),
-                           year_now: AtomicI64::new(year), message: Mutex::new(None) })
+                           year_now: AtomicI64::new(year), message: Mutex::new(None), broken: AtomicBool::new(false) })
     }
 
     /// A new world in the worlds folder, named after `name`.
@@ -105,11 +164,11 @@ impl Session {
         fs::create_dir_all(dir.join("maps"))?;
         let meta = json!({"name": name, "seed": seed, "width": width, "height": height, "created": now_text(), "year": 0, "ended": false,
                           "advances": [], "ops": [], "engine": "rust", "rules": RULES_VERSION, "tracked": []});
-        let st = found(&meta);
+        let st = found(&meta).map_err(std::io::Error::other)?;
         fs::write(dir.join("chronicle.md"), format!("# The Chronicle of {name} (seed {seed})\n\n"))?;
         fs::write(dir.join("details.md"), "")?;
         let s = Self::wrap(dir.to_path_buf(), meta, st);
-        { let st = s.world.lock().unwrap(); s.flush(&st); }
+        { let st = lk(&s.world); s.flush(&st); }
         s.save();
         Ok(s)
     }
@@ -121,33 +180,46 @@ impl Session {
         if meta["engine"].as_str() != Some("rust") {
             return Err("it was grown by the old engine, which the game no longer runs; its books and maps are still in its folder".into());
         }
-        let mut st = found(&meta);
+        let rules = meta["rules"].as_i64().unwrap_or(1);
+        if rules != RULES_VERSION {
+            return Err(format!("it was grown under rules {rules}, and this build runs rules {RULES_VERSION}: replayed, it would grow into a different \
+                                world from the one its chronicle tells. Its books and maps are still in its folder; a new world with the same seed \
+                                shows that seed under the new rules"));
+        }
+        let mut st = found(&meta)?;
+        // Acts are recorded as they were attempted, so one that failed in play fails the same way here and the world
+        // comes out the same. Only a record that does not parse is an error.
+        let mut failed = 0;
         for op in meta["ops"].as_array().cloned().unwrap_or_default() {
             match op[0].as_str() {
                 Some("step") => st.run_years(op[1].as_i64().unwrap_or(0)),
-                Some("god") => { if let (Some(act), Some(args)) = (op[1].as_str(), op[2].as_object()) { let _ = st.god_act(act, args); } }
-                _ => {}
+                Some("god") => match (op[1].as_str(), op[2].as_object()) {
+                    (Some(act), Some(args)) => { if st.god_act(act, args).is_err() { failed += 1; } }
+                    _ => return Err(format!("its record holds an act it cannot read: {op}")),
+                },
+                _ => return Err(format!("its record holds an entry it cannot read: {op}")),
             }
         }
         let s = Self::wrap(dir.to_path_buf(), meta, st);
+        if failed > 0 { *lk(&s.message) = Some(format!("Replayed. {failed} act(s) of the gods in its record did nothing, as they did when first tried.")); }
         {
             // the chronicle already on disk stays as it is; only the in-memory log is rebuilt
-            let st = s.world.lock().unwrap();
-            let mut ev = s.events.lock().unwrap();
+            let st = lk(&s.world);
+            let mut ev = lk(&s.events);
             for (y, minor, t) in &st.log { ev.push(Event { year: *y, cat: cat_of(t), major: !minor, text: t.clone() }); }
-            *s.ev_index.lock().unwrap() = st.log.len();
+            *lk(&s.ev_index) = st.log.len();
         }
         Ok(s)
     }
 
-    pub fn name(&self) -> String { self.meta.lock().unwrap()["name"].as_str().unwrap_or("").to_string() }
-    pub fn seed(&self) -> u64 { self.meta.lock().unwrap()["seed"].as_u64().unwrap_or(0) }
-    pub fn ended(&self) -> bool { self.meta.lock().unwrap()["ended"].as_bool().unwrap_or(false) }
+    pub fn name(&self) -> String { lk(&self.meta)["name"].as_str().unwrap_or("").to_string() }
+    pub fn seed(&self) -> u64 { lk(&self.meta)["seed"].as_u64().unwrap_or(0) }
+    pub fn ended(&self) -> bool { lk(&self.meta)["ended"].as_bool().unwrap_or(false) }
 
     pub fn save(&self) {
         let year = self.year_now.load(Ordering::SeqCst);
         let text = {
-            let mut m = self.meta.lock().unwrap();
+            let mut m = lk(&self.meta);
             m["year"] = json!(year);
             serde_json::to_string_pretty(&*m).unwrap_or_default()
         };
@@ -156,8 +228,9 @@ impl Session {
     }
 
     fn record(&self, op: Value) {
-        let mut m = self.meta.lock().unwrap();
-        let ops = m["ops"].as_array_mut().expect("ops");
+        let mut m = lk(&self.meta);
+        if !m["ops"].is_array() { m["ops"] = json!([]); }
+        let Some(ops) = m["ops"].as_array_mut() else { return };
         if op[0] == "step" {
             if let Some(last) = ops.last_mut() {
                 if last[0] == "step" { let n = last[1].as_i64().unwrap_or(0) + op[1].as_i64().unwrap_or(0); last[1] = json!(n); return; }
@@ -168,11 +241,11 @@ impl Session {
 
     /// New chronicle entries into the files and the event log.
     fn flush(&self, st: &State) {
-        let mut idx = self.ev_index.lock().unwrap();
+        let mut idx = lk(&self.ev_index);
         if *idx >= st.log.len() { return; }
         let open = |n: &str| OpenOptions::new().create(true).append(true).open(self.dir.join(n));
         let (mut cf, mut df) = (open("chronicle.md").ok(), open("details.md").ok());
-        let mut ev = self.events.lock().unwrap();
+        let mut ev = lk(&self.events);
         for (y, minor, t) in &st.log[*idx..] {
             let line = format!("- **Year {y}.** {t}\n");
             if *minor { if let Some(f) = df.as_mut() { let _ = f.write_all(line.as_bytes()); } }
@@ -184,18 +257,32 @@ impl Session {
 
     /// Run the world forward on a worker thread; `stop` ends it at the end of the current year.
     pub fn advance(self: &Arc<Self>, years: i64) {
-        if self.running.swap(true, Ordering::SeqCst) || self.ended() { self.running.store(false, Ordering::SeqCst); return; }
+        if self.broken.load(Ordering::SeqCst) {
+            *lk(&self.message) = Some("This world broke during a year and takes no more; reopen it to replay its record.".into());
+            return;
+        }
+        if self.running.swap(true, Ordering::SeqCst) { return; }
+        if self.ended() { self.running.store(false, Ordering::SeqCst); return; }
+        install_hook();
         self.stop.store(false, Ordering::SeqCst);
         self.done.store(0, Ordering::SeqCst);
         self.total.store(years, Ordering::SeqCst);
         let s = Arc::clone(self);
-        thread::spawn(move || {
+        let spawned = thread::Builder::new().name(WORKER.into()).spawn(move || {
             let t0 = Instant::now();
             let start = s.year_now.load(Ordering::SeqCst);
+            let mut saved = Instant::now();
+            let mut broke = None;
             for n in 0..years {
                 if s.stop.load(Ordering::SeqCst) { break; }
-                let mut st = s.world.lock().unwrap();
-                st.run_years(1);
+                let mut st = lk(&s.world);
+                // The guard lives outside the closure, so a panic inside it neither poisons the lock nor kills the thread.
+                let year = st.year + 1;
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| st.run_years(1))).is_err() {
+                    broke = Some(year);
+                    s.flush(&st);
+                    break;
+                }
                 s.record(json!(["step", 1]));
                 s.flush(&st);
                 let y = st.year;
@@ -203,22 +290,35 @@ impl Session {
                 if y % 100 == 0 { let _ = crate::map::write_png(&st, &s.dir.join("maps").join(format!("year-{y:05}.png")), s.seed()); }
                 drop(st);
                 s.done.store(n + 1, Ordering::SeqCst);
+                if saved.elapsed() >= SAVE_EVERY { s.save(); saved = Instant::now(); }
             }
             let end = s.year_now.load(Ordering::SeqCst);
             {
-                let mut m = s.meta.lock().unwrap();
+                let mut m = lk(&s.meta);
                 if let Some(a) = m["advances"].as_array_mut() { a.push(json!({"from": start, "to": end, "seconds": (t0.elapsed().as_secs_f64() * 10.0).round() / 10.0})); }
             }
             s.save();
-            s.write_books();
-            *s.message.lock().unwrap() = Some(format!("Year {end}. The books and the map are written ({:.1} s).", t0.elapsed().as_secs_f64()));
+            if let Some(year) = broke {
+                s.broken.store(true, Ordering::SeqCst);
+                let why = lk(&LAST_PANIC).take().unwrap_or_else(|| "unknown failure".into());
+                let text = format!("The world broke in year {year} ({why}). Its record is saved to year {end}; reopening it replays to there.");
+                eprintln!("{text}");
+                *lk(&s.message) = Some(text);
+            } else {
+                s.write_books();
+                *lk(&s.message) = Some(format!("Year {end}. The books and the map are written ({:.1} s).", t0.elapsed().as_secs_f64()));
+            }
             s.running.store(false, Ordering::SeqCst);
         });
+        if spawned.is_err() {
+            *lk(&self.message) = Some("Could not start the years: no thread was available.".into());
+            self.running.store(false, Ordering::SeqCst);
+        }
     }
 
     /// The books, the latest map and the tracked lives.
     pub fn write_books(&self) {
-        let st = self.world.lock().unwrap();
+        let st = lk(&self.world);
         let _ = crate::map::write_png(&st, &self.dir.join("maps").join("latest.png"), self.seed());
         let _ = crate::books::write_all(&st, &self.dir, self.seed());
         let _ = self.write_tracked(&st);
@@ -237,13 +337,15 @@ impl Session {
     /// An act of the gods, done to the world and written into its record.
     pub fn god(&self, act: &str, args: serde_json::Map<String, Value>) -> Result<String, String> {
         if self.running.load(Ordering::SeqCst) { return Err("wait for the years to finish".into()); }
-        let mut st = self.world.lock().unwrap();
-        let out = st.god_act(act, &args)?;
+        if self.broken.load(Ordering::SeqCst) { return Err("this world broke during a year; reopen it first".into()); }
+        let mut st = lk(&self.world);
+        let out = st.god_act(act, &args);
+        // Recorded whether or not it worked: an act can change the world before it fails, and the replay must match.
         self.record(json!(["god", act, Value::Object(args)]));
         self.flush(&st);
         drop(st);
         self.save();
-        Ok(out)
+        out
     }
 
     pub fn end(&self) {
@@ -251,7 +353,7 @@ impl Session {
         let mut a = serde_json::Map::new();
         a.insert("text".into(), json!(format!("**The end of the world.** The chronicle closes in year {year}.")));
         let _ = self.god("god_note", a);
-        { let mut m = self.meta.lock().unwrap(); m["ended"] = json!(true); m["ended_at"] = json!(year); }
+        { let mut m = lk(&self.meta); m["ended"] = json!(true); m["ended_at"] = json!(year); }
         self.save();
         self.write_books();
     }

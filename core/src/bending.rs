@@ -101,7 +101,7 @@ impl State {
             let alive: Vec<usize> = self.tribes[t].members.iter().copied().filter(|&m| self.chars[m].alive).collect();
             self.tribes[t].members = alive;
             if self.tribes[t].members.len() < TRIBE_CAP && self.rng.random() < 0.2 { let b = self.new_bender(t); self.join_tribe(t, b); }
-            if let Some(&chief) = self.tribes[t].members.iter().max_by(|&&a, &&b| self.bend_power(&self.chars[a]).partial_cmp(&self.bend_power(&self.chars[b])).unwrap()) {
+            if let Some(&chief) = self.tribes[t].members.iter().max_by(|&&a, &&b| self.bend_power(&self.chars[a]).total_cmp(&self.bend_power(&self.chars[b]))) {
                 if self.tribes[t].chief != chief {
                     self.tribes[t].chief = chief;
                     self.tribes[t].chiefs.push((y, chief));

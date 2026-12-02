@@ -98,7 +98,7 @@ struct Views {
 
 pub fn run() -> std::io::Result<()> {
     let mut term = ratatui::init();
-    execute!(std::io::stdout(), EnableMouseCapture)?;
+    if let Err(e) = execute!(std::io::stdout(), EnableMouseCapture) { ratatui::restore(); return Err(e); }
     let res = main_loop(&mut term);
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
@@ -415,13 +415,13 @@ impl App {
             "break" => { let Some(l) = land else { notify(&mut self.toasts, "pick a continent", true); return }; ("break_realm", m(vec![("kid", a.unwrap()), ("lid", l)])) }
             "curse" => {
                 let s = self.s.clone().unwrap();
-                let h = s.world.lock().unwrap().realms[a.clone().unwrap().as_u64().unwrap_or(0) as usize].house;
+                let h = crate::session::lk(&s.world).realms[a.clone().unwrap().as_u64().unwrap_or(0) as usize].house;
                 if h == world::people::NONE { notify(&mut self.toasts, "that realm has no ruling house", true); return; }
                 ("curse_house", m(vec![("hid", json!(h))]))
             }
             "smite" => {
                 let s = self.s.clone().unwrap();
-                let cap = { let st = s.world.lock().unwrap(); st.capital_of(a.clone().unwrap().as_u64().unwrap_or(0) as usize) };
+                let cap = { let st = crate::session::lk(&s.world); st.capital_of(a.clone().unwrap().as_u64().unwrap_or(0) as usize) };
                 if cap == world::people::NONE { notify(&mut self.toasts, "no seat", true); return; }
                 ("smite_town", m(vec![("town", json!(cap))]))
             }
@@ -546,7 +546,7 @@ impl App {
         let items: Vec<String> = self.worlds.iter().map(|(_, m)| {
             let state = if m["ended"].as_bool().unwrap_or(false) { "ended".to_string() } else { format!("year {}", m["year"].as_i64().unwrap_or(0)) };
             let old = if m["engine"].as_str() != Some("rust") { ", old engine: read its books on disk" }
-                      else if m["rules"].as_i64().unwrap_or(1) < crate::session::RULES_VERSION { ", older rules: regrows differently" } else { "" };
+                      else if m["rules"].as_i64().unwrap_or(1) != crate::session::RULES_VERSION { ", other rules: read its books on disk" } else { "" };
             format!("{}  ({state}, seed {}{old})", m["name"].as_str().unwrap_or("?"), m["seed"])
         }).collect();
         self.ui.option_list(f, col(top + 9, 12), "worlds", &items);
@@ -601,7 +601,7 @@ impl App {
         let y0 = area.y;
         let body = Rect { x: area.x, y: y0 + 8, width: area.width, height: area.height.saturating_sub(9) };
         self.refresh(body);
-        let msg = s.message.lock().unwrap().take();
+        let msg = crate::session::lk(&s.message).take();
         if let Some(msg) = msg { notify(&mut self.toasts, msg, false); self.acts += 1; self.views.built = [-1; TABS.len()]; self.run_started = None; }
         header(f, Rect { y: y0, height: 1, ..area }, "Realm of Ages", &s.name());
         let year = s.year_now.load(Ordering::SeqCst);
@@ -647,7 +647,7 @@ impl App {
                 self.ui.text_input(f, Rect { x: row.x + 31, width: sw, ..row }, "in:chron", "search...");
                 self.ui.select(f, Rect { x: row.x + 32 + sw, width: 30, ..row }, "chron-level");
                 let s = self.s.clone().unwrap();
-                let ev = s.events.lock().unwrap();
+                let ev = crate::session::lk(&s.events);
                 let cat = self.ui.sel("chron-cat").and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "all".into());
                 let major = self.ui.sel("chron-level").and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "major".into()) == "major";
                 let q = self.ui.input("in:chron").to_lowercase();
@@ -874,7 +874,7 @@ fn people_list(st: &State, query: &str) -> Vec<(usize, String)> {
     let mut ids: Vec<usize> = if dead { (0..st.chars.len()).collect() } else { st.living.iter().copied().filter(|&c| st.chars[c].alive).collect() };
     if !q.is_empty() { ids.retain(|&c| crate::sheet::full_name(st, c).to_lowercase().contains(&q) || q.parse::<usize>().ok() == Some(c)); }
     let score = |c: usize| { let ch = &st.chars[c]; ch.renown + if ch.tracked { 5000.0 } else { 0.0 } + if ch.ruled.is_some_and(|r| r.2.is_none()) { 3000.0 } else { 0.0 } };
-    ids.sort_by(|&a, &b| score(b).partial_cmp(&score(a)).unwrap());
+    ids.sort_by(|&a, &b| score(b).total_cmp(&score(a)));
     ids.truncate(60);
     ids.into_iter().map(|c| {
         let ch = &st.chars[c];

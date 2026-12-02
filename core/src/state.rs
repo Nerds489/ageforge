@@ -115,6 +115,14 @@ pub struct State {
     pub famines: Vec<(i64, usize, f64)>,
     pub migrants: f64,
     pub grain_moved: f64,
+    /// The minds' own generator (`mind`): network weights, mutation and exploration draw from it, never from `rng`.
+    pub mind_rng: Pcg64,
+    /// Each realm's policy this year, read from its ruling house's mind (`minds::POLICY`); zero is the old rules.
+    pub policy: Vec<[f64; crate::minds::POLICY_N]>,
+    /// What each people has learned about which ambitions its young can reach (`minds::AmbitionMind`).
+    pub ambition_minds: Vec<crate::minds::AmbitionMind>,
+    /// Doctrines that turned: (year, house, realm, what changed).
+    pub doctrine_turns: Vec<(i64, usize, usize, String)>,
 }
 
 impl State {
@@ -458,7 +466,7 @@ impl State {
     pub fn new_house(&mut self, founder: usize, name: Option<String>) -> usize {
         let f = self.chars[founder].people;
         let name = name.unwrap_or_else(|| { let [a, b] = TOWN_SYL[f]; self.name(a, b) });
-        let track = match self.chars[founder].legacy.iter().max_by(|a, b| a.1.partial_cmp(&b.1).unwrap()) {
+        let track = match self.chars[founder].legacy.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
             Some(&(k, _)) => LEGACY_KINDS[k].to_string(),
             None => rng_pick(&mut self.rng, &["warrior", "ruler", "arcane", "guardian"]).to_string(),
         };
@@ -508,6 +516,8 @@ impl State {
         let c = &mut self.chars[cid];
         c.regnal = Some(roman(n));
         c.ruled = Some((k, self.year, None));
+        // a ruler belongs to the realm they rule, whatever realm they were born in
+        c.realm = k;
         c.hero = false;
         let h = c.house;
         self.houses[h].rulers += 1;

@@ -9,6 +9,8 @@ use crate::state::State;
 use crate::tables::*;
 
 const TICKS: usize = 4;
+/// The share of its men a crown army must lose in one battle for a rising to win.
+const REBEL_ROUT: f64 = 0.3;
 const SPEED: usize = 9;
 const COHESION: [(&str, f64); 6] = [("tribal", 12.0), ("clan", 20.0), ("feudal", 45.0), ("theocracy", 40.0), ("republic", 30.0), ("administrative", 90.0)];
 const DOMAIN_BASE: [f64; 4] = [6.0, 5.0, 6.0, 3.0];
@@ -78,7 +80,7 @@ impl State {
                 if cands.is_empty() { break; }
                 let i = (0..cands.len()).max_by(|&a, &b| {
                     let s = |c: usize| self.chars[c].attr(2, y) + self.chars[c].attr(1, y);
-                    s(cands[a]).partial_cmp(&s(cands[b])).unwrap()
+                    s(cands[a]).total_cmp(&s(cands[b]))
                 }).unwrap();
                 let c = cands.remove(i);
                 self.give_duchy_of(c, dk, k);
@@ -130,7 +132,7 @@ impl State {
             if held.is_empty() { continue; }
             let sp = self.towns[seat].pos;
             let far = |dk: &DKey| towns.iter().filter(|&&t| self.towns[t].duchy == Some(*dk)).map(|&t| dist(self.towns[t].pos, sp)).fold(f64::MAX, f64::min);
-            let dk = *held.iter().max_by(|a, b| far(a).partial_cmp(&far(b)).unwrap()).unwrap();
+            let dk = *held.iter().max_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
             let leader = self.duchies[&dk].holder;
             let text = format!("**The realm frays.** {} has grown past what {} can hold; {} takes {} and goes their own way.",
                                self.realms[k].name, self.who(r), self.who(leader), self.duchies[&dk].name);
@@ -271,6 +273,15 @@ impl State {
         let mut pts = 8.0;
         if captured != NONE { pts += if self.towns[captured].duchy == w.goal_duchy && w.goal_duchy.is_some() { 25.0 } else { 10.0 }; }
         w.score += sign * pts;
+    }
+
+    /// The war score for a town taken, apart from the battle that opened its gates.
+    fn capture_result(&mut self, winner: usize, loser: usize, t: usize) {
+        let duchy = self.towns[t].duchy;
+        if let Some(w) = self.wars.iter_mut().find(|w| (w.attacker == winner && w.defender == loser) || (w.attacker == loser && w.defender == winner)) {
+            let pts = if w.goal_duchy.is_some() && duchy == w.goal_duchy { 25.0 } else { 10.0 };
+            w.score += if winner == w.attacker { pts } else { -pts };
+        }
     }
 
     fn wars_year(&mut self) {
@@ -589,11 +600,11 @@ impl State {
         if a.rebel {
             let seats: Vec<usize> = self.alive_towns_of(a.rebel_of).into_iter().filter(|&t| self.towns[t].landmass == lid
                 && (self.towns[t].capital || self.towns[t].lord != NONE) && t != a.home).collect();
-            return seats.into_iter().min_by(|&x, &y| dist(self.towns[x].pos, a.pos).partial_cmp(&dist(self.towns[y].pos, a.pos)).unwrap()).map(|t| (1, t));
+            return seats.into_iter().min_by(|&x, &y| dist(self.towns[x].pos, a.pos).total_cmp(&dist(self.towns[y].pos, a.pos))).map(|t| (1, t));
         }
         let near = (0..self.armies.len()).filter(|&j| j != ai && self.armies[j].men > 0.0 && self.enemies(a, &self.armies[j])
             && self.map.landmass.at(self.armies[j].pos.0, self.armies[j].pos.1) == lid && dist(self.armies[j].pos, a.pos) < 30.0)
-            .min_by(|&x, &y| dist(self.armies[x].pos, a.pos).partial_cmp(&dist(self.armies[y].pos, a.pos)).unwrap());
+            .min_by(|&x, &y| dist(self.armies[x].pos, a.pos).total_cmp(&dist(self.armies[y].pos, a.pos)));
         if let Some(j) = near { return Some((0, j)); }
         let goal = self.wars.iter().find(|w| w.attacker == a.realm || w.defender == a.realm).and_then(|w| if w.attacker == a.realm { w.goal_duchy } else { None });
         let mut towns: Vec<usize> = vec![];
@@ -607,7 +618,7 @@ impl State {
             let gt: Vec<usize> = towns.iter().copied().filter(|&t| self.towns[t].duchy == Some(g)).collect();
             if !gt.is_empty() { towns = gt; }
         }
-        towns.into_iter().min_by(|&x, &y| dist(self.towns[x].pos, a.pos).partial_cmp(&dist(self.towns[y].pos, a.pos)).unwrap()).map(|t| (1, t))
+        towns.into_iter().min_by(|&x, &y| dist(self.towns[x].pos, a.pos).total_cmp(&dist(self.towns[y].pos, a.pos))).map(|t| (1, t))
     }
 
     fn field_battle(&mut self, ai: usize, bi: usize) {
@@ -627,7 +638,7 @@ impl State {
         let lr = self.armies[lose].realm;
         if lr != NONE { let home = self.capital_of(lr); if home != NONE { let p = self.step_toward(self.armies[lose].pos, self.towns[home].pos, SPEED); self.armies[lose].pos = p; } }
         let apos = self.armies[ai].pos;
-        let where_ = self.towns.iter().filter(|t| t.alive).min_by(|x, y| dist(x.pos, apos).partial_cmp(&dist(y.pos, apos)).unwrap()).map(|t| t.name.clone()).unwrap_or("the field".into());
+        let where_ = self.towns.iter().filter(|t| t.alive).min_by(|x, y| dist(x.pos, apos).total_cmp(&dist(y.pos, apos))).map(|t| t.name.clone()).unwrap_or("the field".into());
         let total = lost_l + lost_w;
         let (wn0, ln0) = (self.armies[win].name.clone(), self.armies[lose].name.clone());
         let (wm0, lm0) = ((self.armies[win].men + lost_w) as i64, (self.armies[lose].men + lost_l) as i64);
@@ -647,13 +658,15 @@ impl State {
             let tot = { let t: f64 = towns.iter().map(|&t| self.towns[t].pop).sum(); if t == 0.0 { 1.0 } else { t } };
             for t in towns { let p = self.towns[t].pop; self.towns[t].pop -= lost * p / tot * 0.7; }
         }
-        if self.armies[win].rebel && self.armies[lose].men < 0.5 * (self.armies[lose].men + lost_l) {
+        // A rising wins when it routs the crown's army: the loser lost more than three in ten of the men it brought.
+        // (The old test compared against half the loser's strength, which a single battle can never take, at most
+        // 45 in 100 fall, so no rising ever won in the field.)
+        if self.armies[win].rebel && lost_l > REBEL_ROUT * (self.armies[lose].men + lost_l) {
             let home = self.armies[win].home;
             if home != NONE && self.towns[home].alive { self.rebels_win(win, home); return; }
         }
         if !self.armies[win].rebel && !self.armies[lose].rebel && self.armies[win].realm != NONE {
             let (wr, lr) = (self.armies[win].realm, self.armies[lose].realm);
-            self.battle_result(wr, lr, NONE);
             self.battle_result(wr, lr, NONE);
         }
     }
@@ -778,9 +791,8 @@ impl State {
                 }
             }
         }
-        // (as world.diplomacy, which pairs every realm only with realms 0-3: see PORT.md "Python bugs")
         for i in 0..n {
-            for j in (i + 1)..4.min(n) {
+            for j in (i + 1)..n {
                 if self.realms[i].extinct || self.realms[j].extinct { continue; }
                 let (pi, pj) = (self.realms[i].people, self.realms[j].people);
                 let (ri, rj) = (self.realms[i].ruler, self.realms[j].ruler);
@@ -870,8 +882,10 @@ impl State {
             if ra > rd {
                 won[fa] += 1;
                 let weak = self.towns[de].pop < self.towns[at].pop * 0.7;
-                self.battle_result(fa, fd, if weak { de } else { NONE });
+                // the battle counts now; the town's points only if it is taken
+                self.battle_result(fa, fd, NONE);
                 if weak && self.rng.random() < 0.08 {
+                    self.capture_result(fa, fd, de);
                     let was_cap = self.towns[de].capital;
                     let ruler = self.realms[fa].ruler;
                     let cruel = ruler != NONE && self.chars[ruler].has_trait("cruel");
@@ -959,7 +973,7 @@ impl State {
                 continue;
             }
             if self.capital_of(f) == NONE {
-                let s = *towns.iter().max_by(|&&a, &&b| self.towns[a].pop.partial_cmp(&self.towns[b].pop).unwrap()).unwrap();
+                let s = *towns.iter().max_by(|&&a, &&b| self.towns[a].pop.total_cmp(&self.towns[b].pop)).unwrap();
                 self.towns[s].capital = true;
                 let text = format!("{} makes {} its new seat.", self.realms[f].name, self.towns[s].name);
                 self.say(text, false);

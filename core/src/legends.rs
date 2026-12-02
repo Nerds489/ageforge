@@ -95,7 +95,7 @@ impl State {
         let f = counts.iter().max_by_key(|x| x.1).unwrap().0;
         let cap = self.capital_of(f);
         if cap != NONE && self.towns[cap].landmass == lid { return cap; }
-        towns.into_iter().filter(|&t| self.towns[t].realm == f).max_by(|&a, &b| self.towns[a].pop.partial_cmp(&self.towns[b].pop).unwrap()).unwrap()
+        towns.into_iter().filter(|&t| self.towns[t].realm == f).max_by(|&a, &b| self.towns[a].pop.total_cmp(&self.towns[b].pop)).unwrap()
     }
 
     fn make_relic(&mut self, lid: i32) -> (usize, usize) {
@@ -198,7 +198,7 @@ impl State {
             let smiths: Vec<usize> = self.living.iter().map(|&i| &self.chars[i]).filter(|c| c.alive && c.profession == Some("smith") && peoples.contains(&c.realm)).map(|c| c.id)
                 .filter(|&c| self.skill_val(&self.chars[c], skill_ix("Smithing")) >= 85.0).collect();
             if smiths.is_empty() || self.rng.random() > 0.2 { continue; }
-            let sm = *smiths.iter().max_by(|&&a, &&b| self.skill_val(&self.chars[a], skill_ix("Smithing")).partial_cmp(&self.skill_val(&self.chars[b], skill_ix("Smithing"))).unwrap()).unwrap();
+            let sm = *smiths.iter().max_by(|&&a, &&b| self.skill_val(&self.chars[a], skill_ix("Smithing")).total_cmp(&self.skill_val(&self.chars[b], skill_ix("Smithing")))).unwrap();
             self.materials[mi].used = true;
             let mut name = OATH_A[self.rng.integers(0, OATH_A.len() as i64) as usize].to_string();
             while self.item_names.contains(&name) { name = format!("{} of {}", OATH_A[self.rng.integers(0, OATH_A.len() as i64) as usize], self.name(&["Ar", "Bel", "Cor", "Dra", "Eth"], &["iel", "on", "ath", "ys"])); }
@@ -219,7 +219,7 @@ impl State {
             self.say(format!("**A legendary forging.** {text}."), false);
             let k = self.chars[sm].realm;
             let p = self.chars[sm].people;
-            let hero = self.living.iter().map(|&i| &self.chars[i]).filter(|h| h.alive && h.hero && h.people == p).max_by(|a, b| a.renown.partial_cmp(&b.renown).unwrap()).map(|h| h.id);
+            let hero = self.living.iter().map(|&i| &self.chars[i]).filter(|h| h.alive && h.hero && h.people == p).max_by(|a, b| a.renown.total_cmp(&b.renown)).map(|h| h.id);
             match hero {
                 Some(h) => { self.give_item(h, id, true); let t = format!("{} gives {iname} to {}.", self.realms[k].name, self.who(h)); self.say(t, true); }
                 None => self.realms[k].treasury.push(id),

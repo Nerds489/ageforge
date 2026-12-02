@@ -50,19 +50,19 @@ impl State {
     /// A new world. `state` and `inc` are the generator's state (see `seed_state`).
     pub fn new_world(width: usize, height: usize, state: u128, inc: u128) -> State {
         let mut rng = Pcg64::from_state(state, inc);
+        // the minds draw from a stream of their own, a fixed distance from the world's
+        let mut mind_rng = Pcg64::from_state(state ^ 0x5851_F42D_4C95_7F2D_1405_7B7E_F767_814F, inc);
         let map = make_world(height, width, &mut rng, 0.33);
         let (h, w) = (height, width);
-        // as world.Realm: the four first rows take the peoples' table (indexed by realm id, see PORT.md "Python bugs")
-        let mut relation = vec![vec![0.0; 4]; 4];
-        for i in 0..4 { for j in 0..4 { relation[i][j] = BASE_REL[i][j] + rng.normal(0.0, 8.0); } }
-        for i in 0..4 { for j in 0..i { let m = (relation[i][j] + relation[j][i]) / 2.0; relation[i][j] = m; relation[j][i] = m; } }
+        // relations start empty; each realm's row is seeded from its people's feelings for the others (grow_tables)
+        let relation: Vec<Vec<f64>> = vec![];
         let st = State { year: 0, phase_times: vec![], living: vec![], deep_sea: vec![], works: vec![], monument_works: vec![], rng, map, res_grid: Grid::new(h, w, -1), chars: vec![], houses: vec![], towns: vec![],
                          realms: vec![], ruins: vec![], used_names: HashSet::new(), blocked: Grid::new(h, w, false),
                          owner: Grid::new(h, w, -1), relation, war: vec![], truce: vec![], duchies: Default::default(),
                          ktitles: Default::default(), breakaways: vec![], wars: vec![], war_since: vec![], weariness: vec![], armies: vec![],
                          next_army: 0, war_log: vec![], battles_fought: vec![], sieges_won: 0, people_peak: [0; 4], recent_decl: vec![], avenge_goal: (NONE, NONE, NONE), items: vec![], monsters: vec![], guilds_soc: vec![], religions: vec![], eco: crate::ecology::Ecology::empty(), town_dist: Grid::new(h, w, 1e9),
                          sovereign_line: vec![], calamity_log: vec![], last_cal: vec![], gates: None, gate_history: vec![], dungeon_log: vec![], slain: 0, god_harvest: vec![],
-                         hero_guilds: (0..4).map(crate::heroes::HeroGuild::new).collect(), acted: vec![], people_tier: [0; 4], world_tier: 3,
+                         hero_guilds: (0..4).map(|p| crate::heroes::HeroGuild::new(p, &mut mind_rng)).collect(), acted: vec![], people_tier: [0; 4], world_tier: 3,
                          tier_events: vec![], rites: vec![], hall: Default::default(), myths: vec![], curses: vec![], cycles: vec![], materials: vec![],
                          watch: vec![], corrupted: Grid::new(h, w, false), books: vec![], ledger: Default::default(), tx: vec![], tribes: vec![], concord: NONE, concord_next: 0, concord_waiting_child: false,
                          concord_line: vec![], clans: vec![], clan_rivalry: vec![], clan_war: vec![], clan_truce: vec![], first_clan: NONE, havens: vec![],
@@ -70,7 +70,8 @@ impl State {
                          bankruptcies: vec![], risings: vec![], epidemics: vec![], last_pandemic: -999, last_plague: -999, log: vec![],
                          climate: crate::climate::Climate::setup(&Grid::new(1, 1, 0i8), &mut Pcg64::from_state(0, 1)), blight: 0,
                          cultures: (0..4).map(crate::people::Culture::new).collect(),
-                         famines: vec![], migrants: 0.0, grain_moved: 0.0 };
+                         famines: vec![], migrants: 0.0, grain_moved: 0.0, policy: vec![],
+                         ambition_minds: (0..4).map(|_| crate::minds::AmbitionMind::new(&mut mind_rng)).collect(), doctrine_turns: vec![], mind_rng };
         let mut st = st;
         st.place_resources();
         st.setup_ecology();
@@ -110,6 +111,7 @@ impl State {
             { let t = Instant::now(); st.opinion_year(); tick(&mut st.phase_times, "opinion_year", t); }
             { let t = Instant::now(); st.meters_year(); tick(&mut st.phase_times, "meters_year", t); }
             { let t = Instant::now(); st.hearts_year(); tick(&mut st.phase_times, "hearts_year", t); }
+            { let t = Instant::now(); st.minds_year(); tick(&mut st.phase_times, "minds_year", t); }
             { let t = Instant::now(); st.statecraft_year(); tick(&mut st.phase_times, "statecraft_year", t); }
             { let t = Instant::now(); st.trade_year(); tick(&mut st.phase_times, "trade_year", t); }
             { let t = Instant::now(); st.money_year(); tick(&mut st.phase_times, "money_year", t); }

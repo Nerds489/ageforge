@@ -163,7 +163,7 @@ impl State {
             if self.rng.random() >= p { continue; }
             let hs: Vec<(f64, usize)> = [dad, m].iter().filter(|&&p| self.chars[p].house != NONE)
                 .map(|&p| (self.houses[self.chars[p].house].prestige, self.chars[p].house)).collect();
-            let house = hs.iter().max_by(|a, b| a.partial_cmp(b).unwrap()).map(|x| x.1).unwrap_or(NONE);
+            let house = hs.iter().max_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))).map(|x| x.1).unwrap_or(NONE);
             let pid = if house != NONE && self.chars[dad].house == house { self.chars[dad].realm } else { self.chars[m].realm };
             let kid = self.make_character(pid, y, None, dad, m, house);
             self.assign_origin(kid);
@@ -289,7 +289,7 @@ impl State {
             let house = self.realms[k].house;
             reg = *cands.iter().max_by(|&&a, &&b| {
                 let s = |c: usize| self.chars[c].attr(2, y) + self.chars[c].attr(0, y) + if self.chars[c].house == house { 5.0 } else { 0.0 };
-                s(a).partial_cmp(&s(b)).unwrap()
+                s(a).total_cmp(&s(b))
             }).unwrap();
             self.realms[k].regent = reg;
             let text = format!("{} is a child; {} rules {} as regent.", self.who(r), self.who(reg), self.realms[k].name);
@@ -370,7 +370,7 @@ impl State {
         let mut out: Vec<usize> = if house != NONE { self.adults_of(k, house) } else { vec![] };
         let mut nobles: Vec<usize> = self.adults_of(k, NONE).into_iter()
             .filter(|&c| self.chars[c].house != NONE && self.chars[c].house != house && !self.chars[c].hero).collect();
-        nobles.sort_by(|&a, &b| self.houses[self.chars[b].house].prestige.partial_cmp(&self.houses[self.chars[a].house].prestige).unwrap());
+        nobles.sort_by(|&a, &b| self.houses[self.chars[b].house].prestige.total_cmp(&self.houses[self.chars[a].house].prestige));
         for c in nobles.into_iter().take(4) { if !out.contains(&c) { out.push(c); } }
         out
     }
@@ -463,7 +463,7 @@ impl State {
             let cands = self.pool(k);
             if !cands.is_empty() {
                 let mut scored: Vec<(f64, usize)> = cands.iter().map(|&c| (self.might_score(c), c)).collect();
-                scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+                scored.sort_by(|a, b| b.0.total_cmp(&a.0));
                 heir = scored[0].1;
                 reason = "by strength of arm".into();
                 if scored.len() > 1 && scored[1].0 > 0.85 * scored[0].0 && self.chars[scored[1].1].has_trait("ambitious") { rival = scored[1].1; }

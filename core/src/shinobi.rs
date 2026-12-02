@@ -106,7 +106,7 @@ impl State {
         let ms: Vec<usize> = self.clans[cl].members.iter().copied().filter(|&m| self.chars[m].alive).collect();
         let tr: Vec<usize> = ms.iter().copied().filter(|&m| has_trump(&self.chars[m])).collect();
         let pool = if tr.is_empty() { ms } else { tr };
-        pool.into_iter().max_by(|&a, &b| shinobi_power(&self.chars[a]).partial_cmp(&shinobi_power(&self.chars[b])).unwrap()).unwrap_or(NONE)
+        pool.into_iter().max_by(|&a, &b| shinobi_power(&self.chars[a]).total_cmp(&shinobi_power(&self.chars[b]))).unwrap_or(NONE)
     }
 
     pub fn shinobi_year(&mut self) {
@@ -129,7 +129,7 @@ impl State {
             if self.clans[cl].members.len() < CLAN_CAP && self.rng.random() < 0.3 { self.recruit(cl, false); }
             for m in self.clans[cl].members.clone() { if self.chars[m].alive { self.train_shinobi(m, cl); } if self.chars[m].alive { self.mission(m, cl); } }
             let alive: Vec<usize> = self.clans[cl].members.iter().copied().filter(|&m| self.chars[m].alive).collect();
-            if let Some(&head) = alive.iter().max_by(|&&a, &&b| shinobi_power(&self.chars[a]).partial_cmp(&shinobi_power(&self.chars[b])).unwrap()) {
+            if let Some(&head) = alive.iter().max_by(|&&a, &&b| shinobi_power(&self.chars[a]).total_cmp(&shinobi_power(&self.chars[b]))) {
                 if self.clans[cl].head != head {
                     self.clans[cl].head = head;
                     self.clans[cl].heads.push((y, head));
@@ -214,7 +214,7 @@ impl State {
             "beast" => {
                 let cp = self.clans[cl].pos;
                 let Some(m) = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].kind != "calamity" && !self.monsters[m].sea && mdist(self.monsters[m].pos, cp) < 30.0)
-                    .min_by(|&a, &b| mdist(self.monsters[a].pos, cp).partial_cmp(&mdist(self.monsters[b].pos, cp)).unwrap()) else { return };
+                    .min_by(|&a, &b| mdist(self.monsters[a].pos, cp).total_cmp(&mdist(self.monsters[b].pos, cp))) else { return };
                 if self.rng.random() < pw / (pw + 0.6 * self.monsters[m].power) {
                     self.hit(m, pw * 1.5);
                     if self.monsters[m].power <= 0.0 && self.monsters[m].alive {
@@ -350,7 +350,7 @@ impl State {
                 let hp = if head != NONE { shinobi_power(&self.chars[head]).powf(0.3) } else { 0.0 };
                 ((self.clans[c].standing + 5.0 * hold).max(0.0).sqrt() * hp * self.rng.uniform(0.6, 1.4), c)
             }).collect();
-            bids.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+            bids.sort_by(|a, b| b.0.total_cmp(&a.0));
             let cl = bids[0].1;
             for &(_, loser) in &bids[1..] {
                 if !self.clans[loser].holds.iter().any(|h| h.0 == reg) || !self.clans[cl].holds.iter().any(|h| h.0 == reg) { continue; }
@@ -358,7 +358,7 @@ impl State {
                 match self.clan_rivalry.iter_mut().find(|r| r.0 == key) { Some(r) => r.1 += 0.5, None => self.clan_rivalry.push((key, 0.5)) }
             }
             let agent = if kind != "guard" { self.target_in(cl) } else {
-                self.clans[cl].members.iter().copied().filter(|&m| self.chars[m].alive).max_by(|&a, &b| shinobi_power(&self.chars[a]).partial_cmp(&shinobi_power(&self.chars[b])).unwrap()).unwrap_or(NONE)
+                self.clans[cl].members.iter().copied().filter(|&m| self.chars[m].alive).max_by(|&a, &b| shinobi_power(&self.chars[a]).total_cmp(&shinobi_power(&self.chars[b]))).unwrap_or(NONE)
             };
             if agent == NONE { continue; }
             let ok = self.rng.random() < if kind == "escort" { 0.85 } else { 0.85 + 0.03 * self.chars[agent].srank as f64 };
@@ -378,7 +378,7 @@ impl State {
                 }
             }
         }
-        let first = *live.iter().max_by(|&&a, &&b| self.clans[a].standing.partial_cmp(&self.clans[b].standing).unwrap()).unwrap();
+        let first = *live.iter().max_by(|&&a, &&b| self.clans[a].standing.total_cmp(&self.clans[b].standing)).unwrap();
         let cur = self.first_clan;
         if cur != first && self.clans[first].standing > 40.0 && (cur == NONE || self.clans[first].standing > 1.3 * self.clans[cur].standing) {
             self.first_clan = first;

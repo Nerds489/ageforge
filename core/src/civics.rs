@@ -168,7 +168,7 @@ impl State {
             realm.gold -= upkeep;
             self.books.push((k, "army upkeep", -upkeep, String::new(), NONE));
             while realm.gold < -2.0 * (10.0f64).max(base * realm.tax_now) && !realm.maa.is_empty() {
-                let j = (0..realm.maa.len()).max_by(|&a, &b| MAA[realm.maa[a].0].2.partial_cmp(&MAA[realm.maa[b].0].2).unwrap()).unwrap();
+                let j = (0..realm.maa.len()).max_by(|&a, &b| MAA[realm.maa[a].0].2.total_cmp(&MAA[realm.maa[b].0].2)).unwrap();
                 realm.maa[j].1 -= 1;
                 realm.gold += MAA[realm.maa[j].0].2 * 8.0;
                 if realm.maa[j].1 == 0 { realm.maa.remove(j); }

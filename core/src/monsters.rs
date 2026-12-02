@@ -71,7 +71,7 @@ impl State {
     }
 
     pub fn nearest_town_name(&self, pos: (usize, usize)) -> String {
-        self.towns.iter().filter(|t| t.alive).min_by(|a, b| mdist(a.pos, pos).partial_cmp(&mdist(b.pos, pos)).unwrap()).map(|t| t.name.clone()).unwrap_or("nowhere".into())
+        self.towns.iter().filter(|t| t.alive).min_by(|a, b| mdist(a.pos, pos).total_cmp(&mdist(b.pos, pos))).map(|t| t.name.clone()).unwrap_or("nowhere".into())
     }
 
     fn clip(&self, r: i64, c: i64) -> (usize, usize) { (r.clamp(0, self.map.h as i64 - 1) as usize, c.clamp(0, self.map.w as i64 - 1) as usize) }
@@ -293,7 +293,7 @@ impl State {
 
     fn demon_child(&mut self, m: usize) {
         let mp = self.monsters[m].pos;
-        let Some(t) = (0..self.towns.len()).filter(|&t| self.towns[t].alive).min_by(|&a, &b| mdist(self.towns[a].pos, mp).partial_cmp(&mdist(self.towns[b].pos, mp)).unwrap()) else { return };
+        let Some(t) = (0..self.towns.len()).filter(|&t| self.towns[t].alive).min_by(|&a, &b| mdist(self.towns[a].pos, mp).total_cmp(&mdist(self.towns[b].pos, mp))) else { return };
         if mdist(self.towns[t].pos, mp) > 25.0 { return; }
         let f = self.towns[t].realm;
         let kid = self.make_character(f, self.year, None, NONE, NONE, NONE);
@@ -316,7 +316,7 @@ impl State {
     fn die_of_age(&mut self, m: usize) {
         self.monsters[m].alive = false;
         let kids: Vec<usize> = self.monsters[m].children.iter().copied().filter(|&o| self.monsters[o].alive).collect();
-        let heir = kids.iter().copied().max_by(|&a, &b| self.monsters[a].power.partial_cmp(&self.monsters[b].power).unwrap());
+        let heir = kids.iter().copied().max_by(|&a, &b| self.monsters[a].power.total_cmp(&self.monsters[b].power));
         let mo = &self.monsters[m];
         if matches!(mo.kind, "dragon" | "demon") || mo.hoard > 100.0 || !mo.items.is_empty() {
             let mut tale = format!("{} {} of great age, {} years old", mo.name, if mo.kind == "troll" { "die" } else { "dies" }, self.year - mo.born);
@@ -347,7 +347,7 @@ impl State {
     fn crown_sovereign(&mut self) {
         let dragons: Vec<usize> = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].kind == "dragon").collect();
         if dragons.is_empty() || dragons.iter().any(|&d| self.monsters[d].title == Some(SOVEREIGN)) { return; }
-        let best = *dragons.iter().max_by(|&&a, &&b| self.monsters[a].power.partial_cmp(&self.monsters[b].power).unwrap()).unwrap();
+        let best = *dragons.iter().max_by(|&&a, &&b| self.monsters[a].power.total_cmp(&self.monsters[b].power)).unwrap();
         if self.monsters[best].power < 2500.0 { return; }
         self.monsters[best].title = Some(SOVEREIGN);
         let n = self.monsters[best].name.clone();
@@ -362,7 +362,7 @@ impl State {
         let mut people = if slayer != NONE { self.chars[slayer].realm } else { NONE };
         if people == NONE {
             let mp = self.monsters[m].pos;
-            people = self.towns.iter().filter(|t| t.alive && mdist(t.pos, mp) < 25.0).min_by(|a, b| mdist(a.pos, mp).partial_cmp(&mdist(b.pos, mp)).unwrap()).map(|t| t.realm).unwrap_or(NONE);
+            people = self.towns.iter().filter(|t| t.alive && mdist(t.pos, mp) < 25.0).min_by(|a, b| mdist(a.pos, mp).total_cmp(&mdist(b.pos, mp))).map(|t| t.realm).unwrap_or(NONE);
         }
         self.on_slain(m, slayer, people);
         if self.monsters[m].kind == "dragon" { self.freed(m); }
@@ -373,7 +373,7 @@ impl State {
         }
         let kids: Vec<usize> = self.monsters[m].children.iter().copied().filter(|&o| self.monsters[o].alive).collect();
         if let (Some(t), false) = (self.monsters[m].title, kids.is_empty()) {
-            let h = *kids.iter().max_by(|&&a, &&b| self.monsters[a].power.partial_cmp(&self.monsters[b].power).unwrap()).unwrap();
+            let h = *kids.iter().max_by(|&&a, &&b| self.monsters[a].power.total_cmp(&self.monsters[b].power)).unwrap();
             self.monsters[h].title = Some(t);
             let (hn, mn) = (self.monsters[h].name.clone(), self.monsters[m].name.clone());
             self.sovereign_line.push((self.year, hn.clone(), format!("inherited when {mn} was slain")));
@@ -399,7 +399,7 @@ impl State {
             let (_, _, _, reach, chance, loss, _, _, _) = *mon(self.monsters[m].kind);
             let mo = &mut self.monsters[m];
             if mo.power < mo.base { mo.power += 0.05 * (mo.base - mo.power); }
-            if mo.kind == "troll" && self.year - mo.born > 80 && self.rng.random() < 0.05 { self.monsters[m].alive = false; continue; }
+            if mo.kind == "troll" && self.year - mo.born > 80 && self.rng.random() < 0.05 { self.die_of_age(m); continue; }
             let mo = &self.monsters[m];
             let y = self.year;
             let angry: Vec<usize> = if mo.kind == "dragon" {
@@ -605,7 +605,7 @@ impl State {
         let score: Vec<f64> = pick.iter().map(|&p| if reason == "hunger" { self.game_near(p, 3) } else {
             dragons.iter().filter(|&&o| o != m).map(|&o| mdist(p, self.monsters[o].pos)).fold(999.0, f64::min) + self.town_dist.at(p.0, p.1)
         }).collect();
-        let i = (0..pick.len()).max_by(|&a, &b| score[a].partial_cmp(&score[b]).unwrap()).unwrap();
+        let i = (0..pick.len()).max_by(|&a, &b| score[a].total_cmp(&score[b])).unwrap();
         let old = self.nearest_town_name(self.monsters[m].pos);
         let np = pick[i];
         let g0 = self.game_near(np, 3).max(1.0);
@@ -825,7 +825,7 @@ impl State {
         self.towns[s].raided_year = self.year;
         let sp = self.towns[s].pos;
         let mut near: Vec<usize> = self.alive_towns_of(k).into_iter().filter(|&t| t != s && self.towns[t].landmass == self.towns[s].landmass).collect();
-        near.sort_by(|&a, &b| mdist(self.towns[a].pos, sp).partial_cmp(&mdist(self.towns[b].pos, sp)).unwrap());
+        near.sort_by(|&a, &b| mdist(self.towns[a].pos, sp).total_cmp(&mdist(self.towns[b].pos, sp)));
         near.truncate(3);
         let fled = self.towns[s].pop * 0.15;
         if !near.is_empty() { self.towns[s].pop -= fled; for &t in &near { self.towns[t].pop += fled / near.len() as f64; } }
@@ -950,7 +950,7 @@ impl State {
                                       "Rune" => "the Rune of Unmaking", "Necromancy" => "the Black Harvest", _ => "the Spirit Tide" };
             let towns = self.alive_towns_of(k);
             let foes: Vec<usize> = (0..self.armies.len()).filter(|&a| self.armies[a].realm != NONE && self.war[k][self.armies[a].realm]).collect();
-            let biggest = foes.iter().copied().max_by(|&a, &b| self.armies[a].men.partial_cmp(&self.armies[b].men).unwrap());
+            let biggest = foes.iter().copied().max_by(|&a, &b| self.armies[a].men.total_cmp(&self.armies[b].men));
             let text = match (school, biggest) {
                 ("Arcane", Some(a)) => { let lost = (self.armies[a].men * 0.7).floor(); self.armies[a].men -= lost; Some(format!("works {name} upon the host of {}: {} men burn", self.realms[self.armies[a].realm].name, crate::economy::thousands(lost))) }
                 ("Necromancy", Some(a)) => { let lost = (self.armies[a].men * 0.5).floor(); self.armies[a].men -= lost; self.realms[k].bound_share = (self.realms[k].bound_share + 0.05).min(0.25);
@@ -981,7 +981,7 @@ impl State {
             let hurt = mo.power < 0.6 * mo.base;
             if self.rng.random() > if hurt { 0.03 } else { 0.002 } || self.year < mo.wild_ready { continue; }
             let (lid, pos) = (mo.landmass, mo.pos);
-            let Some(t) = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].landmass == lid).min_by(|&a, &b| mdist(self.towns[a].pos, pos).partial_cmp(&mdist(self.towns[b].pos, pos)).unwrap()) else { continue };
+            let Some(t) = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].landmass == lid).min_by(|&a, &b| mdist(self.towns[a].pos, pos).total_cmp(&mdist(self.towns[b].pos, pos))) else { continue };
             self.monsters[m].wild_ready = self.year + 50;
             self.monsters[m].lifespan -= WILD_COST;
             let what = if hurt { let b = self.monsters[m].base; self.monsters[m].power = self.monsters[m].power.max(0.9 * b); "knits its torn body whole".to_string() }

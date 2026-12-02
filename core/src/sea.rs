@@ -57,7 +57,7 @@ impl State {
             let tier = tier.min(cap) as u32;
             if tier > self.realms[k].ship_tier {
                 self.realms[k].ship_tier = tier;
-                let who = wrights.iter().copied().max_by(|&a, &b| self.skill_val(&self.chars[a], skill_ix("Seamanship")).partial_cmp(&self.skill_val(&self.chars[b], skill_ix("Seamanship"))).unwrap());
+                let who = wrights.iter().copied().max_by(|&a, &b| self.skill_val(&self.chars[a], skill_ix("Seamanship")).total_cmp(&self.skill_val(&self.chars[b], skill_ix("Seamanship"))));
                 if let (true, Some(w)) = (tier >= 2, who) {
                     let t = format!("{} lays down the first {} of {}.", self.who(w), SHIPS[tier as usize].0, self.realms[k].name);
                     self.say(t, tier < 3);
@@ -163,9 +163,9 @@ impl State {
                 for rr in r.saturating_sub(2)..(r + 3).min(self.map.h) { for cc in c.saturating_sub(2)..(c + 3).min(self.map.w) { s += FOOD[p][self.map.terrain.at(rr, cc) as usize]; } }
                 s
             };
-            let best = *cells.iter().max_by(|a, b| score(a).partial_cmp(&score(b)).unwrap()).unwrap();
+            let best = *cells.iter().max_by(|a, b| score(a).total_cmp(&score(b))).unwrap();
             if score(&best) < 12.0 { continue; }
-            let src = *ps.iter().max_by(|&&a, &&b| self.towns[a].pop.partial_cmp(&self.towns[b].pop).unwrap()).unwrap();
+            let src = *ps.iter().max_by(|&&a, &&b| self.towns[a].pop.total_cmp(&self.towns[b].pop)).unwrap();
             let settlers = 0.25 * self.towns[src].pop;
             self.towns[src].pop -= settlers;
             self.towns[src].wealth -= 40.0;
@@ -480,7 +480,7 @@ impl State {
             }
             "beast" => {
                 let hp = self.havens[self.chars[p].haven].pos;
-                let Some(m) = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].sea).min_by(|&a, &b| mdist(self.monsters[a].pos, hp).partial_cmp(&mdist(self.monsters[b].pos, hp)).unwrap()) else { return };
+                let Some(m) = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].sea).min_by(|&a, &b| mdist(self.monsters[a].pos, hp).total_cmp(&mdist(self.monsters[b].pos, hp))) else { return };
                 let mn = self.monsters[m].name.clone();
                 if self.rng.random() < pw * 3.0 / (pw * 3.0 + self.monsters[m].power) {
                     self.monsters[m].power -= pw * 4.0;
@@ -596,7 +596,7 @@ impl State {
     }
 
     fn crown_pirate_king(&mut self) {
-        let Some(top) = self.pirates.iter().copied().filter(|&p| self.chars[p].alive && self.chars[p].pirate).max_by(|&a, &b| self.chars[a].infamy.partial_cmp(&self.chars[b].infamy).unwrap()) else { return };
+        let Some(top) = self.pirates.iter().copied().filter(|&p| self.chars[p].alive && self.chars[p].pirate).max_by(|&a, &b| self.chars[a].infamy.total_cmp(&self.chars[b].infamy)) else { return };
         if self.chars[top].infamy < 400.0 || self.pirate_king == top { return; }
         let old = self.pirate_king;
         self.pirate_king = top;

@@ -135,7 +135,7 @@ fn realm_economy(st: &State, k: usize) -> ([ClassEcon; 3], f64) {
 
 fn live_realms_by_gdp(st: &State) -> Vec<usize> {
     let mut ks: Vec<usize> = (0..st.realms.len()).filter(|&k| !st.realms[k].extinct).collect();
-    ks.sort_by(|&a, &b| st.realms[b].real_gdp.partial_cmp(&st.realms[a].real_gdp).unwrap_or(std::cmp::Ordering::Equal));
+    ks.sort_by(|&a, &b| st.realms[b].real_gdp.total_cmp(&st.realms[a].real_gdp));
     ks
 }
 
@@ -187,7 +187,7 @@ pub fn class_rows(st: &State) -> Vec<Vec<String>> {
 pub fn rich_rows(st: &State, n: usize) -> Vec<Vec<String>> {
     let mut people: Vec<(usize, f64)> = st.living.iter().copied().filter(|&i| st.chars.get(i).is_some_and(|c| c.alive))
         .map(|i| (i, net_worth(st, i))).collect();
-    people.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    people.sort_by(|a, b| b.1.total_cmp(&a.1));
     people.truncate(n);
     people.into_iter().map(|(i, nw)| {
         let ch = &st.chars[i];
@@ -263,7 +263,7 @@ pub fn party_rows(st: &State) -> Vec<Vec<String>> {
 /// The quest board, highest seal first, then richest reward.
 pub fn quest_rows(st: &State) -> Vec<Vec<String>> {
     let mut qs: Vec<&world::wardens::Quest> = st.hall.quests.iter().collect();
-    qs.sort_by(|a, b| b.rank.cmp(&a.rank).then(b.reward.partial_cmp(&a.reward).unwrap_or(std::cmp::Ordering::Equal)));
+    qs.sort_by(|a, b| b.rank.cmp(&a.rank).then(b.reward.total_cmp(&a.reward)));
     qs.into_iter().map(|q| vec![SEALS[q.rank.min(6)].to_string(), q.kind.to_string(), cut(&q.title, 70), commas(q.reward, 0),
                                 q.posted.to_string(), q.expires.to_string()]).collect()
 }
@@ -461,7 +461,7 @@ pub fn sheet(st: &State, cid: usize) -> String {
     lines.push(format!("- **Attributes:** {}", (0..6).map(|a| format!("{} {}", ATTR_LABELS[a], c.attr(a, year) as i64)).collect::<Vec<_>>().join(", ")));
     lines.push(format!("- **Body and mind:** {}", (0..8).map(|a| format!("{} {}", ATTRIBUTE_LABELS[a], c.attributes[a] as i64)).collect::<Vec<_>>().join(", ")));
     let mut best: Vec<(f64, &str)> = (0..SKILLS.len().min(c.skills.len())).map(|s| (st.skill_val(c, s), SKILLS[s])).collect();
-    best.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(b.1.cmp(a.1)));
+    best.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(a.1)));
     lines.push(format!("- **Best skills:** {}", best.iter().take(6).map(|(v, s)| format!("{s} {v:.0}")).collect::<Vec<_>>().join(", ")));
     if !c.perks.is_empty() {
         let from = c.perks.len().saturating_sub(10);
@@ -483,7 +483,7 @@ pub fn sheet(st: &State, cid: usize) -> String {
 
     if !c.fame.is_empty() {
         let mut f = c.fame.clone();
-        f.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        f.sort_by(|a, b| b.1.total_cmp(&a.1));
         lines.push(format!("- **Fame:** {}", f.iter().take(4).map(|(k, v)| format!("{k} {}", commas(*v, 0))).collect::<Vec<_>>().join(", ")));
     }
     if c.clan != NONE {
@@ -511,7 +511,7 @@ pub fn sheet(st: &State, cid: usize) -> String {
         let mut b = vec![format!("stress {:.0} (level {})", c.stress, ((c.stress / 100.0) as i64).clamp(0, 3)), format!("happiness {:+.0}", c.happy), format!("health {:.1}/10", c.health)];
         if !c.coping.is_empty() { b.push(format!("copes as {}", c.coping.join(", "))); }
         let mut loves: Vec<&(usize, &'static str, f64)> = c.loves.iter().filter(|l| l.0 < st.chars.len()).collect();
-        loves.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+        loves.sort_by(|a, b| b.2.total_cmp(&a.2));
         if !loves.is_empty() { b.push(format!("loves {}", loves.iter().take(4).map(|l| format!("{} ({})", full_name(st, l.0), l.1)).collect::<Vec<_>>().join(", "))); }
         if let Some(p) = c.pet { b.push(format!("a {} called {}", p.0, p.1)); }
         if !c.vendettas.is_empty() {
@@ -559,7 +559,7 @@ pub fn sheet(st: &State, cid: usize) -> String {
     let made: Vec<&world::works::Work> = st.works.iter().filter(|w| w.maker == cid && w.kind != "heirloom").collect();
     if !made.is_empty() {
         let mut best = made.clone();
-        best.sort_by(|a, b| b.quality.partial_cmp(&a.quality).unwrap_or(std::cmp::Ordering::Equal));
+        best.sort_by(|a, b| b.quality.total_cmp(&a.quality));
         let shown = best.iter().take(5).map(|w| format!("*{}* ({}, {}{})", w.title, w.kind, w.year, if w.lost.is_some() { ", lost" } else { "" })).collect::<Vec<_>>().join("; ");
         lines.push(format!("- **Works ({}):** {shown}", made.len()));
     }
@@ -587,7 +587,7 @@ pub fn sheet(st: &State, cid: usize) -> String {
     }
     if !c.deeds.is_empty() {
         let mut d = c.deeds.clone();
-        d.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        d.sort_by(|a, b| b.1.total_cmp(&a.1));
         lines.push(format!("- **Deeds:** {}; renown {}", d.iter().map(|(k, v)| format!("{k} {}", *v as i64)).collect::<Vec<_>>().join(", "), commas(c.renown, 0)));
     }
     if !c.titles.is_empty() { lines.push(format!("- **Offices:** {}", c.titles.iter().take(6).cloned().collect::<Vec<_>>().join("; "))); }

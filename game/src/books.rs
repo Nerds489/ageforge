@@ -233,7 +233,7 @@ fn summary(st: &State, seed: u64) -> Vec<String> {
         l.push(format!("- **{name}** ({note}): {holder}"));
     }
     let mut top = living_everyone(st);
-    top.sort_by(|a, b| b.renown.partial_cmp(&a.renown).unwrap_or(std::cmp::Ordering::Equal));
+    top.sort_by(|a, b| b.renown.total_cmp(&a.renown));
     l.extend(["".into(), "## Hall of legends (top 12 by renown)".into(), "".into(),
               "| Name | People | Level | Classes | Tier | Renown | Fate |".into(), "|---|---|---|---|---|---|---|".into()]);
     for h in top.iter().take(12) {
@@ -253,7 +253,7 @@ fn summary(st: &State, seed: u64) -> Vec<String> {
     l.extend(["".into(), "**Guild doctrines** (the skill branches each guild has learned to favour, by mean reward per hero-year):".into(), "".into()]);
     for (f, g) in st.hero_guilds.iter().enumerate().take(4) {
         let mut ranked: Vec<((usize, usize), f64)> = g.branch_val.iter().filter(|(_, v)| v.1 >= 20).map(|(k, v)| (*k, v.0)).collect();
-        ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
+        ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         let doc = ranked.iter().take(3).map(|((c, b), v)| format!("{} / {} ({v:.2})", CLASSES[*c].name, CLASSES[*c].branches[*b].0)).collect::<Vec<_>>();
         l.push(format!("- {}: {}", PEOPLES[f], if doc.is_empty() { "not settled yet".to_string() } else { doc.join(", ") }));
     }
@@ -360,7 +360,7 @@ fn walk(st: &State, id: usize, depth: usize, max_depth: usize, rulers: &BTreeSet
 
 fn legends(st: &State, n: usize) -> Vec<String> {
     let mut top = living_everyone(st);
-    top.sort_by(|a, b| (b.renown + b.peak_cr / 50.0).partial_cmp(&(a.renown + a.peak_cr / 50.0)).unwrap_or(std::cmp::Ordering::Equal));
+    top.sort_by(|a, b| (b.renown + b.peak_cr / 50.0).total_cmp(&(a.renown + a.peak_cr / 50.0)));
     let mut l = vec!["# Legends of the realm".to_string(), "".into(), format!("The {n} greatest names of {} years.", st.year), "".into()];
     for (i, c) in top.iter().take(n).enumerate() {
         let t = tier_of_char(st, c);
@@ -419,7 +419,7 @@ fn bestiary(st: &State) -> Vec<String> {
     l.extend(["".into(), "## Living monsters".into(), "".into(),
               "| Name | Kind | Age | Generation | Strength | Traits | Title | Heroes slain | Hoard | Relics |".into(), "|---|---|---|---|---|---|---|---|---|---|".into()]);
     let mut ms: Vec<&world::people::Monster> = st.monsters.iter().filter(|m| m.alive).collect();
-    ms.sort_by(|a, b| b.power.partial_cmp(&a.power).unwrap_or(std::cmp::Ordering::Equal));
+    ms.sort_by(|a, b| b.power.total_cmp(&a.power));
     for m in ms {
         let mut traits = m.traits.clone();
         traits.sort();
@@ -457,7 +457,7 @@ fn world_book(st: &State) -> Vec<String> {
               format!("{} species living, {} extinct.", eco.species.iter().filter(|s| s.extinct.is_none()).count(), eco.species.iter().filter(|s| s.extinct.is_some()).count()),
               "".into(), "| Species | Kind | Mythic | Population | Peak | Where it thrives | Origin | Extinct |".into(), "|---|---|---|---|---|---|---|---|".into()]);
     let mut order: Vec<usize> = (0..eco.species.len()).collect();
-    order.sort_by(|&a, &b| eco.species[b].peak.partial_cmp(&eco.species[a].peak).unwrap_or(std::cmp::Ordering::Equal));
+    order.sort_by(|&a, &b| eco.species[b].peak.total_cmp(&eco.species[a].peak));
     for i in order {
         let sp = &eco.species[i];
         let pop = eco.pop.get(i).map(|p| p.as_slice()).unwrap_or(&[]);
@@ -562,7 +562,7 @@ fn seas_book(st: &State) -> Vec<String> {
 
 fn pirates_book(st: &State) -> Vec<String> {
     let mut pir: Vec<&Character> = st.pirates.iter().filter(|&&i| i < st.chars.len()).map(|&i| &st.chars[i]).collect();
-    pir.sort_by(|a, b| b.infamy.partial_cmp(&a.infamy).unwrap_or(std::cmp::Ordering::Equal));
+    pir.sort_by(|a, b| b.infamy.total_cmp(&a.infamy));
     let mut l: Vec<String> = vec!["# Pirates".into(), "".into(), "## Pirate Kings".into(), "".into()];
     if st.pirate_kings.is_empty() { l.push("- none yet".into()); }
     for &(y, i) in &st.pirate_kings { l.push(format!("- Year {y}: {}", nm(st, i))); }
@@ -581,7 +581,7 @@ fn society_book(st: &State) -> Vec<String> {
     for g in &st.guilds_soc { l.push(format!("| {} | {} | {} | {} |", g.name, nm_or(st, g.master, "-"), g.members.len(), nf(g.gold))); }
     l.extend(["".into(), "## Faiths".into(), "".into(), "| Faith | Deity | Founded | By | Followers | Tenets |".into(), "|---|---|---|---|---|---|".into()]);
     let mut rs: Vec<&world::people::Religion> = st.religions.iter().collect();
-    rs.sort_by(|a, b| b.followers.partial_cmp(&a.followers).unwrap_or(std::cmp::Ordering::Equal));
+    rs.sort_by(|a, b| b.followers.total_cmp(&a.followers));
     for r in rs { l.push(format!("| {} | {} | {} | {} | {} | {} |", r.name, r.deity, r.founded, nm_or(st, r.founder, "of old"), nf(r.followers), r.tenets.join(", "))); }
     l.extend(["".into(), "## The greatest of the age".into(), "".into()]);
     for (w, i) in &st.greatest { l.push(format!("- The greatest {w}: {}", nm(st, *i))); }
@@ -632,7 +632,7 @@ fn works_book(st: &State) -> Vec<String> {
         ("Books", &["chronicle", "epic", "treatise"]), ("Holy books", &["scripture", "theology"]), ("Natural philosophy", &["philosophy"]), ("Heirlooms", &["heirloom"])];
     for (name, kinds) in sections {
         let mut ws: Vec<&world::works::Work> = works.iter().filter(|w| kinds.contains(&w.kind)).collect();
-        ws.sort_by(|a, b| b.quality.partial_cmp(&a.quality).unwrap_or(std::cmp::Ordering::Equal));
+        ws.sort_by(|a, b| b.quality.total_cmp(&a.quality));
         l.extend([format!("## {name} ({})", ws.len()), "".into()]);
         for w in ws.iter().take(40) {
             let maker = if w.kind == "heirloom" { String::new() } else { format!(" by {}, year {}", wh(w.maker), w.year) };
@@ -655,7 +655,7 @@ fn works_book(st: &State) -> Vec<String> {
     ms.sort_by(|a, b| {
         let qa: f64 = a.1.iter().map(|w| w.quality).sum();
         let qb: f64 = b.1.iter().map(|w| w.quality).sum();
-        qb.partial_cmp(&qa).unwrap_or(std::cmp::Ordering::Equal)
+        qb.total_cmp(&qa)
     });
     l.extend(["## The great makers".into(), "".into()]);
     for (m, ws) in ms.iter().take(15) {

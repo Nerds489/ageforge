@@ -151,7 +151,7 @@ impl State {
             if self.realms[f].extinct { continue; }
             let mut towns = self.alive_towns_of(f);
             if towns.is_empty() { continue; }
-            towns.sort_by(|&a, &b| self.towns[b].pop.partial_cmp(&self.towns[a].pop).unwrap());
+            towns.sort_by(|&a, &b| self.towns[b].pop.total_cmp(&self.towns[a].pop));
             let members: Vec<usize> = self.living.iter().map(|&i| &self.chars[i]).filter(|c| c.alive && c.realm == f).map(|c| c.id).collect();
             let n = towns.len();
             for &(pname, cap, prim, _) in PROFESSIONS.iter() {
@@ -199,7 +199,7 @@ impl State {
                 }
                 "enchanter" => {
                     let plain: Vec<usize> = self.realms[k].market.iter().copied().filter(|&it| self.items[it].enchants.is_empty()).collect();
-                    if let Some(&best) = plain.iter().max_by(|&&a, &&b| self.items[a].bonus.partial_cmp(&self.items[b].bonus).unwrap()) { self.enchant(i, best); }
+                    if let Some(&best) = plain.iter().max_by(|&&a, &&b| self.items[a].bonus.total_cmp(&self.items[b].bonus)) { self.enchant(i, best); }
                 }
                 "alchemist" => {
                     let sk = self.skill_val(&self.chars[i], skill_ix("Alchemy"));
@@ -222,7 +222,7 @@ impl State {
         for f in 0..self.realms.len() {
             if self.realms[f].extinct { continue; }
             let mut m = std::mem::take(&mut self.realms[f].market);
-            m.sort_by(|&a, &b| self.items[b].bonus.partial_cmp(&self.items[a].bonus).unwrap());
+            m.sort_by(|&a, &b| self.items[b].bonus.total_cmp(&self.items[a].bonus));
             m.truncate(30);
             self.realms[f].market = m;
             if !self.realms[f].made.is_empty() {
@@ -241,14 +241,14 @@ impl State {
     /// Heroes, shinobi, benders and the great of each people buy from their own people's market.
     fn market(&mut self) {
         let mut buyers: Vec<usize> = self.living.iter().map(|&i| &self.chars[i]).filter(|c| c.alive && c.gold > 50.0 && (c.hero || c.ruled.is_some() || c.clan != NONE || c.element.is_some())).map(|c| c.id).collect();
-        buyers.sort_by(|&a, &b| self.chars[b].gold.partial_cmp(&self.chars[a].gold).unwrap());
+        buyers.sort_by(|&a, &b| self.chars[b].gold.total_cmp(&self.chars[a].gold));
         for c in buyers {
             let k = self.chars[c].realm;
             if k >= self.realms.len() { continue; }
             let worst = if self.chars[c].items.len() >= 4 { self.chars[c].items.iter().map(|&i| self.items[i].bonus).fold(f64::MAX, f64::min) } else { 0.0 };
             let gold = self.chars[c].gold;
             let best = self.realms[k].market.iter().copied().filter(|&it| self.items[it].value <= gold && self.items[it].bonus > worst + 0.02)
-                .max_by(|&a, &b| self.items[a].bonus.partial_cmp(&self.items[b].bonus).unwrap());
+                .max_by(|&a, &b| self.items[a].bonus.total_cmp(&self.items[b].bonus));
             let Some(it) = best else { continue };
             self.realms[k].market.retain(|&x| x != it);
             let (value, maker, ench) = (self.items[it].value, self.items[it].maker, self.items[it].enchanter);

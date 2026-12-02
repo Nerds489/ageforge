@@ -155,7 +155,7 @@ impl State {
             mag = 12.0 * 1.9f64.powi(t as i32) * mw * m[MAGIC_K] * mm;
         }
         let mut best: Vec<f64> = c.items.iter().map(|&i| self.items[i].bonus).collect();
-        best.sort_by(|a, b| b.partial_cmp(a).unwrap());
+        best.sort_by(|a, b| b.total_cmp(a));
         let v = (phys + mag) * (1.0 + best.iter().take(4).sum::<f64>() * m[EQUIP]);
         let mut v = v;
         if !c.bend.is_empty() { v += self.bend_power(c); }

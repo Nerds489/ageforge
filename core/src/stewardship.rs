@@ -54,8 +54,18 @@ impl State {
     /// A new realm needs a row and a column in the tables of war and peace (world.grow_tables).
     pub fn grow_tables(&mut self) {
         let n = self.realms.len();
+        let old = self.relation.len();
         for row in self.relation.iter_mut() { row.resize(n, 0.0); }
         while self.relation.len() < n { self.relation.push(vec![0.0; n]); }
+        // a new realm meets the others as its people meet theirs: the peoples' table, less a little for kin rivals
+        for i in 0..n {
+            for j in 0..n {
+                if (i >= old || j >= old) && i != j {
+                    let (pi, pj) = (self.realms[i].people, self.realms[j].people);
+                    self.relation[i][j] = crate::tables::BASE_REL[pi][pj] - if pi == pj { 20.0 } else { 0.0 };
+                }
+            }
+        }
         for row in self.war.iter_mut() { row.resize(n, false); }
         while self.war.len() < n { self.war.push(vec![false; n]); }
         for row in self.war_since.iter_mut() { row.resize(n, 0); }
@@ -116,7 +126,7 @@ impl State {
                     }
                 };
                 let mut order: Vec<usize> = cands.iter().copied().filter(|c| !taken.contains(c)).collect();
-                order.sort_by(|&a, &b| score(&self.chars[b]).partial_cmp(&score(&self.chars[a])).unwrap());
+                order.sort_by(|&a, &b| score(&self.chars[b]).total_cmp(&score(&self.chars[a])));
                 let pick = order.first().copied();
                 match pick {
                     Some(p) if seat != 3 => {
@@ -146,6 +156,8 @@ impl State {
         let mut craft = vec![0.3; n];
         let mut ports: Vec<Option<(f64, f64)>> = vec![None; n];
         let mut reach = vec![0u32; n];
+        // last year's gains go everywhere first, so a realm that lost its ruler or its routes keeps none
+        for t in self.towns.iter_mut() { t.trade_gain = 0.0; }
         for &k in &ks {
             let towns = self.alive_towns_of(k);
             gdp[k] = towns.iter().map(|&t| self.towns[t].real_income - self.towns[t].trade_gain).sum();
@@ -160,7 +172,6 @@ impl State {
             let inn = &self.cultures[self.realms[k].people].innovations;
             reach[k] = if inn.contains("Galleon Yards") { 3 } else if inn.contains("Carrack Hulls") || inn.contains("Sea Charts") { 2 }
                        else if inn.contains("Longships") { 1 } else { 0 };
-            for &t in &towns { self.towns[t].trade_gain = 0.0; }
         }
         // neighbours by land: realms whose territories touch
         let mut land = std::collections::HashSet::new();
@@ -217,7 +228,8 @@ impl State {
         }
         for &k in &ks {
             if self.realms[k].trade_val == 0.0 { continue; }
-            let towns: Vec<usize> = self.alive_towns_of(k).into_iter().filter(|&t| self.towns[t].port).collect();
+            // every town shares in its realm's trade, a port three times over; a realm with no coast trades overland
+            let towns: Vec<usize> = self.alive_towns_of(k);
             let weight = { let w: f64 = towns.iter().map(|&t| 1.0 + 2.0 * self.towns[t].port as u8 as f64).sum(); if w == 0.0 { 1.0 } else { w } };
             let tv = self.realms[k].trade_val;
             for &t in &towns { self.towns[t].trade_gain = 0.25 * tv * (1.0 + 2.0 * self.towns[t].port as u8 as f64) / weight; }
@@ -392,10 +404,10 @@ impl State {
             for _ in 0..1 + (judgement > 12.0) as usize {
                 let pick = if greedy && self.rng.random() < 0.4 {
                     let cap = towns.iter().copied().find(|&t| self.towns[t].capital)
-                        .unwrap_or_else(|| *towns.iter().max_by(|&&a, &&b| self.towns[a].pop.partial_cmp(&self.towns[b].pop).unwrap()).unwrap());
+                        .unwrap_or_else(|| *towns.iter().max_by(|&&a, &&b| self.towns[a].pop.total_cmp(&self.towns[b].pop)).unwrap());
                     (0.0, cap, if coinage { B_MARKET } else { B_WORKSHOPS })
                 } else if self.rng.random() < (judgement / 18.0).min(0.9) {
-                    *opts.iter().max_by(|a, b| a.0.partial_cmp(&b.0).unwrap()).unwrap()
+                    *opts.iter().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
                 } else {
                     opts[self.rng.integers(0, opts.len() as i64) as usize]
                 };
