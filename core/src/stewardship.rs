@@ -25,6 +25,21 @@ const MAX_LEVEL: u8 = 5;
 const SEAT_TITLES: [&str; 6] = ["Marshal", "Steward", "Spymaster", "Court Mage", "Loremaster", "Lord Admiral"];
 const SECTOR_OF: [&str; 7] = ["farm", "mine", "craft", "trade", "clergy", "service", "arcane"];
 
+/// Years the lenders remember a default: no second settlement inside them.
+pub const DEFAULT_GAP: i64 = 25;
+/// The share of a defaulted debt the lenders write off; the rest is rescheduled.
+pub const HAIRCUT: f64 = 0.5;
+/// Lenders treat only with a crown whose yearly revenue would keep one regiment (MAA cost 1.0 x 8).
+pub const LENDERS_FLOOR: f64 = 8.0;
+/// Years of revenue a crown may still owe its own people when it first strikes coin.
+pub const COIN_ARREARS: f64 = 1.0;
+/// How far a crown in crisis can raise its taxes above the customary rate.
+pub const SURTAX_MAX: f64 = 0.4;
+/// How much of that surtax the towns feel in their mood.
+pub(crate) const SURTAX_MOOD: f64 = 1.0;
+/// The fixed part of a court's cost is at most this share of revenue.
+pub(crate) const COURT_FLOOR_SHARE: f64 = 0.1;
+
 pub fn stage(inn: &std::collections::HashSet<&'static str>) -> u32 {
     if inn.contains("Banking Houses") { 2 } else if inn.contains("Coinage") { 1 } else { 0 }
 }
@@ -248,6 +263,20 @@ impl State {
         }
     }
 
+    /// What the lenders will carry for realm k (money_year's capacity); None while the realm has no coin.
+    pub fn credit_line(&self, k: usize) -> Option<f64> {
+        let realm = &self.realms[k];
+        let credit = realm.credit?;
+        let st = stage(&self.cultures[realm.people].innovations);
+        let revenue = (realm.income * realm.tax_now * realm.collect).max(1.0);
+        Some((0.5 * revenue).max(revenue * if st == 2 { 4.0 } else { 2.0 } * credit / 60.0))
+    }
+
+    /// The most a crown with coin can put on the table today: its treasury and what is left of its credit.
+    pub fn can_raise(&self, k: usize) -> Option<f64> {
+        self.credit_line(k).map(|line| (self.realms[k].gold + line).max(0.0))
+    }
+
     /// Gold coin, the mines and the balance of trade, lending, and the crown's choices when the lenders say no.
     pub fn money_year(&mut self) {
         for k in 0..self.realms.len() {
@@ -278,6 +307,9 @@ impl State {
             }
             if self.realms[k].credit.is_none() {
                 self.realms[k].credit = Some(45.0 + 10.0 * st as f64);
+                // what a coinless crown owed, it owed to its own warriors, not to lenders: the first coin settles the old arrears
+                let rev = (self.realms[k].income * self.realms[k].tax_now * self.realms[k].collect).max(1.0);
+                self.realms[k].gold = self.realms[k].gold.max(-COIN_ARREARS * rev);
                 let t = format!("**Coin.** The mint of {} strikes its first gold.", self.realms[k].name);
                 self.say(t, true);
             }
@@ -304,13 +336,17 @@ impl State {
             let debt = (-realm.gold).max(0.0);
             let revenue = (realm.income * realm.tax_now * realm.collect).max(1.0);
             let credit = realm.credit.unwrap();
-            let credit = (credit + 1.0 - 0.8 * (debt / revenue - 3.0).max(0.0)).clamp(0.0, 100.0);
+            let line = |c: f64| (0.5 * revenue).max(revenue * if st == 2 { 4.0 } else { 2.0 } * c / 60.0);
+            // credit mends only in the years the crown owes no more than the lenders agreed to carry
+            let mend = if debt > line(credit) { 0.0 } else { 1.0 };
+            let credit = (credit + mend - 0.8 * (debt / revenue - 3.0).max(0.0)).clamp(0.0, 100.0);
             realm.credit = Some(credit);
             let base = if st == 2 { 0.06 } else { 0.12 };
             realm.rate = (base + 0.02 * debt / revenue + (50.0 - credit).max(0.0) / 250.0).min(0.25);
-            let capacity = (0.5 * revenue).max(revenue * if st == 2 { 4.0 } else { 2.0 } * credit / 60.0);
+            let capacity = line(credit);
             if debt > 0.0 { let i = debt.min(capacity) * realm.rate; realm.gold -= i; self.books.push((k, "interest", -i, String::new(), NONE)); }
             if debt > capacity { self.crisis(k, debt, capacity, revenue, ste); }
+            else if self.realms[k].surtax > 0.0 { self.realms[k].surtax = (self.realms[k].surtax - 0.1).max(0.0); }
         }
     }
 
@@ -321,8 +357,9 @@ impl State {
         let gap = debt - capacity;
         let honest = has("honest") as i32 + has("just") as i32 + (ste >= 12.0) as i32;
         let venal = has("greedy") as i32 + has("deceitful") as i32 + has("arbitrary") as i32 + has("cruel") as i32;
-        if self.realms[k].tax_mult < 1.4 {
-            self.realms[k].tax_mult += 0.1;
+        // (limits_year rebuilds tax_mult every year, so the crisis levy has its own field and stays until the crisis is over)
+        if self.realms[k].surtax < SURTAX_MAX - 0.05 {
+            self.realms[k].surtax += 0.1;
             let t = format!("{} raises new taxes to pay the lenders of {}.", self.who(r), self.realms[k].name);
             self.say(t, true);
         }
@@ -337,32 +374,84 @@ impl State {
                 self.realms[k].gold += take;
                 self.realms[k].credit = Some((self.realms[k].credit.unwrap() - 10.0).max(0.0));
                 self.stats_forced.push((self.year, k));
+                self.books.push((k, "forced loans", take, String::new(), NONE));
                 let t = format!("**A forced loan in {}.** {} seizes {} gold from the merchants and guilds, against promises no one believes.",
                                 self.realms[k].name, self.who(r), thousands(take));
                 self.say(t, take < revenue);
                 return;
             }
         }
-        // austerity: regiments come with slice 4; the court is stripped (courts too)
+        // austerity: the court is stripped and regiments are paid off until the lenders are satisfied
         let l = self.chars[r].legitimacy.unwrap_or(50.0);
         self.chars[r].legitimacy = Some((l - 1.0).max(0.0));
-        if (-self.realms[k].gold).max(0.0) > (capacity * 1.5).max(revenue) && self.year - self.realms[k].last_default >= 10 {
+        self.austerity(k, capacity);
+        let owed = (-self.realms[k].gold).max(0.0);
+        let limit = (capacity * 1.5).max(revenue);
+        if owed <= limit { return; }
+        if revenue >= LENDERS_FLOOR && self.year - self.realms[k].last_default >= DEFAULT_GAP {
             self.realms[k].last_default = self.year;
             self.stats_defaults.push((self.year, k));
             self.realms[k].credit = Some((self.realms[k].credit.unwrap() - 40.0).max(0.0));
             self.realms[k].defaults += 1;
-            self.bankrupt(k);
+            self.bankrupt(k, owed);
+        } else {
+            // a petty crown has no lenders to settle with, and one that defaulted within their memory gets no second
+            // hearing: no one advances another coin, and what cannot be paid goes unpaid (as it does before coin)
+            self.realms[k].gold = -limit;
+            let l = self.chars[r].legitimacy.unwrap_or(50.0);
+            self.chars[r].legitimacy = Some((l - 1.0).max(0.0));
+            if self.rng.random() < 0.1 {
+                let t = format!("No one will lend {} another coin; the crown's soldiers and servants go unpaid.", self.realms[k].name);
+                self.say(t, true);
+            }
         }
     }
 
-    fn bankrupt(&mut self, k: usize) {
+    /// A crown the lenders have stopped strips its court and pays off regiments, dearest first, until it owes no more
+    /// than `down_to` (economy.austerity, which sold until the crown was out of debt altogether).
+    fn austerity(&mut self, k: usize, down_to: f64) {
+        if let Some(ct) = self.realms[k].court.as_mut() { ct.amen = [1; 4]; }
+        let mut sold = 0;
+        while !self.realms[k].maa.is_empty() && -self.realms[k].gold > down_to {
+            let realm = &mut self.realms[k];
+            let j = (0..realm.maa.len()).max_by(|&a, &b| MAA[realm.maa[a].0].2.total_cmp(&MAA[realm.maa[b].0].2)).unwrap();
+            let back = MAA[realm.maa[j].0].2 * 20.0;                    // arms and horses sold back
+            realm.maa[j].1 -= 1;
+            if realm.maa[j].1 == 0 { realm.maa.remove(j); }
+            realm.gold += back;
+            self.books.push((k, "austerity", back, String::new(), NONE));
+            sold += 1;
+        }
+        if sold > 0 {
+            let t = format!("{} is deep in debt: {sold} regiment{} paid off and the court is stripped bare.", self.realms[k].name, if sold == 1 { " is" } else { "s are" });
+            self.say(t, true);
+        }
+    }
+
+    /// A default is a settlement, not a clean slate (economy.bankrupt): the lenders write off part of what they are
+    /// owed and reschedule the rest, at most what the crown's ruined credit will carry. The part written off comes out
+    /// of the merchants' coin; half the regiments go, the court is stripped, and the great vassals remember.
+    fn bankrupt(&mut self, k: usize, owed: f64) {
         let r = self.realms[k].ruler;
-        self.realms[k].gold = 0.0;
+        let keep = ((1.0 - HAIRCUT) * owed).min(self.credit_line(k).unwrap_or(0.0));
+        let lost = owed - keep;
+        self.realms[k].gold = -keep;
+        self.books.push((k, "debts written off", lost, String::new(), NONE));
+        let towns: Vec<usize> = self.alive_towns_of(k).into_iter().filter(|&t| self.towns[t].coin.unwrap_or(0.0) > 0.0).collect();
+        let have: f64 = towns.iter().map(|&t| self.towns[t].coin.unwrap()).sum();
+        let hit = lost.min(0.3 * have);
+        if hit > 0.0 { for &t in &towns { let c = self.towns[t].coin.unwrap(); self.towns[t].coin = Some(c - hit * c / have); } }
+        let realm = &mut self.realms[k];
+        for m in realm.maa.iter_mut() { m.1 /= 2; }
+        realm.maa.retain(|m| m.1 > 0);
+        if let Some(ct) = realm.court.as_mut() { ct.amen = [1; 4]; }
+        let holders: Vec<usize> = self.duchies.values().filter(|d| d.ctrl == k && d.holder != NONE && d.holder != r).map(|d| d.holder).collect();
+        for h in holders { self.remember(h, r, "the crown defaulted on its debts", -15.0, 1.0); }
         let l = self.chars[r].legitimacy.unwrap_or(50.0);
         self.chars[r].legitimacy = Some((l - 15.0).max(0.0));
         self.bankruptcies.push((self.year, k));
-        let t = format!("**{} is bankrupt.** {} cannot pay the soldiers or the lenders; half the regiments melt away and the court goes threadbare.",
-                        self.realms[k].name, self.who(r));
+        let t = format!("**{} is bankrupt.** {} cannot pay the soldiers or the lenders; the lenders write off {} gold and take the rest in slow payments, half the regiments melt away and the court goes threadbare.",
+                        self.realms[k].name, self.who(r), thousands(lost));
         self.say(t, false);
     }
 

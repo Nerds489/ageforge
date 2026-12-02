@@ -301,12 +301,12 @@ impl State {
             "curse_house" => { let h: usize = get(a, "hid")?; self.curse_house(h, "the gods", "divine displeasure"); format!("{} is cursed.", self.houses[h].name) }
             "name_concord" => {
                 let c: usize = get(a, "c")?;
-                if self.chars[c].element.is_none() { self.chars[c].element = Some(ELEMENTS[0]); self.chars[c].bend = vec![(0, 25.0)]; }
+                if self.chars[c].element.is_none() { self.chars[c].element = Some(ELEMENTS[0]); self.chars[c].tongues = vec![(0, 25.0)]; }
                 self.chars[c].concord = true;
                 self.concord = c;
                 let e = ELEMENTS.iter().position(|x| Some(*x) == self.chars[c].element).unwrap_or(0);
                 let born = self.chars[c].born;
-                self.concord_line.push(crate::bending::ConcordLife { id: c, born, element: e, need: "the gods' choosing".into(), revealed: None, died: None, deeds: vec![] });
+                self.concord_line.push(crate::tongues::ConcordLife { id: c, born, element: e, need: "the gods' choosing".into(), revealed: None, died: None, deeds: vec![] });
                 let t = format!("The gods name {} the Concord.", self.full(c));
                 self.god_say(t)
             }

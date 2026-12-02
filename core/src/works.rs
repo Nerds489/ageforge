@@ -259,10 +259,13 @@ impl State {
         let g = gene("artistic");
         // work on what is already building
         for p in (0..self.monument_works.len()).rev() {
+            let line = self.credit_line(self.monument_works[p].0);
             let (k, at, _, _, _, _, ref mut left, ref mut stalled) = self.monument_works[p];
             let pay = (self.realms[k].income * 0.15).min(*left);
             let alive = !self.realms[k].extinct && self.towns[at].alive && self.towns[at].realm == k;
-            if alive && self.realms[k].gold > -0.5 * self.realms[k].income {
+            // with coin the masons are paid only as far as the crown's credit runs; before coin, as far as its people's patience
+            let afford = match line { Some(line) => self.realms[k].gold - pay >= -line, None => self.realms[k].gold > -0.5 * self.realms[k].income };
+            if alive && afford {
                 *left -= pay;
                 self.realms[k].gold -= pay;
                 self.books.push((k, "monuments", -pay, String::new(), NONE));

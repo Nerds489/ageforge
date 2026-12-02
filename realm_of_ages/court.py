@@ -18,7 +18,7 @@ FOCI = ["dip", "mar", "ste", "intr", "lrn"]
 EDUCATION = {
     "dip": ["Hesitant Envoy", "Able Envoy", "Gifted Diplomat", "Voice of Nations"],
     "mar": ["Green Soldier", "Seasoned Captain", "Field Tactician", "Master of War"],
-    "ste": ["Thrifty Clerk", "Careful Steward", "Shrewd Treasurer", "Architect of Realms"],
+    "ste": ["Frugal Clerk", "Careful Steward", "Shrewd Treasurer", "Architect of Realms"],
     "intr": ["Whisperer", "Schemer", "Master of Secrets", "Shadow of the Throne"],
     "lrn": ["Novice Scholar", "Learned Reader", "Sage", "Keeper of All Knowledge"],
 }

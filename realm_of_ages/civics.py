@@ -61,10 +61,10 @@ MAA = {  # regiment: (power, upkeep)
     "Axemen": (1.0, 1.0), "Skirmishers": (0.9, 0.8), "Spearmen": (1.2, 1.0), "Archers": (1.3, 1.1),
     "Light Horse": (1.6, 1.6), "Knights": (3.0, 3.0), "Heavy Infantry": (1.9, 1.8), "Crossbowmen": (1.7, 1.4),
     "Pikemen": (2.2, 1.8), "Plate Knights": (4.5, 4.0), "War Mages": (3.8, 3.5),
-    "Shieldwall Wardens": (2.6, 2.0), "Bladesingers": (3.2, 2.8), "Ironbreakers": (3.4, 2.8),
-    "Wolf Riders": (3.0, 2.4),
+    "Shieldwall Wardens": (2.6, 2.0), "Leafblades": (3.2, 2.8), "Holdguard": (3.4, 2.8),
+    "Pack Riders": (3.0, 2.4),
 }
-CULTURE_UNIT = ["Shieldwall Wardens", "Bladesingers", "Ironbreakers", "Wolf Riders"]
+CULTURE_UNIT = ["Shieldwall Wardens", "Leafblades", "Holdguard", "Pack Riders"]
 ETHOS = ["Courtly", "Spiritual", "Stoic", "Bellicose"]
 TRADITIONS = {  # culture traditions, adopted with culture points; (effect, ideology nudge)
     "Warrior Culture": ({"levy": 0.02}, {"auth": 0.1}), "Seafarers": ({"ships": 0}, {"econ": 0.1}),
@@ -358,7 +358,7 @@ def armies_year(realm):
         from .resources import CAVALRY, has
         avail = [m for m in avail if (m not in CAVALRY or has(k, "horses") or has(k, "war beasts"))
                  and (m != "War Mages" or has(k, "mana crystals"))
-                 and (m != "Wolf Riders" or has(k, "war beasts") or has(k, "horses"))]
+                 and (m != "Pack Riders" or has(k, "war beasts") or has(k, "horses"))]
         if "War Mages" in avail and (realm.chars.get(k.council.get("mage")) is None
                                      or realm.chars[k.council["mage"]].tier() < 3):
             avail.remove("War Mages")

@@ -15,10 +15,10 @@ RULES = [
     ("heart", r"love|lovers|marry|married|scandal|swears vengeance|vengeance on|grief|goes mad|cracks under|"
               r"friends|rivals|affair|a child is born"),
     ("magic", r"tier|rite|spell|blood wakes|curse|legendary forging|returns\*\*|seals|casts down|concord|lich|"
-              r"the fall\.|bending|bender|sworn against"),
+              r"the fall\.|(tide|stone|flame|sky|element)-(speech|speaker)|four tongues|sworn against"),
     ("nature", r"extinction|new breed|alpha of|species"),
     ("monsters", r"dragon|troll|wraith|demon|calamity|clutch|wyrm|beast|sinks back"),
-    ("heroes", r"slays|\bdelves?\b|the delver|bottom of|floors? |\bhero|artifact|relic|dungeon|masters |level"),
+    ("heroes", r"slays|\bdelves?\b|the delver|bottom of|floors? |\bhero|oath-scar|artifact|relic|dungeon|masters |level"),
     ("faith", r"faith|proclaims|prophet|religion|holy war|temple|heresy"),
     ("culture", r" learn |tradition|lifestyle|golden age|dark age|new era|saga|thinkers|old ways|masterwork|monument|finishes .* \(|pull down|brings .* out of"),
     ("lives", r"died of|died in|is born|midwives|comes of age|aged \d+"),

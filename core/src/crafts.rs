@@ -13,7 +13,7 @@ const SKILL_LEGACY: [(&str, &str); 19] = [("Smithing", "smith"), ("Enchanting", 
     ("Restoration", "arcane"), ("Conjuration", "arcane"), ("Illusion", "arcane"), ("Alteration", "arcane")];
 const FAME_WORD: [(&str, &str); 14] = [("artist", "artist"), ("scholar", "scholar"), ("Smithing", "smith"), ("Enchanting", "enchanter"), ("Alchemy", "alchemist"), ("Mercantile", "merchant"),
     ("Speech", "speaker"), ("Sneak", "thief"), ("Security", "thief"), ("Pickpocket", "thief"), ("assassin", "assassin"),
-    ("shinobi", "shinobi"), ("bender", "bender"), ("prophet", "prophet")];
+    ("shinobi", "shinobi"), ("element-speaker", "element-speaker"), ("prophet", "prophet")];
 const GREATEST_AT: f64 = 5000.0;
 
 pub fn rarity_of(bonus: f64) -> usize {
@@ -29,7 +29,7 @@ impl State {
         match self.chars[c].fame.iter_mut().find(|x| x.0 == specialty) { Some(x) => x.1 = after, None => self.chars[c].fame.push((specialty, after)) }
         self.chars[c].renown += amount * 0.5;
         let kind = SKILL_LEGACY.iter().find(|x| x.0 == specialty).map(|x| x.1)
-            .or(if ["assassin", "shinobi", "bender", "prophet", "concord"].contains(&specialty) { Some(specialty) } else { None });
+            .or(if ["assassin", "shinobi", "element-speaker", "prophet", "concord"].contains(&specialty) { Some(specialty) } else { None });
         if let Some(kind) = kind { self.gain_legacy(c, kind, amount * 0.5); }
         let Some(&(_, word)) = FAME_WORD.iter().find(|x| x.0 == specialty) else { return };
         for (at, text) in [(500.0, "known in their own country as a fine"), (2000.0, "spoken of across the land as a great")] {
@@ -238,7 +238,7 @@ impl State {
         self.market();
     }
 
-    /// Heroes, shinobi, benders and the great of each people buy from their own people's market.
+    /// Heroes, shinobi, element-speakers and the great of each people buy from their own people's market.
     fn market(&mut self) {
         let mut buyers: Vec<usize> = self.living.iter().map(|&i| &self.chars[i]).filter(|c| c.alive && c.gold > 50.0 && (c.hero || c.ruled.is_some() || c.clan != NONE || c.element.is_some())).map(|c| c.id).collect();
         buyers.sort_by(|&a, &b| self.chars[b].gold.total_cmp(&self.chars[a].gold));

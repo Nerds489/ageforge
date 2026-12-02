@@ -54,8 +54,8 @@ impl State {
         let fame = PyDict::new(py); for (k, v) in &c.fame { fame.set_item(*k, *v)?; }
         let legacy = PyDict::new(py); for &(k, v) in &c.legacy { legacy.set_item(LEGACY_KINDS[k], v)?; }
         let loves = PyDict::new(py); for &(w, k, s) in &c.loves { loves.set_item(w, (k, s))?; }
-        let bend = PyDict::new(py); for &(e, lv) in &c.bend { bend.set_item(ELEMENTS[e], lv)?; }
-        let nature_lv = PyDict::new(py); for &(n, lv) in &c.natures { nature_lv.set_item(NATURES[n].0, lv)?; }
+        let tongues = PyDict::new(py); for &(e, lv) in &c.tongues { tongues.set_item(ELEMENTS[e], lv)?; }
+        let current_lv = PyDict::new(py); for &(n, lv) in &c.currents { current_lv.set_item(CURRENTS[n].0, lv)?; }
         let arts = PyDict::new(py); for &(a, lv) in &c.sarts { arts.set_item(SHINOBI_ARTS[a].0, lv)?; }
         let spells: Vec<String> = match school { Some(s) if tier >= 0 => (0..=tier).rev().take(3).map(|t| format!("{} {}", ROMAN[t as usize], SPELLS[s][t as usize])).collect(), _ => vec![] };
         let tech = crate::shinobi::technique(c);
@@ -79,7 +79,7 @@ impl State {
             "stress" => c.stress, "happy" => c.happy, "health" => c.health, "grief" => c.grief, "loves" => loves, "coping" => c.coping.clone(),
             "pet" => c.pet.map(|(k, n, s, l)| (k, n, s, l)), "marks" => c.marks.clone(),
             "beast" => c.beast.as_ref().map(|b| (b.0, b.1.clone(), b.2, b.3, b.4)), "merged" => c.merged,
-            "bend" => bend, "high_art" => c.high_art, "ki" => c.ki, "nature_lv" => nature_lv, "arts" => arts, "srank" => c.srank, "missions" => c.missions,
+            "tongues" => tongues, "high_art" => c.high_art, "ki" => c.ki, "current_lv" => current_lv, "arts" => arts, "srank" => c.srank, "missions" => c.missions,
             "technique" => (tech.0, tech.1), "pirate" => c.pirate, "ship" => (c.ship.0.clone(), c.ship.1, c.ship.2), "infamy" => c.infamy,
             "resume" => c.resume.clone(), "education" => c.education.map(|(f, t)| (["dip", "mar", "ste", "intr", "lrn"][f], t)),
             "perk_list" => c.perk_list.clone(), "duchies" => c.duchies.len(), "custom" => c.custom, "peak_cr" => c.peak_cr,
@@ -155,7 +155,7 @@ impl State {
                 "corrupt_seats" => k.corrupt_seats.iter().map(|&i| ["marshal", "steward", "spymaster", "mage", "loremaster", "admiral"][i]).collect::<Vec<_>>(),
                 "over_vassals" => k.over_vassals, "aggr" => k.aggr, "agreement" => k.agreement, "battle_mult" => k.battle_mult, "defaults" => k.defaults,
                 "discoveries" => k.discoveries.iter().map(|&(y, l, by)| (y, l, o(by))).collect::<Vec<_>>(), "garrison_bonus" => k.garrison_bonus, "last_default" => k.last_default, "last_forced" => k.last_forced,
-                "tax_mult" => k.tax_mult, "tax_relief" => k.tax_relief, "trade_net" => k.trade_net, "trade_val" => k.trade_val, "mint_skill" => k.mint_skill,
+                "tax_mult" => k.tax_mult, "surtax" => k.surtax, "tax_relief" => k.tax_relief, "trade_net" => k.trade_net, "trade_val" => k.trade_val, "mint_skill" => k.mint_skill,
                 "allies" => k.allies.clone(), "reform" => k.reform, "tolerant" => k.tolerant, "expansionist" => k.expansionist, "protectionist" => k.trade_protectionist,
                 "resources" => { let r = PyDict::new(py); for &x in &k.held { r.set_item(RESOURCES[x].name, 1)?; } r },
                 "sector_boost" => { let b = PyDict::new(py); for (i, n) in ["farm", "mine", "craft", "trade", "clergy", "service", "arcane"].iter().enumerate() { if k.sector_boost[i] > 0.0 { b.set_item(*n, k.sector_boost[i])?; } } b }))?;

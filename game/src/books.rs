@@ -67,7 +67,7 @@ fn who(st: &State, id: usize) -> String {
     let sing = SINGULAR[c.people.min(3)];
     if c.concord { return format!("{} ({sing}, the Concord)", full_name(c)); }
     if c.clan != NONE { return format!("{} ({sing} shinobi, {})", full_name(c), clip(&SHINOBI_RANKS, c.srank)); }
-    if let Some(e) = c.element { return format!("{} ({sing} {e}-bender)", full_name(c)); }
+    if let Some(e) = c.element { return format!("{} ({sing} {e}-speaker)", full_name(c)); }
     if let Some(p) = c.profession { return format!("{} ({sing} {p})", full_name(c)); }
     match c.classes.last() {
         Some(&(k, lv)) => {
@@ -597,9 +597,9 @@ fn society_book(st: &State) -> Vec<String> {
     for cl in &st.clans {
         l.push(format!("- **{}**: {} shinobi, led by {}; missions won {}, lost {}; pact with {}", cl.name, cl.members.len(), nm_or(st, cl.head, "no one"), cl.won, cl.lost, cl.pact));
     }
-    l.extend(["".into(), "## The bending tribes".into(), "".into()]);
+    l.extend(["".into(), "## The tribes of the Four Tongues".into(), "".into()]);
     for t in &st.tribes {
-        l.push(format!("- **{}** ({}): {} benders, chief {}", t.name, ELEMENTS[t.element.min(3)], t.members.len(), nm_or(st, t.chief, "-")));
+        l.push(format!("- **{}** ({}): {} speakers, chief {}", t.name, ELEMENTS[t.element.min(3)], t.members.len(), nm_or(st, t.chief, "-")));
     }
     l.extend(["".into(), format!("## {}", CONCORD[0]), "".into()]);
     for rec in &st.concord_line {

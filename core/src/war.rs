@@ -251,7 +251,9 @@ impl State {
 
     fn indemnity(&self, k: usize) -> f64 {
         let r = &self.realms[k];
-        (0.5 * r.gold).max(1.5 * r.income * r.tax_now * r.collect).max(0.0)
+        let ask = (0.5 * r.gold).max(1.5 * r.income * r.tax_now * r.collect).max(0.0);
+        // a crown with coin pays what its treasury and its lenders can raise: the victor takes that and no more
+        match self.can_raise(k) { Some(most) => ask.min(most), None => ask }
     }
 
     pub fn god_war(&mut self, a: usize, b: usize) {
@@ -337,7 +339,8 @@ impl State {
                     let pay = self.indemnity(b);
                     self.realms[b].gold -= pay; self.realms[a].gold += pay;
                     self.books.push((b, "indemnity out", -pay, String::new(), NONE)); self.books.push((a, "indemnity in", pay, String::new(), NONE));
-                    format!("finds {} already lost to another, and takes {} gold in tribute instead", self.duchies[&dk].name, crate::economy::thousands(pay))
+                    if pay >= 0.5 { format!("finds {} already lost to another, and takes {} gold in tribute instead", self.duchies[&dk].name, crate::economy::thousands(pay)) }
+                    else { format!("finds {} already lost to another, and nothing left in the loser's treasury to take instead", self.duchies[&dk].name) }
                 }
             } else if w.subjugate {
                 self.realms[b].overlord = a;

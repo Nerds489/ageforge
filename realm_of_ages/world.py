@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 
-from . import (beasts, bending, crafts, dungeons, dynasty, ecology, geography, governance, heroes, legends, monsters,
+from . import (beasts, tongues, crafts, dungeons, dynasty, ecology, geography, governance, heroes, legends, monsters,
                titles, youth, civics, resources, statecraft, court, opinion, heart, economy, populace,
                warfare, events, godmode, markets, stewardship, arcana, bounties, guild, gates,
                seafaring,
@@ -169,7 +169,7 @@ class Realm:
         society.found_guilds(self)
         society.found_faiths(self)
         shinobi.found_clans(self)
-        bending.found_tribes(self)
+        tongues.found_tribes(self)
 
     # ---------------- helpers
     def say(self, text, minor=False, cat=None):
@@ -187,7 +187,7 @@ class Realm:
             from .data2 import SHINOBI_RANKS
             return f"{c.full_name()} ({SINGULAR[c.people]} shinobi, {SHINOBI_RANKS[getattr(c, 'srank', 0)]})"
         if c.element is not None and not c.hero:
-            return f"{c.full_name()} ({SINGULAR[c.people]} {c.element}-bender)"
+            return f"{c.full_name()} ({SINGULAR[c.people]} {c.element}-speaker)"
         if c.profession and not c.hero:
             return f"{c.full_name()} ({SINGULAR[c.people]} {c.profession})"
         cls = c.classes[-1][0] if c.classes[-1][1] > 0 or len(c.classes) == 1 else c.classes[-2][0]
@@ -745,7 +745,7 @@ class Realm:
                 w = self.mana[cells[:, 0], cells[:, 1]] + 0.05
                 r, c = cells[rng.choice(len(cells), p=w / w.sum())]
                 power = rng.uniform(*prange)
-                if kind == "demon":                                      # the Veil holds; a fray lets one through
+                if kind == "demon":                                      # the skin holds; a fray lets one through
                     if not gates.may_rift(self) or rng.random() > 0.15:
                         continue
                     power = gates.rift_power(self)
@@ -1008,7 +1008,7 @@ class Realm:
         society.crime_year(self)
         society.religion_year(self)
         shinobi.shinobi_year(self)
-        bending.bending_year(self)
+        tongues.tongues_year(self)
         seafaring.sea_year(self)
         beasts.beasts_year(self)
         legends.legends_year(self)

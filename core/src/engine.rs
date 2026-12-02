@@ -126,7 +126,7 @@ impl State {
             { let t = Instant::now(); st.crime_year(); tick(&mut st.phase_times, "crime_year", t); }
             { let t = Instant::now(); st.religion_year(); tick(&mut st.phase_times, "religion_year", t); }
             { let t = Instant::now(); st.shinobi_year(); tick(&mut st.phase_times, "shinobi_year", t); }
-            { let t = Instant::now(); st.bending_year(); tick(&mut st.phase_times, "bending_year", t); }
+            { let t = Instant::now(); st.tongues_year(); tick(&mut st.phase_times, "tongues_year", t); }
             { let t = Instant::now(); st.sea_year(); tick(&mut st.phase_times, "sea_year", t); }
             { let t = Instant::now(); st.beasts_year(); tick(&mut st.phase_times, "beasts_year", t); }
             { let t = Instant::now(); st.legends_year(); tick(&mut st.phase_times, "legends_year", t); }

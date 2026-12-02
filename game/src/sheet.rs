@@ -16,7 +16,7 @@ const WORKING: f64 = 0.55;
 const STAGES: [&str; 3] = ["barter", "coin", "credit"];
 const CLASS_NAMES: [&str; 3] = ["lower", "middle", "upper"];
 const ATTR_LABELS: [&str; 6] = ["Diplomacy", "Martial", "Stewardship", "Intrigue", "Learning", "Storytelling"];
-const ATTRIBUTE_LABELS: [&str; 8] = ["Strength", "Intelligence", "Willpower", "Agility", "Speed", "Endurance", "Personality", "Luck"];
+const ATTRIBUTE_LABELS: [&str; 8] = ["Strength", "Intelligence", "Resolve", "Agility", "Speed", "Endurance", "Charm", "Luck"];
 const FOCUS_NAMES: [&str; 5] = ["Diplomacy", "Martial", "Stewardship", "Intrigue", "Learning"];
 const AXIS_NAMES: [(&str, &str); 5] = [("absolutist", "councilist"), ("hereditary", "elective"), ("theocratic", "secular"),
                                        ("mercantile", "agrarian"), ("traditionalist", "reformist")];
@@ -488,9 +488,9 @@ pub fn sheet(st: &State, cid: usize) -> String {
     }
     if c.clan != NONE {
         if let Some(cl) = st.clans.get(c.clan) {
-            let natures = c.natures.iter().map(|&(n, v)| format!("{} {}", NATURES[n].0, ROMAN[(v as usize).min(10)])).collect::<Vec<_>>().join(", ");
+            let currents = c.currents.iter().map(|&(n, v)| format!("{} {}", CURRENTS[n].0, ROMAN[(v as usize).min(10)])).collect::<Vec<_>>().join(", ");
             let arts = c.sarts.iter().filter(|x| x.1 > 0).map(|&(a, v)| format!("{} {}", SHINOBI_ARTS[a].0, ROMAN[(v as usize).min(10)])).collect::<Vec<_>>().join(", ");
-            lines.push(format!("- **Shinobi:** {} of {}; ki {}; natures {natures}; arts {arts}; signature {}; {} missions",
+            lines.push(format!("- **Shinobi:** {} of {}; ki {}; currents {currents}; arts {arts}; signature {}; {} missions",
                                SHINOBI_RANKS[c.srank.min(4)], cl.name, commas(c.ki, 0), technique(c).1, c.missions));
         }
     }
@@ -502,9 +502,9 @@ pub fn sheet(st: &State, cid: usize) -> String {
         lines.push(format!("- **Beasts and marks:** {}", b.join("; ")));
     }
     if c.element.is_some() {
-        let txt = c.bend.iter().map(|&(e, v)| format!("{} {} ({v:.0})", ELEMENTS[e], BEND_TIER_NAMES[((v / 25.0) as usize).min(3)])).collect::<Vec<_>>().join(", ");
+        let txt = c.tongues.iter().map(|&(e, v)| format!("{} {} ({v:.0})", ELEMENTS[e], TONGUE_TIER_NAMES[((v / 25.0) as usize).min(3)])).collect::<Vec<_>>().join(", ");
         let tribe = if c.tribe != NONE { st.tribes.get(c.tribe).map(|t| format!("; of {}", t.name)).unwrap_or_default() } else { String::new() };
-        lines.push(format!("- **Bending:** {txt}{}{}{tribe}", c.high_art.map(|h| format!("; high art {h}")).unwrap_or_default(),
+        lines.push(format!("- **Element-speech:** {txt}{}{}{tribe}", c.high_art.map(|h| format!("; high art {h}")).unwrap_or_default(),
                            if c.concord { "; **the Concord**" } else { "" }));
     }
     {

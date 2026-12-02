@@ -1,6 +1,6 @@
 //! The monster world: monsters.py, the monster parts of world.py, dragons.py, gates.py, arcana.py and dungeons.py.
 //! Monsters age, breed and leave hoards; they rise in the wild, raid towns, and are slain for soulstones, bones and
-//! purses. Dragons have size, temper and lairs, take tribute and flee when beaten. The Veil frays (and in a
+//! purses. Dragons have size, temper and lairs, take tribute and flee when beaten. The skin of the world frays (and in a
 //! Sundering, tears). Magic writes scrolls from monster parts, binds the dead, and in the ancients, burns their life.
 //! Every ruin is a dungeon with floors, mini-bosses and a boss.
 
@@ -650,7 +650,8 @@ impl State {
                 let p = |t: &str| rc.has_trait(t);
                 if let Some(&(_, since, payer)) = self.monsters[m].tributaries.iter().find(|x| x.0 == kid) {
                     let refuse = payer != r && p("brave") && (p("wrathful") || p("arrogant")) && self.rng.random() < 0.5;
-                    if self.realms[kid].gold < -revenue * 2.0 || refuse {
+                    let broke = match self.can_raise(kid) { Some(most) => most < price, None => self.realms[kid].gold < -revenue * 2.0 };
+                    if broke || refuse {
                         self.monsters[m].tributaries.retain(|x| x.0 != kid);
                         self.monsters[m].wrath.push((kid, y + 8));
                         let why = if refuse { format!("{} will not bow to a wyrm", self.who(r)) } else { "The treasury is empty".into() };
@@ -692,7 +693,7 @@ impl State {
         }
     }
 
-    // ------------------------------------------------------------ the Veil
+    // ------------------------------------------------------------ the Sundering
     pub fn gates_year(&mut self) {
         let open = self.gates.as_ref().is_some_and(|g| g.open);
         if !open {
@@ -700,8 +701,8 @@ impl State {
             return;
         }
         let (lord, end, lname) = { let g = self.gates.as_ref().unwrap(); (g.lord, g.end, g.lord_name.clone()) };
-        if !self.monsters[lord].alive { self.close_gates(&format!("with {lname} slain, the gates fall silent one by one")); return; }
-        if self.year >= end { self.close_gates("the Veil heals of itself, and the last gates close"); return; }
+        if !self.monsters[lord].alive { self.close_gates(&format!("with {lname} slain, the wounds knit shut one by one")); return; }
+        if self.year >= end { self.close_gates("the skin of the world heals of itself, and the last wounds close"); return; }
         for _ in 0..self.rng.integers(1, 4) { self.gate(); }
     }
 
@@ -717,11 +718,11 @@ impl State {
             if !dark || !(rc.has_trait("ambitious") || rc.has_trait("cruel") || rc.has_trait("arbitrary")) { continue; }
             let losing = rc.legitimacy.unwrap_or(50.0) < 25.0 || self.war[k].iter().filter(|&&w| w).count() >= 2;
             if losing && self.rng.random() < 0.01 {
-                return Some((k, r, format!("{} of {}, desperate, tears open the Veil to save their throne", self.who(r), self.realms[k].name)));
+                return Some((k, r, format!("{} of {}, desperate, tears open the skin of the world to save their throne", self.who(r), self.realms[k].name)));
             }
         }
         if self.monsters.iter().any(|m| m.alive && m.kind == "calamity" && m.world) && self.rng.random() < 0.004 {
-            return Some((NONE, NONE, "the strain of a calamity abroad in the world tears the Veil".into()));
+            return Some((NONE, NONE, "the strain of a calamity abroad tears the skin of the world".into()));
         }
         None
     }
@@ -740,7 +741,7 @@ impl State {
             }
         }
         let pos = cells[self.rng.integers(0, cells.len() as i64) as usize];
-        let name = format!("{}{}, Lord of the Gates", LORD_A[self.rng.integers(0, 7) as usize], LORD_B[self.rng.integers(0, 6) as usize]);
+        let name = format!("{}{}, Lord of the Wound", LORD_A[self.rng.integers(0, 7) as usize], LORD_B[self.rng.integers(0, 6) as usize]);
         self.gates = Some(Gates { open: true, start: self.year, end: 0, lord: NONE, lord_name: name.clone(), opener: k, count: 0 });
         let lord = self.new_monster("demon", pos, 9000.0, Some(name.clone()), &[], false, false);
         self.monsters[lord].gate = true;
@@ -748,7 +749,7 @@ impl State {
         let g = self.gates.as_mut().unwrap();
         g.lord = lord;
         g.end = end;
-        self.say(format!("**The Sundering.** {why}. Gates open along the ley lines of every land, and {name}, a demon of the seventh tier, walks out of the first of them."), false);
+        self.say(format!("**The Sundering.** {why}. Wounds open along the ley lines of every land, and {name}, a demon of the seventh tier, walks out of the first of them."), false);
         if k != NONE {
             for o in 0..self.realms.len() { if o != k && !self.realms[o].extinct { self.relation[k][o] = -100.0; self.relation[o][k] = -100.0; } }
             let l = self.chars[r].legitimacy.unwrap_or(50.0);
@@ -769,7 +770,7 @@ impl State {
         let m = self.new_monster("demon", pos, p, None, &[], true, false);
         self.monsters[m].gate = true;
         self.gates.as_mut().unwrap().count += 1;
-        if t >= 5 { let tx = format!("A gate tears open near {}, and {} comes through.", self.nearest_town_name(pos), self.monsters[m].name); self.say(tx, false); }
+        if t >= 5 { let tx = format!("A wound tears open near {}, and {} comes through.", self.nearest_town_name(pos), self.monsters[m].name); self.say(tx, false); }
     }
 
     fn close_gates(&mut self, how: &str) {
@@ -777,7 +778,7 @@ impl State {
         g.open = false;
         let (s, n, c) = (g.start, g.lord_name.clone(), g.count);
         self.gate_history.push((s, self.year, n, c));
-        self.say(format!("**The gates close.** After {} years and {c} gates, {how}.", self.year - s), false);
+        self.say(format!("**The wounds close.** After {} years and {c} wounds, {how}.", self.year - s), false);
     }
 
     // ------------------------------------------------------------ arcana

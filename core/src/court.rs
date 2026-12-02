@@ -112,7 +112,7 @@ impl State {
             let revenue = realm.income * realm.tax_now * realm.collect;
             let ct = realm.court.as_mut().unwrap();
             ct.kind = ["Diplomatic", "Warlike", "Administrative", "Intrigue", "Scholarly"][focus];
-            let cost = 1.0 + ct.amen.iter().map(|&v| (v as f64).powf(1.5)).sum::<f64>() / 4.0 * 0.08 * revenue;
+            let cost = (1.0f64).min(crate::stewardship::COURT_FLOOR_SHARE * revenue) + ct.amen.iter().map(|&v| (v as f64).powf(1.5)).sum::<f64>() / 4.0 * 0.08 * revenue;
             realm.gold -= cost;
             self.books.push((k, "court", -cost, String::new(), NONE));
             if realm.gold > cost * 6.0 { let i = (0..4).min_by_key(|&a| ct.amen[a]).unwrap(); ct.amen[i] = (ct.amen[i] + 1).min(5); }

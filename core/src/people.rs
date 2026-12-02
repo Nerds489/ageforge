@@ -102,12 +102,12 @@ pub struct Character {
     pub posted: f64,
     pub beast: Option<(&'static str, String, f64, i64, f64)>,  // kind, name, power, since, life
     pub merged: Option<&'static str>,
-    pub bend: Vec<(usize, f64)>,                               // (element, level)
+    pub tongues: Vec<(usize, f64)>,                               // (element, level)
     pub high_art: Option<&'static str>,
     pub tribe: usize,
     pub last_peace: i64,
     pub ki: f64,
-    pub natures: Vec<(usize, u8)>,                             // (nature, level)
+    pub currents: Vec<(usize, u8)>,                             // (current, level)
     pub sarts: Vec<(usize, u8)>,                               // (art, level)
     pub srank: usize,
     pub missions: u32,
@@ -341,6 +341,7 @@ pub struct Realm {
     pub corruption: f64,
     pub collect: f64,
     pub tax_mult: f64,
+    pub surtax: f64,                  // the levy a crown in crisis lays on top of its taxes (0.0 to SURTAX_MAX)
     pub levy: f64,
     pub income: f64,
     pub real_gdp: f64,
@@ -648,12 +649,17 @@ pub fn roman(mut n: u32) -> String {
     out
 }
 
+/// FNV-1a, 64 bits, of a name's UTF-8 bytes: the blocklist of borrowed names is kept as these hashes.
+pub fn name_hash(name: &str) -> u64 {
+    name.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+}
+
 pub fn first_name(rng: &mut Pcg64, people: usize, female: bool) -> String {
     let [pre_m, pre_f, suf_m, suf_f] = FIRST[people];
     let mut name = String::new();
     for _ in 0..20 {
         name = format!("{}{}", rng.choose(if female { pre_f } else { pre_m }), rng.choose(if female { suf_f } else { suf_m }));
-        if !BORROWED.contains(&name.to_lowercase().as_str()) {
+        if BORROWED.binary_search(&name_hash(&name.to_lowercase())).is_err() {
             return name;
         }
     }

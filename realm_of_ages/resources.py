@@ -24,7 +24,7 @@ RESOURCES = {
     "gold": ("strategic", (MOUNTAIN, HILLS), 0.003, (255, 215, 0), "treasury"),
     "silver": ("strategic", (HILLS, MOUNTAIN), 0.004, (200, 200, 215), "treasury"),
     "gems": ("luxury", (MOUNTAIN,), 0.003, (80, 220, 220), "wealth"),
-    "mithril": ("strategic", (MOUNTAIN,), 0.0012, (200, 220, 255), "material"),
+    "brightsilver": ("strategic", (MOUNTAIN,), 0.0012, (200, 220, 255), "material"),
     "adamantine ore": ("strategic", (MOUNTAIN,), 0.0006, (40, 40, 60), "material"),
     "mana crystals": ("strategic", ("mana",), 0.004, (190, 90, 255), "magic"),
     "dragonbone fossils": ("strategic", (DESERT, MOUNTAIN), 0.0004, (240, 230, 200), "material"),
@@ -33,7 +33,7 @@ RESOURCES = {
     "war beasts": ("strategic", (HILLS, PLAINS, FOREST), 0.0015, (120, 40, 20), "cavalry"),
 }
 # what each strategic resource opens
-NEEDS_MATERIAL = {2: "iron", 3: "iron", 4: "mithril", 5: "adamantine ore", 6: "dragonbone fossils"}
+NEEDS_MATERIAL = {2: "iron", 3: "iron", 4: "brightsilver", 5: "adamantine ore", 6: "dragonbone fossils"}
 CAVALRY = {"Light Horse", "Knights", "Plate Knights"}
 
 

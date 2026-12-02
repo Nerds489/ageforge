@@ -298,8 +298,8 @@ class Character:
         eq = 1 + sum(best) * m["equip"]
         v = (phys + mag) * eq
         if self.element is not None and realm is not None:
-            from .bending import bend_power
-            v += bend_power(realm, self)
+            from .tongues import tongue_power
+            v += tongue_power(realm, self)
         if getattr(self, "beast", None) and realm is not None:
             from .beasts import companion_power
             v += companion_power(self, realm.year)
@@ -347,22 +347,46 @@ class Character:
 
 
 # ---------------------------------------------------------------- making people
-BORROWED = {  # names the syllables could spell that belong to other people's worlds
-    "gimli", "thorin", "balin", "dwalin", "fili", "kili", "gloin", "oin", "bombur", "bofur", "bifur", "dori", "nori",
-    "ori", "durin", "thrain", "thror", "dain", "legolas", "elrond", "galadriel", "arwen", "celeborn", "thranduil",
-    "luthien", "beren", "turin", "aragorn", "boromir", "faramir", "eowyn", "eomer", "theoden", "frodo", "bilbo",
-    "gandalf", "saruman", "sauron", "morgoth", "smaug", "glaurung", "jon", "arya", "sansa", "robb", "eddard",
-    "catelyn", "daenerys", "viserys", "rhaegar", "tyrion", "cersei", "jaime", "tywin", "joffrey", "drogon",
-    "geralt", "ciri", "yennefer", "alduin", "ulfric", "ainz", "albedo", "shalltear", "demiurge", "cocytus", "sebas",
-    "gazef", "lakyus", "evileye", "fluder", "naruto", "sasuke", "itachi", "kakashi", "madara", "aang", "katara",
-    "sokka", "zuko", "toph", "iroh", "azula", "zelda", "ganon", "link"}
+def name_hash(name):
+    """FNV-1a, 64 bits, of the name's UTF-8 bytes (people::name_hash in the Rust world)."""
+    h = 0xcbf29ce484222325
+    for b in name.encode():
+        h = ((h ^ b) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+# names the syllables could spell that belong to other people's worlds, kept as hashes of the lower-case name
+BORROWED = {
+    0x048207a881da44b7, 0x09f59592adc19c01, 0x160588ae58e0d94e, 0x171565c5c75658a7,
+    0x176f03bcf1908332, 0x19fb961921bfb057, 0x1a20b51921df0141, 0x1a9cbfbc6fc1c3fb,
+    0x24a1d882b3665cc5, 0x252208f17659c64c, 0x25558ff0c6094fb6, 0x2a965bc39c3182d3,
+    0x2ad18840028f0d63, 0x2adbd99c62a65ebd, 0x3002f2ef38bd06bc, 0x3044cee3ea8e57b9,
+    0x34e28dcb696b7f87, 0x3be50bbad147ef03, 0x3bea02bd2d97befc, 0x456280193a5b6728,
+    0x464ff86116f8dea4, 0x4d8c4bbafdd6080a, 0x53ad97566ebb444f, 0x5a5fde720c957c50,
+    0x5ca664cc4cb8437b, 0x5e01bbc5b5c98a8d, 0x68fd9792d2ea813a, 0x6e2ea436bdf57703,
+    0x78e4f9d5d4621b70, 0x7ad8f2b64d3d17a8, 0x7d1efc72e056a61c, 0x7f07aad0bc3aa5af,
+    0x83cbe8f9831ec382, 0x85bd586730f61979, 0x874ff5f5882c0592, 0x88f146843e724d08,
+    0x8a8f5ee6dec8fd71, 0x8b9ed0f043017a1f, 0x8e666473c4389029, 0x8ee85a06ee46e198,
+    0x8fef48057ef936de, 0x8ffc05ef9227a168, 0x92056bd3b44291a1, 0x945735ec06706b0b,
+    0x94e6c119b330b7c8, 0x95f522b2c05d6f2f, 0x9728aaff820c3967, 0x9799ac5f38a19bd8,
+    0x985ccb303e4d9f4d, 0x9bd50fab0f3aae91, 0xa1a4bb74427969ee, 0xa31892f26967f33f,
+    0xa37aed1ff0e51bd2, 0xa423722e6ec636a8, 0xa73b7f9258e0d02d, 0xaad01d78f02a7e87,
+    0xab2c78618487c0e2, 0xabfe97f4884fd068, 0xb0833083c3e4fe9b, 0xb2e457a0df4c27dc,
+    0xb3d7c985514fd2fd, 0xbc536211a4350e00, 0xbf4b9bad694f4809, 0xc01b4c665549af2f,
+    0xc49665314a5f254b, 0xc946e032601abf82, 0xc98a890d963c7b89, 0xcb795c81d6d06a9f,
+    0xce5f6fe5ac9f1fb3, 0xd425b3f58fb84814, 0xd78f321e134f4b84, 0xdc0e0f6761c3c3c1,
+    0xdd3fc4e0ee84e6fd, 0xddb75b74ec957b49, 0xe10a53c5a823e611, 0xe80f05444f44ba88,
+    0xe8eb3ebd8f85061a, 0xeaae6cf0109cea23, 0xef9585d72160f6b2, 0xf19c6a32190d9ed8,
+    0xf443ffa6f0979634, 0xf52b9383ea99cbd4, 0xf79c7ac37f9a4c81, 0xf8d1525e9b94edc5,
+    0xf9d399910f025a60, 0xfb12521ba5be4a02,
+}
 
 
 def first_name(rng, people, female):
     pre_m, pre_f, suf_m, suf_f = FIRST[people]
     for _ in range(20):
         name = str(rng.choice(pre_f if female else pre_m)) + str(rng.choice(suf_f if female else suf_m))
-        if name.lower() not in BORROWED:
+        if name_hash(name.lower()) not in BORROWED:
             return name
     return name + "a"
 
@@ -640,8 +664,8 @@ def sheet(c, realm):
         from .data2 import SHINOBI_RANKS
         from .shinobi import technique
         cl = realm.clans[c.clan]
-        lines.append(f"- **Shinobi:** {SHINOBI_RANKS[c.srank]} of {cl.name}; ki {c.ki:,.0f}; natures "
-                     + ", ".join(f"{n} {ROMAN[v]}" for n, v in c.nature_lv.items()) + "; arts "
+        lines.append(f"- **Shinobi:** {SHINOBI_RANKS[c.srank]} of {cl.name}; ki {c.ki:,.0f}; currents "
+                     + ", ".join(f"{n} {ROMAN[v]}" for n, v in c.current_lv.items()) + "; arts "
                      + ", ".join(f"{a} {ROMAN[v]}" for a, v in c.arts.items() if v) + f"; signature {technique(c)[1]}"
                      + f"; {c.missions} missions")
     if getattr(c, "beast", None) or getattr(c, "merged", None) or getattr(c, "marks", None):
@@ -655,10 +679,10 @@ def sheet(c, realm):
             bits.append("bears " + " and ".join(c.marks))
         lines.append("- **Beasts and marks:** " + "; ".join(bits))
     if c.element is not None:
-        from .data2 import BEND_FORMS, BEND_TIER_NAMES
-        from .bending import bend_tier
-        txt = ", ".join(f"{e} {BEND_TIER_NAMES[bend_tier(v)]} ({v:.0f})" for e, v in c.bend.items())
-        lines.append(f"- **Bending:** {txt}" + (f"; high art {c.high_art}" if c.high_art else "")
+        from .data2 import TONGUE_FORMS, TONGUE_TIER_NAMES
+        from .tongues import tongue_tier
+        txt = ", ".join(f"{e} {TONGUE_TIER_NAMES[tongue_tier(v)]} ({v:.0f})" for e, v in c.tongues.items())
+        lines.append(f"- **Element-speech:** {txt}" + (f"; high art {c.high_art}" if c.high_art else "")
                      + ("; **the Concord**" if c.concord else "")
                      + (f"; of {realm.tribes[c.tribe].name}" if c.tribe else ""))
     if hasattr(c, "stress"):

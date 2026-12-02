@@ -21,9 +21,9 @@ const PEOPLE_SKILL: [[f64; 7]; 4] = [
     [0.30, 0.60, 0.60, 0.45, 0.40, 0.35, 0.45],
     [0.35, 0.40, 0.30, 0.25, 0.30, 0.30, 0.30],
 ];
-const MINERAL: [&str; 11] = ["stone", "copper", "iron", "gold", "silver", "gems", "mithril", "adamantine ore", "salt",
+const MINERAL: [&str; 11] = ["stone", "copper", "iron", "gold", "silver", "gems", "brightsilver", "adamantine ore", "salt",
                              "dragonbone fossils", "mana crystals"];
-const MATERIAL: [&str; 10] = ["iron", "copper", "timber", "mithril", "adamantine ore", "ancient wood", "furs", "silk",
+const MATERIAL: [&str; 10] = ["iron", "copper", "timber", "brightsilver", "adamantine ore", "ancient wood", "furs", "silk",
                               "ivory", "amber"];
 const SUBSIST: f64 = 0.0030;
 // farm mine craft trade clergy service arcane

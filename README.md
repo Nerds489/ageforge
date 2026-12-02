@@ -51,16 +51,18 @@ realm's carts and clerks can carry it. Famines come out of all of that.
 **Magic, with real limits.** Six schools and tiers from cantrips to the tenth. Most casters never pass the third
 tier; the fourth to sixth belong to the rare masters of an age, and no ordinary mortal goes past the seventh. Higher
 magic, and workings beyond the tenth tier, belong to characters you create. Rare innate gifts, battle arts for those
-who fight without magic, elemental bending as a bloodline art, shinobi clans and their techniques, beast taming
+who fight without magic, the four tongues of the elements as a bloodline art, shinobi clans and their techniques, beast taming
 that can end in merging a bloodline with a beast, and a champion who returns when the world needs one.
 
 **Monsters as part of the world.** A real ecosystem of mythic species, monsters that breed and age, dungeons with
 bosses, dragons that hoard gold and wield wild magic at the cost of their own lives, and calamities that can doom a
 continent. Monsters shadow the fields near their lairs, frighten trade away, drive refugees into crowded towns, and
-supply the hides, ash, horn and scale that high scrolls are written on. Hunters are licensed by the Wardens' Hall.
+supply the hides, ash, horn and scale that high scrolls are written on. The heroes who hunt them hold seals from
+the Wardens' Hall, from Ash to Sun.
 
-**Legends.** Relics forged in legendary ways, curses born of great deeds and great crimes, and cycles of a cursed
-villain who returns each age against a marked hero and a seer.
+**Legends.** Relics forged in legendary ways, curses born of great deeds and great crimes, and curses of return: a
+foe who swears, dying, to come back, and does in every age, until a blade sworn against it, a child born with the
+Oath-Scar and a seer of the royal blood put it down again.
 
 ---
 
@@ -118,7 +120,7 @@ forced loans, the share of people on the land, poverty, the classes, and how wea
 `core/` is the world: `state.rs` holds it and founds it, `engine.rs` seeds it and runs its years, and each system has
 its module (`climate`, `economy`, `stewardship`, `populace`, `dynasty`, `titles`, `civics`, `governance`, `war`, `sea`,
 `court`, `heart`, `opinion`, `crafts`, `society`, `power`, `monsters`, `ecology`, `heroes`, `wardens`, `legends`,
-`beasts`, `bending`, `shinobi`, `works`, `lives`). `godmode.rs` takes the gods' acts.
+`beasts`, `tongues`, `shinobi`, `works`, `lives`). `godmode.rs` takes the gods' acts.
 
 `game/` is the game: `ui.rs` the terminal interface, `forms.rs` its forms and searchable lists, `god.rs` god mode, the
 creator and the editor, `session.rs` a world in play, `sheet.rs` character sheets and the tabs' tables, `books.rs`

@@ -18,7 +18,7 @@ impl State {
         for k in 0..self.realms.len() {
             if !self.active(k) { continue; }
             let r = self.realms[k].ruler;
-            let (tax, relief, people) = (self.realms[k].tax_now, self.realms[k].tax_relief > y, self.realms[k].people);
+            let (tax, relief, people) = (self.realms[k].tax_now * (1.0 + crate::stewardship::SURTAX_MOOD * self.realms[k].surtax), self.realms[k].tax_relief > y, self.realms[k].people);
             let protect = self.realms[k].trade_protectionist;
             let tyranny = self.chars[r].tyranny;
             let at_war = self.war[k].iter().any(|&w| w);

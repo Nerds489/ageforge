@@ -1,14 +1,14 @@
-"""Demons and the Veil.
+"""Demons and the skin of the world.
 
-ORDINARY RIFTS. Now and then the Veil frays at a ley-nexus and a single demon slips through: most of the third
+ORDINARY FRAYS. Now and then the skin of the world frays at a ley-nexus and a single demon slips through: most of the third
 tier, some of the fourth, rarely the fifth, and never more than two loose in the world at once. A fifth-tier demon
 is a catastrophe for a region; nothing higher comes through a fray.
 
-THE SUNDERING. The Veil does not fail by itself. It is torn, for a reason: a necromancer ruler (or a ruler with a
+THE SUNDERING. The skin of the world does not fail by itself. It is torn, for a reason: a necromancer ruler (or a ruler with a
 necromancer at their council) of the fourth tier or above, ambitious or cruel, losing a war or losing their throne,
 may tear it open to save themselves; and a world calamity abroad strains it until it may give way. Then for twenty
-to forty years gates open along the ley lines of every settled land, demons of the third to sixth tier pour through,
-and a Gate-Lord of the seventh tier walks out to lead them. It ends when the Gate-Lord is slain, or when the Veil
+to forty years wounds open along the ley lines of every settled land, demons of the third to sixth tier pour through,
+and a Lord of the Wound of the seventh tier walks out to lead them. It ends when that lord is slain, or when the skin
 heals of itself. The realm that tore it is the enemy of every other."""
 from .data import NECRO
 
@@ -52,7 +52,7 @@ def rift_power(realm):
 
 
 def demon_cap(realm, power):
-    """No ordinary demon above the fifth tier; in a Sundering, the gates set their own."""
+    """No ordinary demon above the fifth tier; in a Sundering, the wounds set their own."""
     return power if crisis(realm) else min(power, 3499.0)
 
 
@@ -66,17 +66,17 @@ def gates_year(realm):
         return
     lord = next((m for m in realm.monsters if m.mid == g["lord"]), None)
     if lord is None or not lord.alive:
-        close(realm, g, f"with {g['lord_name']} slain, the gates fall silent one by one")
+        close(realm, g, f"with {g['lord_name']} slain, the wounds knit shut one by one")
         return
     if realm.year >= g["end"]:
-        close(realm, g, "the Veil heals of itself, and the last gates close")
+        close(realm, g, "the skin of the world heals of itself, and the last wounds close")
         return
     for _ in range(int(rng.integers(1, 4))):
         gate(realm)
 
 
 def torn_by(realm):
-    """Who tears the Veil, and why: a desperate necromancer ruler, or the strain of a world calamity."""
+    """Who tears the skin of the world, and why: a desperate necromancer ruler, or the strain of a world calamity."""
     rng = realm.rng
     if realm.year < 150:
         return None
@@ -90,10 +90,10 @@ def torn_by(realm):
             continue
         losing = (r.legitimacy or 50) < 25 or sum(realm.war[k.id]) >= 2
         if losing and rng.random() < 0.01:
-            return k, r, f"{realm.who(r)} of {k.name}, desperate, tears open the Veil to save their throne"
+            return k, r, f"{realm.who(r)} of {k.name}, desperate, tears open the skin of the world to save their throne"
     if any(m.alive and m.kind == "calamity" and getattr(m, "world", False) for m in realm.monsters) and \
             rng.random() < 0.004:
-        return None, None, "the strain of a calamity abroad in the world tears the Veil"
+        return None, None, "the strain of a calamity abroad tears the skin of the world"
     return None
 
 
@@ -108,13 +108,13 @@ def open_gates(realm, k, r, why):
         near = [c for c in cells if abs(c[0] - seat[0]) + abs(c[1] - seat[1]) < 60]
         cells = near or cells
     y, x = cells[int(rng.integers(len(cells)))]
-    name = f"{rng.choice(LORD_A)}{rng.choice(LORD_B)}, Lord of the Gates"
+    name = f"{rng.choice(LORD_A)}{rng.choice(LORD_B)}, Lord of the Wound"
     lord = realm.new_monster("demon", (int(y), int(x)), DEMON_POWER[7], name=name)
     lord.gate = True
     realm.gates = {"open": True, "start": realm.year, "end": realm.year + int(rng.integers(20, 41)),
                    "lord": lord.mid, "lord_name": name, "opener": k.id if k is not None else None, "count": 0,
                    "history": getattr(realm, "gates", {}).get("history", [])}
-    realm.say(f"**The Sundering.** {why}. Gates open along the ley lines of every land, and {name}, a demon of the "
+    realm.say(f"**The Sundering.** {why}. Wounds open along the ley lines of every land, and {name}, a demon of the "
               f"seventh tier, walks out of the first of them.")
     if k is not None:
         for o in range(realm.npol):
@@ -137,10 +137,10 @@ def gate(realm):
     m.gate = True
     realm.gates["count"] += 1
     if t >= 5:
-        realm.say(f"A gate tears open near {realm.nearest_town_name(m.pos)}, and {m.name} comes through.")
+        realm.say(f"A wound tears open near {realm.nearest_town_name(m.pos)}, and {m.name} comes through.")
 
 
 def close(realm, g, how):
     g["open"] = False
     g.setdefault("history", []).append((g["start"], realm.year, g["lord_name"], g["count"]))
-    realm.say(f"**The gates close.** After {realm.year - g['start']} years and {g['count']} gates, {how}.")
+    realm.say(f"**The wounds close.** After {realm.year - g['start']} years and {g['count']} wounds, {how}.")

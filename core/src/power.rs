@@ -1,6 +1,6 @@
 //! What a person can do (characters.py, skills.py and lineage.py): legacies and their bonuses, the effects of
 //! classes, branches and capstones, magic tiers within the world's measure of a mortal, and the combat rating.
-//! (Items join with crafts, slice 5; bending, beasts and shinobi power with slice 6.)
+//! (Items join with crafts, slice 5; element-speech, beasts and shinobi power with slice 6.)
 
 use crate::people::*;
 use crate::state::State;
@@ -158,7 +158,7 @@ impl State {
         best.sort_by(|a, b| b.total_cmp(a));
         let v = (phys + mag) * (1.0 + best.iter().take(4).sum::<f64>() * m[EQUIP]);
         let mut v = v;
-        if !c.bend.is_empty() { v += self.bend_power(c); }
+        if !c.tongues.is_empty() { v += self.tongue_power(c); }
         if let Some(b) = &c.beast { v += b.2 * if b.0 == "dragon" { (0.3 + (self.year - b.3) as f64 / 40.0).min(1.0) } else { 1.0 }; }
         if c.clan != NONE && c.ki > 0.0 { v += crate::shinobi::shinobi_power(c); }
         if hp_matters { v * (0.5 + 0.5 * c.hp / 100.0) } else { v }

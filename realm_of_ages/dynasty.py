@@ -498,8 +498,8 @@ def births(realm):
             pid = dad.realm if (house is not None and dad.house == house) else mum.realm
             kid = make_character(realm, pid, born=y, father=dad, mother=mum, house=house)
             people = pid
-            from .bending import born_bender
-            born_bender(realm, kid)
+            from .tongues import born_speaker
+            born_speaker(realm, kid)
             from .heart import on_birth as heart_birth
             heart_birth(realm, kid)
             for par in (dad, mum):

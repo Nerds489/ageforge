@@ -199,7 +199,7 @@ impl State {
                 let big = self.realms[i].warships + self.realms[j].warships > 40.0;
                 let (ws, ls) = (SHIPS[self.realms[win].ship_tier as usize].0, SHIPS[self.realms[lose].ship_tier as usize].0);
                 self.naval_battles.push((self.year, where_.clone(), self.realms[win].short.clone(), self.realms[lose].short.clone(), ws, ls));
-                let title = crate::bending_title(&where_.replacen("the ", "", 1));
+                let title = crate::place_title(&where_.replacen("the ", "", 1));
                 let t = format!("**The Battle of {title}.** The {}s of {} break the fleet of {}; its ports are blockaded.", ws.to_lowercase(), self.realms[win].name, self.realms[lose].name);
                 self.say(t, !big);
                 for (k, won) in [(win, true), (lose, false)] {
@@ -235,7 +235,7 @@ impl State {
             let n = self.monsters.iter().filter(|m| m.alive && m.kind == kind).count();
             if n < cap * share && self.rng.random() < p0 * share as f64 && !deep.is_empty() {
                 let pos = deep[self.rng.integers(0, deep.len() as i64) as usize];
-                let name = format!("{} the {}", self.name(&SEA_MONSTER_A, &SEA_MONSTER_B), crate::bending_title(kind));
+                let name = format!("{} the {}", self.name(&SEA_MONSTER_A, &SEA_MONSTER_B), crate::place_title(kind));
                 let p = self.rng.uniform(prange.0, prange.1);
                 let m = self.new_monster(kind, pos, p, Some(name.clone()), &[], true, false);
                 self.monsters[m].sea = true;

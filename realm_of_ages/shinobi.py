@@ -1,6 +1,6 @@
-"""The shinobi clans: hidden villages in the wild places, outside every kingdom.
+"""The shinobi clans: hidden halls in the wild places, outside every kingdom.
 
-A shinobi trains ki (inner energy), one or two of five natures (Flame, Gale, Thunder, Stone, Tide) and six
+A shinobi trains ki (inner energy), one or two of five currents (Flame, Gale, Thunder, Stone, Tide) and six
 arts (Body, Illusion, Seal, Summoning, Healing, Forbidden), each a ladder of five techniques. They rise through
 five ranks, take contracts from the kingdoms (spying, guarding, killing, monster-slaying) for gold, feud with
 the rival clans, and pass down two eye bloodlines: the Hollow Eye, which sees ki itself, and the Deepwell,
@@ -11,7 +11,7 @@ import numpy as np
 
 from .characters import make_character
 from .data import ADULT, PEOPLES, ROMAN
-from .data2 import ARTS, NATURES, SHINOBI_CLANS, SHINOBI_EYES, SHINOBI_HEAD, SHINOBI_RANKS, SUMMON_PACTS
+from .data2 import ARTS, CURRENTS, SHINOBI_CLANS, SHINOBI_EYES, SHINOBI_HEAD, SHINOBI_RANKS, SUMMON_PACTS
 from .skills import use
 
 CLAN_CAP = 7
@@ -38,7 +38,7 @@ def found_clans(realm):
         realm.clans.append(cl)
         for _ in range(4):
             recruit(realm, cl, founding=True)
-    realm.say("Three hidden clans keep their villages in the wild places: " + ", ".join(c.name for c in realm.clans)
+    realm.say("Three hidden clans keep their halls in the wild places: " + ", ".join(c.name for c in realm.clans)
               + ". No king rules them; every king hires them.")
 
 
@@ -56,11 +56,11 @@ def initiate(realm, cl, c, founding=False, parents=()):
     c.clan = cl.id
     cl.members.add(c.id)
     c.ki = float(rng.uniform(40, 80))
-    c.natures = [str(rng.choice(list(NATURES)))]
+    c.currents = [str(rng.choice(list(CURRENTS)))]
     if rng.random() < 0.25:
-        c.natures.append(str(rng.choice([n for n in NATURES if n not in c.natures])))
+        c.currents.append(str(rng.choice([n for n in CURRENTS if n not in c.currents])))
     c.arts = {a: 0 for a in ARTS if a != "Forbidden"}
-    c.nature_lv = {n: 1 for n in c.natures}
+    c.current_lv = {n: 1 for n in c.currents}
     c.srank = 0
     c.missions = 0
     for eye in SHINOBI_EYES:
@@ -81,9 +81,9 @@ def initiate(realm, cl, c, founding=False, parents=()):
 def technique(c):
     """Their strongest technique, and its tier."""
     best = (0, None)
-    for n, lv in c.nature_lv.items():
+    for n, lv in c.current_lv.items():
         if lv > best[0]:
-            best = (lv, NATURES[n][lv - 1])
+            best = (lv, CURRENTS[n][lv - 1])
     for a, lv in c.arts.items():
         if lv > best[0]:
             best = (lv, ARTS[a][lv - 1])
@@ -91,7 +91,7 @@ def technique(c):
 
 
 def shinobi_power(c):
-    lv = sum(c.nature_lv.values()) + sum(c.arts.values())
+    lv = sum(c.current_lv.values()) + sum(c.arts.values())
     top = technique(c)[0]
     p = (c.ki ** 0.6) * (1 + lv * 0.25) * (1.8 ** top) * (1 + c.level / 60)
     if "hollow-eye" in c.genetic:
@@ -128,7 +128,7 @@ def shinobi_year(realm):
                 cl.head = head.id
                 cl.heads.append((y, head.id))
                 head.titles.append(f"{SHINOBI_HEAD} of {cl.name} from year {y}")
-                realm.say(f"{realm.who(head)} takes the veil as {SHINOBI_HEAD} of {cl.name}, master of "
+                realm.say(f"{realm.who(head)} takes the keys as {SHINOBI_HEAD} of {cl.name}, master of "
                           f"{technique(head)[1]}.", minor=True)
     contracts_year(realm)
     clan_wars(realm)
@@ -144,13 +144,13 @@ def train(realm, c, cl):
     use(realm, c, "Sneak", 1.0)
     use(realm, c, "Blade", 0.8)
     if rng.random() < 0.12 * speed:
-        n = c.natures[int(rng.integers(len(c.natures)))]
-        if c.nature_lv[n] < 5 and c.ki >= 40 * c.nature_lv[n] ** 1.6 and (c.nature_lv[n] < 4 or may_trump(realm, c, cl)):
-            c.nature_lv[n] += 1
-            if c.nature_lv[n] == 5:
-                announce_trump(realm, c, cl, NATURES[n][4])
-            if c.nature_lv[n] == 4:
-                realm.say(f"{realm.who(c)} of {cl.name} masters {NATURES[n][3]}, a tier-IV {n} technique.",
+        n = c.currents[int(rng.integers(len(c.currents)))]
+        if c.current_lv[n] < 5 and c.ki >= 40 * c.current_lv[n] ** 1.6 and (c.current_lv[n] < 4 or may_trump(realm, c, cl)):
+            c.current_lv[n] += 1
+            if c.current_lv[n] == 5:
+                announce_trump(realm, c, cl, CURRENTS[n][4])
+            if c.current_lv[n] == 4:
+                realm.say(f"{realm.who(c)} of {cl.name} masters {CURRENTS[n][3]}, a tier-IV {n} technique.",
                           minor=True)
     if rng.random() < 0.1 * speed:
         a = str(rng.choice(list(c.arts)))
@@ -283,12 +283,12 @@ TRUMP_CAP = 2
 
 def trumps(realm, cl):
     return [realm.chars[m] for m in cl.members if realm.chars[m].alive and
-            (5 in realm.chars[m].nature_lv.values() or 5 in realm.chars[m].arts.values())]
+            (5 in realm.chars[m].current_lv.values() or 5 in realm.chars[m].arts.values())]
 
 
 def may_trump(realm, c, cl):
     """A tier-V technique is a clan's trump card: only a Master or above learns one, and a clan keeps two at most."""
-    if 5 in c.nature_lv.values() or 5 in c.arts.values():
+    if 5 in c.current_lv.values() or 5 in c.arts.values():
         return False                                                     # one trump card to a shinobi
     return (c.srank >= 3 or (c.srank >= 2 and cl.head == c.id)) and len(trumps(realm, cl)) < TRUMP_CAP
 
@@ -307,13 +307,13 @@ def target_in(realm, cl):
 
 def steal_scroll(realm, win, lose, wc):
     """From the body of a fallen trump card, the scroll of their technique, if the victor may hold one."""
-    best = [(n, 5) for n, lv in lose.nature_lv.items() if lv == 5] + [(a, 5) for a, lv in lose.arts.items() if lv == 5]
+    best = [(n, 5) for n, lv in lose.current_lv.items() if lv == 5] + [(a, 5) for a, lv in lose.arts.items() if lv == 5]
     if not best or not may_trump(realm, win, wc) or realm.rng.random() > 0.35:
         return
     n, _ = best[0]
-    if n in NATURES and n in win.nature_lv:
-        win.nature_lv[n] = 5
-        tech = NATURES[n][4]
+    if n in CURRENTS and n in win.current_lv:
+        win.current_lv[n] = 5
+        tech = CURRENTS[n][4]
     elif n in ARTS:
         win.arts[n] = 5
         tech = ARTS[n][4]
@@ -445,7 +445,7 @@ def clan_wars(realm):
             wc = realm.clans[win.clan]
             realm.say(f"In the clan war, {realm.who(win)} of {wc.name} meets {realm.who(lose)}; "
                       f"{technique(win)[1]} answers {technique(lose)[1]}, and {lose.name} does not come home.",
-                      minor=not (5 in lose.nature_lv.values() or 5 in lose.arts.values()))
+                      minor=not (5 in lose.current_lv.values() or 5 in lose.arts.values()))
             realm.kill(lose, f"fell in the clan war to {win.full_name()}")
             wc.standing = getattr(wc, "standing", 10.0) + 10
             lc = realm.clans[lose.clan] if lose.clan is not None else None

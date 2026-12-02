@@ -1,10 +1,10 @@
 """Tables for the deeper layer: skills, attributes and perks; smithing and enchanting; professions and
-guilds; crime; religion; the shinobi clans; the bending tribes and the Concord."""
+guilds; crime; religion; the shinobi clans; the tribes of the Four Tongues and the Concord."""
 
 # ---------------------------------------------------------------- attributes and skills
 ATTRIBUTES = ["str", "int", "wil", "agi", "spd", "end", "per", "lck"]
-ATTRIBUTE_NAMES = {"str": "Strength", "int": "Intelligence", "wil": "Willpower", "agi": "Agility", "spd": "Speed",
-                   "end": "Endurance", "per": "Personality", "lck": "Luck"}
+ATTRIBUTE_NAMES = {"str": "Strength", "int": "Intelligence", "wil": "Resolve", "agi": "Agility", "spd": "Speed",
+                   "end": "Endurance", "per": "Charm", "lck": "Luck"}
 RACE_ATTR = [  # starting bonuses by people
     {"per": 10, "lck": 5, "str": 5},
     {"int": 10, "agi": 10, "spd": 5},
@@ -101,7 +101,7 @@ GUILD_RANKS = ["Initiate", "Journeyman", "Adept", "Expert", "Master"]
 ASSASSINS = "the Quiet Hand"
 
 # ---------------------------------------------------------------- religion
-BASE_FAITHS = [("the Faith of the Dawn", "the Dawnfather"), ("the Old Songs", "the Singer Beneath the Leaves"),
+BASE_FAITHS = [("the Faith of the Dawn", "the Father of Mornings"), ("the Old Songs", "the Singer Beneath the Leaves"),
                ("the Ancestor Halls", "the First Smith"), ("the Blood Spirits", "the Red Ancestors")]
 TENETS = {
     "pacifism": "the faithful shall not make war first",
@@ -123,22 +123,22 @@ DEITY_B = ["Mother", "King", "Eye", "Flame", "Star", "Serpent", "Tree", "Wolf", 
 # ---------------------------------------------------------------- shinobi
 SHINOBI_CLANS = ["the Hollow Pine Clan", "the Ninefold Mist Clan", "the Clan of Falling Ash"]
 SHINOBI_RANKS = ["Initiate", "Blade", "Shadow", "Master", "Grandmaster"]
-SHINOBI_HEAD = "the Veiled Lord"
-NATURES = {  # nature: five techniques, tier I to V
+SHINOBI_HEAD = "the Scroll-Keeper"
+CURRENTS = {  # current: five techniques, tier I to V
     "Flame": ["Ember Spit", "Coiling Fire Serpent", "Phoenix Wing Volley", "Inferno Lotus", "Sun-Eater Pyre"],
     "Gale": ["Razor Breath", "Twin Cyclone Palm", "Thousand Wind Needles", "Vacuum Lance", "Heaven-Splitting Gale"],
-    "Thunder": ["Spark Fingers", "Lightning Hound", "Thunderclap Step", "Storm Crown", "Sky-Father's Spear"],
-    "Stone": ["Mud Wall", "Stone Spear Field", "Earth-Swallow", "Mountain Fist", "Continent Turtle"],
-    "Tide": ["Water Whip", "Rain of Needles", "Drowning Prison", "Leviathan Wave", "Ocean's Judgement"],
+    "Thunder": ["Spark Fingers", "Storm-Hawk Stoop", "Thunderclap Step", "Storm Crown", "Sky-Father's Spear"],
+    "Stone": ["Mire Rampart", "Stone Spear Field", "Earth-Swallow", "Mountain Fist", "Continent Turtle"],
+    "Tide": ["Tide Lash", "Rain of Needles", "Stillwater Snare", "Leviathan Wave", "Ocean's Judgement"],
 }
 ARTS = {
-    "Body": ["Iron Palm", "Hundred-Strike Flurry", "Gate of Pain", "Dragon-Spine Kick", "Eighth Gate Release"],
-    "Illusion": ["Flicker of Fear", "Mirror Path", "Waking Nightmare", "Moon-Prison Dream", "World of the Eye"],
-    "Seal": ["Binding Tag", "Chain Seal", "Spirit Lock", "Reaper's Seal", "Eternity Seal"],
+    "Body": ["Iron Palm", "Hundred-Strike Flurry", "Red-Sinew Stance", "Dragon-Spine Kick", "Thunder in the Marrow"],
+    "Illusion": ["Flicker of Fear", "Mirror Path", "Waking Nightmare", "Dream Without Doors", "Lantern of False Dawns"],
+    "Seal": ["Binding Tag", "Chain Seal", "Spirit Lock", "Gravewax Seal", "Eternity Seal"],
     "Summoning": ["Call the Ravens", "Great Serpent Pact", "Moon Hare Host", "Iron Tortoise Elder",
                   "Summon the Sky Whale"],
-    "Healing": ["Mending Palm", "Poison Draw", "Cellwork", "Hundred Lives Seal", "Rebirth Rite"],
-    "Forbidden": ["Shadow Doubles Unbound", "Life-Burning Gate", "Soul Exchange", "Corpse Puppet Legion",
+    "Healing": ["Mending Palm", "Poison Draw", "Cellwork", "Ninefold Mending", "Rebirth Rite"],
+    "Forbidden": ["Ash in the Veins", "Tallow of Years", "Soul Exchange", "Corpse Puppet Legion",
                   "Death-God's Bargain"],
 }
 SHINOBI_EYES = {"hollow-eye": "sees the flow of ki itself: learns techniques half again as fast and is never "
@@ -147,20 +147,20 @@ SHINOBI_EYES = {"hollow-eye": "sees the flow of ki itself: learns techniques hal
 SUMMON_PACTS = ["the Ravens of the Black Pine", "the Great Serpents", "the Moon Hares", "the Iron Tortoises",
                 "the Sky Whales"]
 
-# ---------------------------------------------------------------- bending
+# ---------------------------------------------------------------- the Four Tongues
 ELEMENTS = ["tide", "stone", "flame", "sky"]
 ELEMENT_GENE = {"tide": "tidebound", "stone": "stoneborn", "flame": "flameheart", "sky": "skyborn"}
 GENE_ELEMENT = {v: k for k, v in ELEMENT_GENE.items()}
-TRIBES = {"tide": "the Saltmere Clans of the Frozen Reach", "stone": "the Deepstone Kin of the High Ridges",
-          "flame": "the Emberkin of the Burning Waste", "sky": "the Windward Wanderers of the High Peaks"}
+TRIBES = {"tide": "the Saltmere Clans of the Grey Strand", "stone": "the Deepstone Kin of the High Ridges",
+          "flame": "the Emberkin of the Burning Waste", "sky": "the Windward Eyries of the High Peaks"}
 TRIBE_TERRAIN = {"tide": "coast", "stone": "mountain", "flame": "desert", "sky": "peak"}
-BEND_FORMS = {  # four tiers of forms, then two high arts opened at mastery 70
-    "tide": (["Wave-Push", "Ice Lance", "Tidal Coil", "Glacier Fortress"], ["Mending Tide", "Mistweaving"]),
-    "stone": (["Stone Toss", "Earthen Wall", "Quake Step", "Mountain Raising"], ["Ore-Calling", "Sand-Singing"]),
-    "flame": (["Fire Jab", "Flame Whip", "Blazing Wheel", "Dragon's Breath"], ["Storm-Heart", "Sun-Breath"]),
-    "sky": (["Gust", "Air Shield", "Cyclone Dance", "Hurricane Spiral"], ["Sky-Stepping", "Spirit-Walking"]),
+TONGUE_FORMS = {  # four tiers of forms, then two high arts opened at mastery 70
+    "tide": (["Wave-Push", "Ice Lance", "Tidal Coil", "Glacier Fortress"], ["the Ebb-Word", "Fog-Speech"]),
+    "stone": (["Stone Toss", "Earthen Wall", "Quake Step", "Mountain Raising"], ["the Root-Word", "Cairn-Speech"]),
+    "flame": (["Ember Dart", "Flame Whip", "Blazing Wheel", "Dragon's Breath"], ["the Hearth-Word", "Ash-Speech"]),
+    "sky": (["Gust", "Windbreak", "Cyclone Dance", "Hurricane Spiral"], ["the Gale-Word", "Star-Speech"]),
 }
-BEND_TIER_NAMES = ["Novice", "Adept", "Master", "Grandmaster"]
+TONGUE_TIER_NAMES = ["Novice", "Adept", "Master", "Grandmaster"]
 CONCORD = "the Concord"
 
 # ---------------------------------------------------------------- the sea
@@ -218,8 +218,8 @@ CURSES = {
 }
 CYCLE_TITLES = ["the Returning King", "the Unending", "the Eternal Shadow", "the Thrice-Born", "the Undying Claim",
                 "the One Who Comes Again"]
-HERO_MARK = "the Hero's Mark"
-SEER_GIFT = "the Sealing Light"
+HERO_MARK = "the Oath-Scar"
+SEER_GIFT = "the Unblinking Sight"
 LEGEND_MATERIALS = {"heartstone": "the heartstone of {}", "star-iron": "star-iron from a falling star over {}",
                     "sovereign-bone": "the bones of {}, Wyrm-Sovereign"}
 OATH_A = ["Oathblade", "Bane", "Doomsworn", "Last Light", "Sealbreaker", "Ever-Return", "Dawnbringer",

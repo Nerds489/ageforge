@@ -171,7 +171,7 @@ impl State {
             self.life(dad, "heart", format!("A {ks}, {kn}, is born."));
             self.life(m, "heart", format!("A {ks}, {kn}, is born."));
             self.heart_on_birth(kid);
-            self.born_bender(kid);
+            self.born_speaker(kid);
             self.legends_on_birth(kid);
             if !self.chars[m].undead && self.rng.random() < 0.012 { self.kill(m, "died in childbirth".into()); }
             if self.rng.random() < 0.16 { self.kill(kid, "died in infancy".into()); }
