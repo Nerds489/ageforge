@@ -1,0 +1,58 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    paths: ["core/**", "game/**", "Cargo.toml", "Cargo.lock", "realm_of_ages/**", "tools/**", "requirements.txt", ".github/workflows/**"]
+  pull_request:
+    paths: ["core/**", "game/**", "Cargo.toml", "Cargo.lock", "realm_of_ages/**", "tools/**", "requirements.txt", ".github/workflows/**"]
+  workflow_dispatch:
+    inputs:
+      reference:
+        description: "Also run the Python reference check (slow: several minutes a seed)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy --workspace --release --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --release
+      - name: A short world, twice, must write the same books
+        shell: bash
+        run: |
+          cargo build --release -p ageforge
+          ./target/release/ageforge run --years 40 --seed 11 --width 160 --height 90 --dir "$RUNNER_TEMP/a"
+          ./target/release/ageforge run --years 40 --seed 11 --width 160 --height 90 --dir "$RUNNER_TEMP/b"
+          for f in summary.md realms.md calibration.md minds.md; do cmp "$RUNNER_TEMP/a/$f" "$RUNNER_TEMP/b/$f"; done
+          cmp <(tail -n +2 "$RUNNER_TEMP/a/chronicle.md") <(tail -n +2 "$RUNNER_TEMP/b/chronicle.md")
+
+  reference:
+    if: github.event_name == 'workflow_dispatch' && inputs.reference
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: cargo build --release -p ageforge
+      - name: Python reference against the Rust world
+        run: python tools/reference_check.py --seeds 1 --years 100 --out "$RUNNER_TEMP/ref"

@@ -108,6 +108,9 @@ impl State {
             self.realms[k].council_for = r;
             let prev = self.realms[k].council;
             let mut taken: Vec<usize> = vec![];
+            // what the ruling house weighs beside the seat's own skill (minds::COUNCIL_FEATURES); skill alone until it learns otherwise
+            let cw = self.court_weights(k).map(|x| x.0).unwrap_or([1.0, 0.0, 0.0, 0.0, 0.0]);
+            let rh = if r != NONE { self.chars[r].house } else { NONE };
             for seat in 0..6 {
                 let cur = self.realms[k].council[seat];
                 if !fresh && cur != NONE && self.chars[cur].alive && self.chars[cur].realm == k && cur != r && !taken.contains(&cur) {
@@ -116,14 +119,18 @@ impl State {
                 }
                 // (powerful vassals expecting a seat come with titles, slice 4)
                 let score = |c: &Character| -> f64 {
-                    match seat {
+                    let skill = match seat {
                         0 => c.attr(1, y),
                         1 => c.attr(2, y) + c.skills[skill("Mercantile")] / 25.0,
                         2 => c.attr(3, y),
                         3 => -1.0, // the court mage needs tiers of magic (slice 6)
                         4 => c.attr(5, y),
                         _ => 0.0,  // seamanship (slice 6)
-                    }
+                    };
+                    if seat == 3 || seat == 5 { return skill; }
+                    let loyal = if r != NONE { self.opinion(c.id, r) / 10.0 } else { 0.0 };
+                    let kin = (rh != NONE && c.house == rh) as u8 as f64 * 5.0;
+                    cw[0] * skill + cw[1] * loyal + cw[2] * kin + cw[3] * c.renown / 200.0 + cw[4] * c.age(y) as f64 / 20.0
                 };
                 let mut order: Vec<usize> = cands.iter().copied().filter(|c| !taken.contains(c)).collect();
                 order.sort_by(|&a, &b| score(&self.chars[b]).total_cmp(&score(&self.chars[a])));
@@ -319,7 +326,8 @@ impl State {
             let t = format!("{} raises new taxes to pay the lenders of {}.", self.who(r), self.realms[k].name);
             self.say(t, true);
         }
-        if venal > honest && self.rng.random() < 0.6 && self.year - self.realms[k].last_forced >= 5 {
+        let loans = self.lean(k, crate::minds::P_LOANS);
+        if venal as f64 + 1.5 * loans > honest as f64 && self.rng.random() < 0.6 && self.year - self.realms[k].last_forced >= 5 {
             self.realms[k].last_forced = self.year;
             let towns: Vec<usize> = self.alive_towns_of(k).into_iter().filter(|&t| self.towns[t].coin.unwrap_or(0.0) > 0.0).collect();
             let have: f64 = towns.iter().map(|&t| self.towns[t].coin.unwrap()).sum();
@@ -382,7 +390,9 @@ impl State {
                 self.reckoning(k, &e);
                 continue;
             }
-            if e.poverty > 0.5 && (compassionate || just || judgement > 12.0) && self.realms[k].gold > 50.0 {
+            // the house's doctrine moves the bar a ruler's judgement must clear (minds::POLICY)
+            let (l_relief, l_tax) = (self.lean(k, crate::minds::P_RELIEF) * 6.0, self.lean(k, crate::minds::P_TAX_RELIEF) * 6.0);
+            if e.poverty > 0.5 && (compassionate || just || judgement > 12.0 - l_relief) && self.realms[k].gold > 50.0 {
                 self.realms[k].gold -= 0.04 * e.gdp;
                 self.books.push((k, "poor relief", -0.04 * e.gdp, String::new(), NONE));
                 for &t in &towns { if self.towns[t].poverty > 0.45 { self.towns[t].relief = y + 3; } }
@@ -391,13 +401,14 @@ impl State {
                     self.say(t, true);
                 }
             }
-            if e.poverty > 0.6 && self.realms[k].tax_relief <= y && e.debt_ratio < 2.0 && (compassionate || generous || judgement > 14.0) {
+            if e.poverty > 0.6 && self.realms[k].tax_relief <= y && e.debt_ratio < 2.0 && (compassionate || generous || judgement > 14.0 - l_tax) {
                 self.realms[k].tax_relief = y + 5;
                 let t = format!("{} lifts part of the taxes of {} while the poor recover.", self.who(r), self.realms[k].name);
                 self.say(t, true);
             }
-            let prudent = judgement >= 9.0 && !impatient;
-            let mut budget = self.realms[k].gold - if prudent { 3.0 } else { 0.5 } * e.revenue.max(10.0) * 0.3;
+            let thrift = self.lean(k, crate::minds::P_THRIFT);
+            let prudent = judgement >= 9.0 - 4.0 * thrift && !impatient;
+            let mut budget = self.realms[k].gold - if prudent { 3.0 } else { 0.5 } * (1.0 + 0.5 * thrift) * e.revenue.max(10.0) * 0.3;
             let mut opts = self.build_options(k, &e, &towns);
             if opts.is_empty() { self.reckoning(k, &e); continue; }
             let coinage = self.cultures[self.realms[k].people].innovations.contains("Coinage");

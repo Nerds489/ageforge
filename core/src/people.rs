@@ -131,6 +131,8 @@ pub struct Character {
     pub birthplace: usize,
     pub ambition: &'static str,
     pub ambition_met: Option<i64>,
+    /// Whether this life has already taught its people's ambition mind.
+    pub ambition_judged: bool,
     pub orphan: bool,
     pub orphaned_by: usize,
     pub tracked: bool,
@@ -181,6 +183,10 @@ pub struct House {
     pub origin: String,
     pub cursed: bool,
     pub reign_years: u32,
+    /// The house's mind (`minds::HouseMind`), grown the first time it is needed.
+    pub mind: Option<Box<crate::minds::HouseMind>>,
+    /// The house this one branched from, NONE for a house raised from nothing.
+    pub parent: usize,
 }
 
 pub struct Town {

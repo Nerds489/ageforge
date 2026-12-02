@@ -176,6 +176,7 @@ impl State {
             if self.houses.iter().any(|h| h.name == name) { return; }
             let track = self.houses[parent].track.clone();
             let h = self.new_house(c, Some(place.clone()));
+            self.mind_on_branch(parent, h);
             let pname = self.houses[parent].name.clone();
             let full = self.chars[c].name.clone();
             let ttl = if self.chars[c].female { "Duchess" } else { "Duke" };

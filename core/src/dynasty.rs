@@ -212,12 +212,18 @@ impl State {
         let y = self.year;
         let mut best = NONE;
         let mut best_r = f64::MIN;
+        // what the house weighs in a match (minds::MATCH_FEATURES): renown alone until its mind says otherwise
+        let ch = self.chars[c].house;
+        let mw = self.houses.get(ch).and_then(|h| h.mind.as_ref()).map(|m| m.matches).unwrap_or([1.0, 0.0, 0.0, 0.0]);
         for &o in pool {
             let (oc, cc) = (&self.chars[o], &self.chars[c]);
             if oc.alive && oc.spouse == NONE && oc.female != cc.female && oc.adult(y) && !oc.undead && o != c
                 && oc.age(y) <= FERTILE_END[oc.people] as i64 && oc.house != cc.house {
-                let score = oc.renown + self.rng.random();
-                if best == NONE || score > best_r { best = o; best_r = self.chars[o].renown.max(score); }
+                let prestige = if oc.house != NONE { self.houses[oc.house].prestige / 10.0 } else { 0.0 };
+                let youth = (FERTILE_END[oc.people] as i64 - oc.age(y)) as f64 * 20.0;
+                let base = mw[0] * oc.renown + mw[1] * prestige + mw[2] * self.opinion(c, o) * 10.0 + mw[3] * youth;
+                let score = base + self.rng.random();
+                if best == NONE || score > best_r { best = o; best_r = base.max(score); }
             }
         }
         best

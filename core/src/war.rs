@@ -808,8 +808,11 @@ impl State {
                 self.relation[i][j] = rel; self.relation[j][i] = rel;
                 if !self.war[i][j] {
                     let tribal = matches!(self.realms[i].rank, "tribe" | "chiefdom") || matches!(self.realms[j].rank, "tribe" | "chiefdom");
-                    let p = 0.15 * (AGGRESSION[pi] * self.realms[i].aggr).max(AGGRESSION[pj] * self.realms[j].aggr) * if tribal { 2.0 } else { 1.0 }
-                        * self.tenet_aggression(i).max(self.tenet_aggression(j));
+                    // every pair of realms is weighed now (it was the first four only), so the chance per pair is lower;
+                    // a house whose doctrine leans to war raises it, one that leans to peace lowers it
+                    let lean = self.lean(i, crate::minds::P_WAR).max(self.lean(j, crate::minds::P_WAR));
+                    let p = 0.10 * (AGGRESSION[pi] * self.realms[i].aggr).max(AGGRESSION[pj] * self.realms[j].aggr) * if tribal { 2.0 } else { 1.0 }
+                        * self.tenet_aggression(i).max(self.tenet_aggression(j)) * (1.0 + 0.5 * lean);
                     if self.realms[i].faith != self.realms[j].faith { rel -= 1.0; }
                     if contact && !allied && self.year >= self.truce[i][j] && rel < if tribal { -20.0 } else { -45.0 } && self.rng.random() < p
                         && ri != NONE && rj != NONE {
@@ -824,7 +827,8 @@ impl State {
                     let long = self.year - self.war_since[i][j];
                     let declared = self.wars.iter().any(|w| (w.attacker == i && w.defender == j) || (w.attacker == j && w.defender == i));
                     let x = self.rng.random();
-                    let end = !declared && (wsum > 0.25 + x * 0.3 || long > 40 || !contact) && self.rng.random() < 0.35;
+                    let peace = (self.lean(i, crate::minds::P_PEACE) + self.lean(j, crate::minds::P_PEACE)) / 2.0;
+                    let end = !declared && (wsum > 0.25 + x * 0.3 || long > 40 || !contact) && self.rng.random() < 0.35 * (1.0 + 0.5 * peace);
                     if end {
                         self.war[i][j] = false; self.war[j][i] = false;
                         self.relation[i][j] = -15.0; self.relation[j][i] = -15.0;

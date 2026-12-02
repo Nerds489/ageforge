@@ -24,9 +24,9 @@ use crate::god;
 use crate::kit::*;
 use crate::session::{list_worlds, Session, PRESETS, SIZES};
 
-const TABS: [&str; 10] = ["Realms", "Chronicle", "Transactions", "Economy", "Guild", "Wars", "People", "Tracked", "Map", "Books"];
-const BOOKS: [&str; 15] = ["summary.md", "realms.md", "dynasties.md", "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md",
-                           "society.md", "works.md", "dungeons.md", "bestiary.md", "calibration.md", "tracked.md"];
+const TABS: [&str; 11] = ["Realms", "Chronicle", "Transactions", "Economy", "Guild", "Wars", "People", "Tracked", "Map", "Books", "Minds"];
+const BOOKS: [&str; 16] = ["summary.md", "realms.md", "dynasties.md", "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md",
+                           "society.md", "works.md", "dungeons.md", "bestiary.md", "calibration.md", "tracked.md", "minds.md"];
 
 fn cat_color(c: &str) -> Color {
     match c {
@@ -93,6 +93,7 @@ struct Views {
     map: Vec<Line<'static>>,
     map_size: (u16, u16),
     book: (usize, String),
+    minds: String,
     last: Option<Instant>,
 }
 
@@ -591,6 +592,7 @@ impl App {
                 if self.views.book.0 != i { self.ui.scroll.insert("book".into(), 0); }
                 self.views.book = (i, t.chars().take(300_000).collect());
             }
+            10 => self.views.minds = crate::books::minds_book(&st).join("\n"),
             _ => {}
         }
         self.views.built[self.tab] = stamp;
@@ -722,6 +724,10 @@ impl App {
                 let right = Rect { x: r.x + 25, width: r.width.saturating_sub(25), ..r };
                 let text = self.views.book.1.clone();
                 self.ui.log(f, right, "book", markdown(&text), false);
+            }
+            10 => {
+                let text = self.views.minds.clone();
+                self.ui.log(f, r, "minds", markdown(&text), false);
             }
             _ => {}
         }

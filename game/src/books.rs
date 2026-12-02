@@ -138,7 +138,7 @@ fn living_everyone(st: &State) -> Vec<&Character> { st.chars.iter().filter(|c| i
 // ---------------------------------------------------------------- entry point
 
 /// Write every book into `dir` (summary.md, realms.md, dynasties.md, legends.md, myths.md, world.md, magic.md, seas.md,
-/// pirates.md, society.md, works.md, dungeons.md, bestiary.md, calibration.md).
+/// pirates.md, society.md, works.md, dungeons.md, bestiary.md, calibration.md, minds.md).
 pub fn write_all(st: &State, dir: &Path, seed: u64) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;
     write(dir, "summary.md", &summary(st, seed))?;
@@ -155,6 +155,7 @@ pub fn write_all(st: &State, dir: &Path, seed: u64) -> std::io::Result<()> {
     write(dir, "works.md", &works_book(st))?;
     write(dir, "realms.md", &realms_book(st))?;
     write(dir, "calibration.md", &calibration(st))?;
+    write(dir, "minds.md", &minds_book(st))?;
     Ok(())
 }
 
@@ -897,5 +898,93 @@ fn calibration(st: &State) -> Vec<String> {
         "- Technology: four eras (Tribal to Late Medieval), each taking two to four centuries, like 500-1500 in Europe.".into(), "".into(),
         format!("Population now: {} in {} towns; {} have migrated from hunger and war since the beginning.",
                 nf(towns.iter().map(|t| t.pop).sum::<f64>()), towns.len(), nf(st.migrants))]);
+    l
+}
+
+// ---------------------------------------------------------------- minds
+
+/// What the world's minds have learnt: the guilds, the great houses' doctrines and the peoples' ambitions.
+pub fn minds_book(st: &State) -> Vec<String> {
+    use world::minds::*;
+    let f = |x: f64| format!("{x:+.2}");
+    let mut l = vec![format!("# Minds, year {}", st.year), String::new(),
+        "Small networks lean the world's choices. They are grown from the seed and learn as the world runs, so the same record always grows the same minds.".into(), String::new()];
+
+    l.push("## The heroes' guilds".into());
+    l.push(String::new());
+    l.push("Each people's guild learns the worth of each deed from what its heroes' deeds earned.".into());
+    l.push(String::new());
+    l.push(format!("| Guild | Lessons | Surprise | Heroes | Deaths | {} |", world::heroes::DEEDS.join(" | ")));
+    l.push(format!("|---|---|---|---|---|{}", "---|".repeat(9)));
+    for g in &st.hero_guilds {
+        let acts: Vec<String> = g.acts.iter().map(|a| a.to_string()).collect();
+        l.push(format!("| {} | {} | {:.2} | {} | {} | {} |", PEOPLES[g.people], g.lessons, g.surprise, g.heroes_total, g.deaths_total, acts.join(" | ")));
+    }
+    l.push(String::new());
+
+    l.push("## The ruling houses".into());
+    l.push(String::new());
+    l.push(format!("Each house's doctrine is what its mind leans to in a settled year, from -1 to +1 ({}). A reign hands the mind on a little changed; a cadet branch carries a changed copy away.", POLICY.join(", ")));
+    l.push(String::new());
+    l.push(format!("| Realm | House | Generation | Reigns | Came from | {} | Moved | Council weighs | Matches weigh |", POLICY.join(" | ")));
+    l.push(format!("|---|---|---|---|---|{}---|---|---|", "---|".repeat(POLICY_N)));
+    for (k, r) in st.realms.iter().enumerate() {
+        if r.extinct || r.ruler == NONE { continue; }
+        let h = st.chars[r.ruler].house;
+        let Some(m) = st.houses.get(h).and_then(|x| x.mind.as_ref()) else { continue };
+        let d = m.doctrine();
+        let from = st.houses.get(m.lineage).map(|x| x.name.clone()).unwrap_or_else(|| "its own".into());
+        let cw: Vec<String> = COUNCIL_FEATURES.iter().zip(m.council.iter()).filter(|x| x.1.abs() >= 0.05).map(|(n, w)| format!("{n} {w:.2}")).collect();
+        let mw: Vec<String> = MATCH_FEATURES.iter().zip(m.matches.iter()).filter(|x| x.1.abs() >= 0.05).map(|(n, w)| format!("{n} {w:.2}")).collect();
+        let _ = k;
+        l.push(format!("| {} | {} | {} | {} | {} | {} | {:.2} | {} | {} |", r.name, st.houses[h].name, m.generation, m.reigns, from,
+                       d.iter().map(|x| f(*x)).collect::<Vec<_>>().join(" | "), m.drift_since_born(), cw.join(", "), mw.join(", ")));
+    }
+    l.push(String::new());
+    let minds: Vec<&HouseMind> = st.houses.iter().filter_map(|h| h.mind.as_deref()).collect();
+    if !minds.is_empty() {
+        let deep = minds.iter().map(|m| m.generation).max().unwrap_or(0);
+        let born = minds.iter().filter(|m| m.lineage != NONE).count();
+        let mut mean = [0.0; POLICY_N];
+        for m in &minds { let d = m.doctrine(); for i in 0..POLICY_N { mean[i] += d[i] / minds.len() as f64; } }
+        l.push(format!("{} houses have a mind; {} of them took it from another house. The oldest line of minds is {} changes deep. Across all of them the mean doctrine is {}.",
+                       minds.len(), born, deep, POLICY.iter().zip(mean.iter()).map(|(n, x)| format!("{n} {}", f(*x))).collect::<Vec<_>>().join(", ")));
+        l.push(String::new());
+    }
+
+    l.push("## Doctrines that turned".into());
+    l.push(String::new());
+    if st.doctrine_turns.is_empty() { l.push("_None yet._".into()); }
+    for (y, h, k, what) in st.doctrine_turns.iter().rev().take(40) {
+        l.push(format!("- Year {y}: {} of {} turned {what}.", st.houses[*h].name, st.realms[*k].name));
+    }
+    l.push(String::new());
+
+    l.push("## Ambitions".into());
+    l.push(String::new());
+    l.push("Each people's mind began with the old table of origins and traits, and learns which ambitions its young actually reach.".into());
+    l.push(String::new());
+    let names: Vec<&str> = world::lives::AMBITIONS.iter().map(|a| a.0).collect();
+    for (p, m) in st.ambition_minds.iter().enumerate() {
+        l.push(format!("### {}", PEOPLES[p]));
+        l.push(String::new());
+        l.push("| Ambition | Chosen | Reached | Not reached | Rate |".into());
+        l.push("|---|---|---|---|---|".into());
+        for i in 0..8 {
+            let judged = m.met[i] + m.unmet[i];
+            let rate = if judged > 0 { format!("{:.0}%", 100.0 * m.met[i] as f64 / judged as f64) } else { "-".into() };
+            l.push(format!("| {} | {} | {} | {} | {rate} |", names[i], m.chosen[i], m.met[i], m.unmet[i]));
+        }
+        let mut moved: Vec<(f64, String)> = vec![];
+        for a in 0..8 { for fi in 0..AMB_F {
+            let (now, was) = m.table(fi, a);
+            if (now - was).abs() >= 0.05 { moved.push(((now - was).abs(), format!("{} for {} {was:.2} to {now:.2}", AMBITION_FEATURES[fi], names[a]))); }
+        } }
+        moved.sort_by(|a, b| b.0.total_cmp(&a.0));
+        l.push(String::new());
+        if moved.is_empty() { l.push("Its table has not moved from the old one.".into()); }
+        else { l.push(format!("Moved most from the old table: {}.", moved.iter().take(5).map(|x| x.1.clone()).collect::<Vec<_>>().join("; "))); }
+        l.push(String::new());
+    }
     l
 }

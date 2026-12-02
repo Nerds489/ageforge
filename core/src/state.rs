@@ -364,7 +364,7 @@ impl State {
             party: NONE, pending: None, kills: 0, beyond_ready: 0, posted: 0.0, beast: None, merged: None, bend: vec![], high_art: None, tribe: NONE,
             last_peace: -99, ki: 0.0, natures: vec![], sarts: vec![], srank: 0, missions: 0, pirate: false, ship: (String::new(), 0, 0), haven: 0,
             infamy: 0.0, marque: NONE, resume: vec![], guilds: vec![], guild_rank: None, extra: [0.0; 6], alive: true, died: None, cause: None, home: NONE,
-            gold: 0.0, origin: "", origin_story: String::new(), birthplace: NONE, ambition: "", ambition_met: None, orphan: false,
+            gold: 0.0, origin: "", origin_story: String::new(), birthplace: NONE, ambition: "", ambition_met: None, ambition_judged: false, orphan: false,
             orphaned_by: NONE, tracked: false, journal: vec![], in_trust: vec![],
         };
         // a gift (arcana.maybe_gift)
@@ -474,7 +474,7 @@ impl State {
         let legacy = self.chars[founder].legacy.iter().map(|x| x.1).sum::<f64>() * 0.5;
         let origin = format!("founded in year {} by {}", self.year, self.chars[founder].name);
         self.houses.push(House { id, name: HOUSE_STYLE[f].replace("{}", &name), people: f, founder,
-                                 founded: self.year, prestige: 0.0, rulers: 0, track, legacy, origin, cursed: false, reign_years: 0 });
+                                 founded: self.year, prestige: 0.0, rulers: 0, track, legacy, origin, cursed: false, reign_years: 0, mind: None, parent: NONE });
         self.chars[founder].house = id;
         id
     }
@@ -521,6 +521,8 @@ impl State {
         c.hero = false;
         let h = c.house;
         self.houses[h].rulers += 1;
+        // the house's mind passes to the new ruler, a little changed (minds::HouseMind)
+        self.mind_on_reign(h, k, cid);
         // legitimacy at the crowning (governance.on_crown)
         const CROWN_BASE: [(&str, f64); 12] = [("by right of birth", 70.0), ("as eldest", 68.0), ("chosen by the great of the realm", 62.0),
             ("by strength of arm", 55.0), ("the first of the line", 75.0), ("raised up when the line failed", 45.0),
