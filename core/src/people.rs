@@ -133,6 +133,9 @@ pub struct Character {
     pub ambition_met: Option<i64>,
     /// Whether this life has already taught its people's ambition mind.
     pub ambition_judged: bool,
+    /// What the ambition mind saw when the ambition was chosen (bit i set for input i, bit 31 when vengeance was
+    /// open), so the lesson at the end of the life is taught on the same input.
+    pub ambition_seen: u32,
     pub orphan: bool,
     pub orphaned_by: usize,
     pub tracked: bool,

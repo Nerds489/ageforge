@@ -139,6 +139,16 @@ fn living_everyone(st: &State) -> Vec<&Character> { st.chars.iter().filter(|c| i
 
 /// Write every book into `dir` (summary.md, realms.md, dynasties.md, legends.md, myths.md, world.md, magic.md, seas.md,
 /// pirates.md, society.md, works.md, dungeons.md, bestiary.md, calibration.md, minds.md).
+/// Every file a world writes at its top level. Clearing a world for a fresh start removes these and nothing else.
+pub const WRITTEN: [&str; 20] = ["chronicle.md", "details.md", "tracked.md", "meta.json.tmp", "summary.md", "dynasties.md", "realms.md",
+    "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md", "dungeons.md", "bestiary.md", "society.md", "works.md",
+    "calibration.md", "minds.md", "meta.json"];
+
+/// True for a map the game draws: `latest.png` or `year-NNNNN.png`.
+pub fn is_written_map(name: &str) -> bool {
+    name == "latest.png" || name.strip_prefix("year-").and_then(|r| r.strip_suffix(".png")).is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+}
+
 pub fn write_all(st: &State, dir: &Path, seed: u64) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;
     write(dir, "summary.md", &summary(st, seed))?;
@@ -817,8 +827,8 @@ fn realms_book(st: &State) -> Vec<String> {
 pub struct Band { pub name: &'static str, pub value: f64, pub lo: f64, pub hi: f64, pub sample: usize }
 
 impl Band {
-    pub fn inside(&self) -> bool { self.value >= self.lo && self.value <= self.hi }
-    fn verdict(&self) -> &'static str { if self.sample < 30 { "too few to judge" } else if self.inside() { "inside" } else { "OUTSIDE" } }
+    pub fn inside(&self) -> bool { let v = (self.value * 10.0).round() / 10.0; v >= self.lo && v <= self.hi }
+    fn verdict(&self) -> &'static str { if self.sample < 30 || !self.value.is_finite() { "too few to judge" } else if self.inside() { "inside" } else { "OUTSIDE" } }
 }
 
 /// The calibration rows that have a numeric band, measured on the human notables born to parents in the world
@@ -858,7 +868,8 @@ fn calibration(st: &State) -> Vec<String> {
         "mostly are. Counted events are also given per century of this world.".into(), "".into(),
         "| Measure | Band (medieval Europe, approximate) | This run | Verdict |".into(), "|---|---|---|---|".into()];
     for b in calibration_bands(st) {
-        let v = if b.name.starts_with("Children") || b.name.starts_with("Deaths in childbirth") { format!("{:.1}", b.value) } else { format!("{:.0}", b.value) };
+        // one decimal everywhere, so a value printed inside its band is never judged outside it
+        let v = if b.sample == 0 || !b.value.is_finite() { "-".to_string() } else { format!("{:.1}", b.value) };
         l.push(format!("| {} | {}-{} | {v} (of {}) | {} |", b.name, b.lo, b.hi, b.sample, b.verdict()));
     }
     l.extend(["".into(), "| Event | Reference | This run (per century) |".into(), "|---|---|---|".into()]);

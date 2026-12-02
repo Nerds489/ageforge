@@ -146,6 +146,8 @@ const AMB_TABLE: [(usize, usize, f64); 39] = [
 ];
 const AMB_FLOOR: f64 = 0.05;
 const AMB_LR: f64 = 0.05;
+/// How far each lesson pulls an ambition mind back toward its seeded table.
+const AMB_ANCHOR: f64 = 0.002;
 const VENGEANCE: usize = 7;
 
 #[derive(Clone, Debug)]
@@ -173,12 +175,15 @@ impl AmbitionMind {
 
     /// The weight of each ambition for someone, and whether it is free to learn (not held at its floor or barred).
     pub fn weights(&self, x: &[f64], can_avenge: bool) -> ([f64; 8], [bool; 8]) {
-        let (a, b) = (self.lin.predict(x), self.deep.predict(x));
+        let (a, b, s0) = (self.lin.predict(x), self.deep.predict(x), self.seed.predict(x));
         let (mut w, mut free) = ([0.0; 8], [false; 8]);
         for i in 0..8 {
             let z = a[i] + b[i];
             if i == VENGEANCE && !can_avenge { continue; }
-            if z < AMB_FLOOR || z.is_nan() { w[i] = AMB_FLOOR; } else { w[i] = z; free[i] = true; }
+            // the floor is a quarter of what the old table gave, and never under AMB_FLOOR, so no ambition the table
+            // allowed can be learned out of reach for good
+            let floor = (0.25 * s0[i]).max(AMB_FLOOR);
+            if z < floor || z.is_nan() { w[i] = floor; } else { w[i] = z; free[i] = true; }
         }
         (w, free)
     }
@@ -201,12 +206,19 @@ impl AmbitionMind {
         if reached { self.met[chose] += 1; } else { self.unmet[chose] += 1; }
         let mut d = [0.0; 8];
         for j in 0..8 {
-            if !free[j] { continue; }
+            if j == VENGEANCE && !can_avenge { continue; }
             let g = if j == chose { 1.0 / w[j] } else { 0.0 } - 1.0 / s;
-            d[j] = -adv * g;
+            // a step on an ambition held at its floor is taken only if it would lift it back (it used to get no step at
+            // all, so a floored ambition stayed floored for ever); every step is clipped, as 1/w near the floor is huge
+            if !free[j] && adv * g <= 0.0 { continue; }
+            d[j] = (-adv * g).clamp(-1.0, 1.0);
         }
         self.lin.backprop(x, &d, AMB_LR);
         self.deep.backprop(x, &d, AMB_LR);
+        // each lesson also pulls the mind a little back toward the table it was seeded with: a people keeps learning
+        // which ambitions its young reach, but the easiest one cannot crowd out every other for good
+        for (w, w0) in self.lin.w.iter_mut().zip(&self.seed.w) { *w += AMB_ANCHOR * (w0 - *w); }
+        for w in self.deep.w.iter_mut() { *w *= 1.0 - AMB_ANCHOR; }
     }
 }
 
@@ -344,19 +356,24 @@ impl State {
         self.ambition_minds[self.chars[c].people].weights(&x, can).0
     }
 
+    /// The ambition mind's input for someone, packed to be kept until their life is judged.
+    pub fn ambition_seen(&self, c: usize) -> u32 {
+        let (x, can) = self.ambition_features(c);
+        let mut bits = (0..AMB_F).filter(|&i| x[i] != 0.0).fold(0u32, |b, i| b | 1 << i);
+        if can { bits |= 1 << 31; }
+        bits
+    }
+
     /// A life judged: its ambition reached, or not by the last quarter of the life. Each life teaches once.
     pub fn judge_ambition(&mut self, c: usize, reached: bool) {
         if self.chars[c].ambition_judged { return; }
         self.chars[c].ambition_judged = true;
         let Some(a) = AMBITIONS.iter().position(|x| x.0 == self.chars[c].ambition) else { return };
-        let (mut x, mut can) = self.ambition_features(c);
-        // the killer may have died since: the choice was made while vengeance was open
-        if a == VENGEANCE || self.chars[c].orphaned_by != NONE {
-            can = true;
-            x[26] = 1.0;
-            if self.chars[c].has_trait("vengeful") { x[27] = 1.0; }
-            if self.chars[c].has_trait("forgiving") { x[28] = 1.0; }
-        }
+        // taught on what the choice saw, not on the person as they are now
+        let bits = self.chars[c].ambition_seen;
+        let mut x = [0.0; AMB_F];
+        for (i, v) in x.iter_mut().enumerate() { if bits & (1 << i) != 0 { *v = 1.0; } }
+        let can = bits & (1 << 31) != 0;
         let p = self.chars[c].people;
         self.ambition_minds[p].learn(&x, can, a, reached);
     }

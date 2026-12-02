@@ -76,7 +76,6 @@ impl State {
                 Some(v) if v.is_null() => {}
                 Some(v) => match v.as_u64() {
                     Some(n) if (n as usize) < len => {}
-                    Some(n) if k == "realm" && n as usize == NONE => {}
                     _ => return Err(format!("argument {k}: {v} is not a known id")),
                 },
                 None => {}

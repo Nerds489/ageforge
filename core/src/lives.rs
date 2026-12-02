@@ -135,6 +135,7 @@ impl State {
         let pick = self.rng.weighted(&w);
         let p = self.chars[c].people;
         self.ambition_minds[p].chosen[pick] += 1;
+        self.chars[c].ambition_seen = self.ambition_seen(c);
         let (amb, phrase) = AMBITIONS[pick];
         self.chars[c].ambition = amb;
         if amb == "vengeance" {

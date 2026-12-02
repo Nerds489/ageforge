@@ -92,7 +92,9 @@ Systems added after the port live only in the Rust world; the Python engine has 
   the rest of a world. A house mind's policy weights are pulled 0.6% toward zero at each change, so a long line of
   minds keeps its spread instead of walking out to doctrines pinned at the ends of their range. An ambition not yet
   reached counts as unmet when its holder dies, and glory is reached at 400 renown (it was 1,500, which almost no one
-  ever had).
+  ever had). A lesson is taught on what the choice saw (kept on the character as `ambition_seen`); an ambition held
+  at its floor can still be lifted, each step is clipped, and each lesson pulls the mind 0.2% back toward its seeded
+  table, so the easiest ambition leads (21-42% of choices over 2,000 years) without crowding out the rest.
 - Crown finance (rules 3): a default is a settlement that leaves half the debt and costs the towns' coin, the
   lenders remember for 25 years, austerity strips the court and pays off regiments, a crisis surtax compounds, and
   monuments, indemnities and dragon tribute are bounded by credit. The Python twin keeps the old rules.

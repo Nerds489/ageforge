@@ -178,8 +178,6 @@ impl State {
         let mut craft = vec![0.3; n];
         let mut ports: Vec<Option<(f64, f64)>> = vec![None; n];
         let mut reach = vec![0u32; n];
-        // last year's gains go everywhere first, so a realm that lost its ruler or its routes keeps none
-        for t in self.towns.iter_mut() { t.trade_gain = 0.0; }
         for &k in &ks {
             let towns = self.alive_towns_of(k);
             gdp[k] = towns.iter().map(|&t| self.towns[t].real_income - self.towns[t].trade_gain).sum();
@@ -195,6 +193,9 @@ impl State {
             reach[k] = if inn.contains("Galleon Yards") { 3 } else if inn.contains("Carrack Hulls") || inn.contains("Sea Charts") { 2 }
                        else if inn.contains("Longships") { 1 } else { 0 };
         }
+        // Last year's gains are cleared only now, after each realm's home economy is measured without them, and
+        // everywhere, so a realm that lost its ruler or its routes keeps none.
+        for t in self.towns.iter_mut() { t.trade_gain = 0.0; }
         // neighbours by land: realms whose territories touch
         let mut land = std::collections::HashSet::new();
         let (h, w) = (self.map.h, self.map.w);
@@ -398,7 +399,9 @@ impl State {
         } else {
             // a petty crown has no lenders to settle with, and one that defaulted within their memory gets no second
             // hearing: no one advances another coin, and what cannot be paid goes unpaid (as it does before coin)
+            let unpaid = -limit - self.realms[k].gold;
             self.realms[k].gold = -limit;
+            self.books.push((k, "debts unpaid", unpaid, String::new(), NONE));
             let l = self.chars[r].legitimacy.unwrap_or(50.0);
             self.chars[r].legitimacy = Some((l - 1.0).max(0.0));
             if self.rng.random() < 0.1 {

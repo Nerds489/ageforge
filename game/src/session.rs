@@ -55,25 +55,28 @@ fn install_hook() {
 /// True when the folder holds a world: a meta.json this game wrote.
 pub fn is_world_dir(dir: &Path) -> bool {
     fs::read_to_string(dir.join("meta.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .is_some_and(|m| m.get("seed").is_some() && m.get("ops").is_some())
+        .is_some_and(|m| m.get("seed").is_some() && m.get("ops").is_some() && m.get("engine").is_some())
 }
 
 /// The files a world writes. Clearing a world for a fresh start removes these and nothing else, so anything a player
 /// keeps beside them survives.
 pub fn clear_world_dir(dir: &Path) -> std::io::Result<()> {
     if !is_world_dir(dir) { return Err(std::io::Error::other(format!("{} holds no world", dir.display()))); }
-    for e in fs::read_dir(dir)?.flatten() {
-        let p = e.path();
-        let name = e.file_name().to_string_lossy().to_string();
-        if p.is_file() && (name.ends_with(".md") || name == "meta.json" || name == "meta.json.tmp") { fs::remove_file(&p)?; }
-    }
+    // the maps first and meta.json last, so a failure part-way leaves a folder that is still known as a world
     let maps = dir.join("maps");
     if maps.is_dir() {
         for e in fs::read_dir(&maps)?.flatten() {
-            if e.path().extension().is_some_and(|x| x == "png") { fs::remove_file(e.path())?; }
+            let p = e.path();
+            if p.is_file() && crate::books::is_written_map(&e.file_name().to_string_lossy()) { fs::remove_file(p)?; }
         }
         let _ = fs::remove_dir(&maps);
     }
+    for name in crate::books::WRITTEN.iter().filter(|&&n| n != "meta.json") {
+        let p = dir.join(name);
+        if p.is_file() { fs::remove_file(p)?; }
+    }
+    let meta = dir.join("meta.json");
+    if meta.is_file() { fs::remove_file(meta)?; }
     Ok(())
 }
 
@@ -191,20 +194,32 @@ impl Session {
         // comes out the same. Only a record that does not parse is an error.
         let mut failed = 0;
         for op in meta["ops"].as_array().cloned().unwrap_or_default() {
-            match op[0].as_str() {
-                Some("step") => st.run_years(op[1].as_i64().unwrap_or(0)),
-                Some("god") => match (op[1].as_str(), op[2].as_object()) {
-                    (Some(act), Some(args)) => { if st.god_act(act, args).is_err() { failed += 1; } }
-                    _ => return Err(format!("its record holds an act it cannot read: {op}")),
-                },
-                _ => return Err(format!("its record holds an entry it cannot read: {op}")),
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
+                match op[0].as_str() {
+                    Some("step") => match op[1].as_i64() {
+                        Some(n) if n >= 0 => st.run_years(n),
+                        _ => return Err(format!("its record holds a step it cannot read: {op}")),
+                    },
+                    Some("god") => match (op[1].as_str(), op[2].as_object()) {
+                        (Some(act), Some(args)) => { if st.god_act(act, args).is_err() { failed += 1; } }
+                        _ => return Err(format!("its record holds an act it cannot read: {op}")),
+                    },
+                    _ => return Err(format!("its record holds an entry it cannot read: {op}")),
+                }
+                Ok(())
+            }));
+            match done {
+                Ok(r) => r?,
+                Err(_) => return Err(format!("the world broke while replaying its record at {op}; its books and maps are still in its folder")),
             }
         }
         let s = Self::wrap(dir.to_path_buf(), meta, st);
         if failed > 0 { *lk(&s.message) = Some(format!("Replayed. {failed} act(s) of the gods in its record did nothing, as they did when first tried.")); }
         {
-            // the chronicle already on disk stays as it is; only the in-memory log is rebuilt
+            // The chronicle on disk is rewritten from the replayed record: after a crash or a kill it may run past the
+            // last save, and appending to it would tell those years twice.
             let st = lk(&s.world);
+            s.rewrite_chronicle(&st).map_err(|e| e.to_string())?;
             let mut ev = lk(&s.events);
             for (y, minor, t) in &st.log { ev.push(Event { year: *y, cat: cat_of(t), major: !minor, text: t.clone() }); }
             *lk(&s.ev_index) = st.log.len();
@@ -237,6 +252,19 @@ impl Session {
             }
         }
         ops.push(op);
+    }
+
+    /// The chronicle and the details written whole from the world's record.
+    fn rewrite_chronicle(&self, st: &State) -> std::io::Result<()> {
+        let (name, seed) = (self.name(), self.seed());
+        let mut c = format!("# The Chronicle of {name} (seed {seed})\n\n");
+        let mut d = String::new();
+        for (y, minor, t) in &st.log {
+            let line = format!("- **Year {y}.** {t}\n");
+            if *minor { d += &line } else { c += &line }
+        }
+        fs::write(self.dir.join("chronicle.md"), c)?;
+        fs::write(self.dir.join("details.md"), d)
     }
 
     /// New chronicle entries into the files and the event log.
@@ -414,5 +442,55 @@ mod tests {
         assert_eq!(before.2, after.2, "a different number of people");
         assert_eq!(before.1, after.1, "towns differ");
         assert_eq!(before.0, after.0, "the record differs");
+    }
+
+    /// --fresh removes only what the game wrote: a player's notes, their own pictures in maps/ and a folder that
+    /// happens to be named like a map all survive.
+    #[test]
+    fn a_fresh_start_keeps_what_the_player_put_there() {
+        let dir = std::env::temp_dir().join(format!("ageforge-fresh-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let s = Session::create(&dir, "fresh", 3, 64, 36).unwrap();
+        s.advance(3);
+        wait(&s);
+        s.write_books();
+        drop(s);
+        fs::write(dir.join("notes.md"), "mine").unwrap();
+        fs::write(dir.join("maps").join("my-annotated-map.png"), "mine").unwrap();
+        fs::create_dir_all(dir.join("maps").join("year-00001.png")).unwrap();
+        clear_world_dir(&dir).unwrap();
+        let left: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        let mut maps: Vec<String> = fs::read_dir(dir.join("maps")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        maps.sort();
+        let _ = fs::remove_dir_all(&dir);
+        let mut left = left;
+        left.sort();
+        assert_eq!(left, vec!["maps".to_string(), "notes.md".to_string()], "only the player's files stay");
+        assert_eq!(maps, vec!["my-annotated-map.png".to_string(), "year-00001.png".to_string()]);
+    }
+
+    /// A record that cannot be replayed is refused with an error, never a panic: an id out of range, a step that is
+    /// not a count of years.
+    #[test]
+    fn a_bad_record_is_refused_not_a_crash() {
+        for (n, op) in [json!(["god", "create_character", {"name": "X", "people": 0, "female": false, "age": 20, "realm": 18446744073709551615u64}]),
+                        json!(["step", "six"]), json!(["step", -4]), json!(["step", 2.5])].into_iter().enumerate() {
+            let dir = std::env::temp_dir().join(format!("ageforge-bad-{}-{n}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            drop(Session::create(&dir, "bad", 3, 64, 36).unwrap());
+            let mut m: Value = serde_json::from_str(&fs::read_to_string(dir.join("meta.json")).unwrap()).unwrap();
+            m["ops"] = json!([["step", 2], op]);
+            fs::write(dir.join("meta.json"), m.to_string()).unwrap();
+            let r = std::panic::catch_unwind(|| Session::load(&dir).map(|_| ()));
+            let _ = fs::remove_dir_all(&dir);
+            match r {
+                Ok(Ok(())) if n == 0 => {} // the act is refused like any failed act, and the world opens
+                Ok(Err(_)) => {}
+                Ok(Ok(())) => panic!("record {n} loaded although its step cannot be read"),
+                Err(_) => panic!("record {n} panicked"),
+            }
+        }
     }
 }
