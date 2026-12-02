@@ -51,6 +51,10 @@ const BRANCH_RATE: f64 = 0.4;
 const ORIGINAL_SIGMA: f64 = 0.1;
 const COURT_SIGMA: f64 = 0.08;
 const COURT_LIMIT: f64 = 3.0;
+/// Each change pulls a house mind's policy weights this share back toward zero. Without it a line of minds is a random
+/// walk: after 150 reigns its weights have twice their starting spread and every doctrine sits pinned at -1 or +1.
+/// With it the spread holds near where a new mind starts, and a lineage's memory has a half-life of about 115 reigns.
+const DRIFT_PULL: f64 = 0.006;
 const HISTORY_CAP: usize = 48;
 /// How far a doctrine must swing, across zero, between two reigns to be told in the chronicle.
 const TURN: f64 = 0.2;
@@ -94,6 +98,7 @@ impl HouseMind {
     }
 
     pub fn drift(&mut self, rng: &mut Pcg64, sigma: f64, rate: f64) {
+        for w in self.policy.w.iter_mut() { *w *= 1.0 - DRIFT_PULL; }
         self.policy.mutate(rng, sigma, rate);
         let a = COURT_SIGMA * 3f64.sqrt();
         for w in self.council.iter_mut().chain(self.matches.iter_mut()) {
@@ -362,6 +367,18 @@ mod tests {
     use super::*;
 
     fn rng(n: u128) -> Pcg64 { Pcg64::from_state(n * 0x9E37_79B9_7F4A_7C15 + 3, 0xDA3E_39CB_94B9_5BDB) }
+
+    /// A thousand reigns of drift keep a line of minds near the spread it started with, so doctrines do not all pin
+    /// at the ends of their range.
+    #[test]
+    fn a_long_line_of_minds_stays_bounded() {
+        let mut r = rng(7);
+        let rms = |m: &HouseMind| (m.policy.w.iter().map(|w| w * w).sum::<f64>() / m.policy.w.len() as f64).sqrt();
+        let mut m = HouseMind::original(&mut r, 0);
+        let start = rms(&m);
+        for _ in 0..1000 { m.drift(&mut r, REIGN_SIGMA, REIGN_RATE); }
+        assert!(rms(&m) < 2.0 * start, "weights spread from {start:.3} to {:.3}", rms(&m));
+    }
 
     /// The seeded mind gives exactly the old table's weights.
     #[test]

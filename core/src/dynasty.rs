@@ -46,6 +46,9 @@ impl State {
             let text = format!("{} {}, aged {}.", self.who(cid), cause, self.chars[cid].age(y));
             self.say(text, false);
         }
+        // an ambition not yet reached dies with its holder, and the people's mind learns from that too (otherwise
+        // it would hear only from those who lived long enough to be judged late in life)
+        if !self.chars[cid].ambition.is_empty() && self.chars[cid].ambition_met.is_none() { self.judge_ambition(cid, false); }
     }
 
     /// A year's chance of death, calibrated on the medieval elite and scaled to a lifespan.

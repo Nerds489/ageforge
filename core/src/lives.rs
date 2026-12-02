@@ -175,7 +175,7 @@ impl State {
             let ch = &self.chars[c];
             if !ch.alive || ch.ambition.is_empty() || ch.ambition_met.is_some() { continue; }
             let met = match ch.ambition {
-                "glory" => ch.renown >= 1500.0,
+                "glory" => ch.renown >= 400.0,
                 "wealth" => ch.gold >= 400.0,
                 "knowledge" => ch.fame.iter().any(|f| matches!(f.0, "scholar" | "artist") && f.1 > 0.0) || ch.level >= 30,
                 "faith" => ch.profession == Some("priest") || ch.fame.iter().any(|f| f.0 == "prophet"),
