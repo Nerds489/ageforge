@@ -96,7 +96,7 @@ def plague_year(realm):
         t.sick_now = 0.0
     live = [e for e in realm.epidemics if e.end is None]
     # new outbreaks
-    great = rng.random() < 0.004 and y - realm.last_pandemic > 120
+    great = rng.random() < 0.004 and y - realm.last_pandemic > 300
     if great or rng.random() < 0.025:
         src = towns[int(rng.integers(len(towns)))]
         name = f"the {rng.choice(DISEASE_A)} {rng.choice(DISEASE_B)}"

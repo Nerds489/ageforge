@@ -82,7 +82,7 @@ impl State {
         let towns: Vec<usize> = (0..self.towns.len()).filter(|&t| self.towns[t].alive).collect();
         if towns.is_empty() { return; }
         for &t in &towns { let s = &mut self.towns[t]; s.immune *= 0.96; s.sick_now = 0.0; }
-        let great = self.rng.random() < 0.004 && y - self.last_pandemic > 120;
+        let great = self.rng.random() < 0.004 && y - self.last_pandemic > 300;
         if great || self.rng.random() < 0.025 {
             let src = towns[self.rng.integers(0, towns.len() as i64) as usize];
             let name = format!("the {} {}", DISEASE_A[self.rng.integers(0, 10) as usize], DISEASE_B[self.rng.integers(0, 9) as usize]);

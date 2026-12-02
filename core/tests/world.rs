@@ -88,3 +88,13 @@ fn no_god_act_brings_a_world_down() {
     }
     st.run_years(5);
 }
+
+/// A millennium on a small map: no panic, no NaN in any town, realm purse or policy, and the world still peopled.
+#[test]
+fn a_millennium_runs_clean() {
+    let st = world(13, 1000);
+    for t in &st.towns { assert!(t.pop.is_finite() && t.wealth.is_finite(), "town {} has pop {} wealth {}", t.name, t.pop, t.wealth); }
+    for k in &st.realms { assert!(k.gold.is_finite(), "{} has gold {}", k.name, k.gold); }
+    for p in &st.policy { for x in p { assert!(x.is_finite()); } }
+    assert!(st.towns.iter().any(|t| t.alive), "nobody left after a thousand years");
+}

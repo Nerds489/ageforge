@@ -916,7 +916,7 @@ fn calibration(st: &State) -> Vec<String> {
         "- Childbirth: 1.2% of births kill the mother.".into(),
         "- Harvests: a smooth regional field with 13% spread; an eruption that takes summers away about one year in fifty somewhere.".into(),
         "- Famine: half of any food shortfall left after the granary dies; the hungry migrate.".into(),
-        "- Plague: small outbreaks about one year in forty; a great pandemic has a 0.4% chance a year once 120 years have passed since the last (35-60% fatality).".into(),
+        "- Plague: small outbreaks about one year in forty; a great pandemic has a 0.4% chance a year once 300 years have passed since the last, so about one in 550 years (35-60% fatality).".into(),
         "- Technology: four eras (Tribal to Late Medieval), each taking two to four centuries, like 500-1500 in Europe.".into(), "".into(),
         format!("Population now: {} in {} towns; {} have migrated from hunger and war since the beginning.",
                 nf(towns.iter().map(|t| t.pop).sum::<f64>()), towns.len(), nf(st.migrants))]);
