@@ -376,3 +376,43 @@ fn now_text() -> String {
     let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wait(s: &Arc<Session>) { while s.running.load(Ordering::SeqCst) { std::thread::sleep(std::time::Duration::from_millis(20)); } }
+
+    fn print(st: &State) -> (Vec<(i64, bool, String)>, Vec<u64>, usize) {
+        (st.log.clone(), st.towns.iter().map(|t| t.pop.to_bits()).collect(), st.chars.len())
+    }
+
+    /// A world with acts of the gods in its record, some of which fail, reopens as the same world.
+    #[test]
+    fn a_world_with_acts_of_the_gods_reopens_the_same() {
+        let dir = std::env::temp_dir().join(format!("ageforge-replay-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let s = Session::create(&dir, "replay", 8, 96, 54).unwrap();
+        s.advance(12);
+        wait(&s);
+        let a = |pairs: &[(&str, Value)]| pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect::<serde_json::Map<_, _>>();
+        let _ = s.god("grant_gold", a(&[("kid", json!(0)), ("amount", json!(400))]));
+        let _ = s.god("strike_down", a(&[("c", json!(3))]));
+        let _ = s.god("set_stat", a(&[("c", json!(-1)), ("key", json!("nonsense"))]));
+        let _ = s.god("send_plague", a(&[("kid", json!(1))]));
+        let _ = s.god("make_hero", a(&[("c", json!(5))]));
+        s.advance(9);
+        wait(&s);
+        let before = print(&lk(&s.world));
+        drop(s);
+        let r = Session::load(&dir).unwrap();
+        let after = print(&lk(&r.world));
+        assert_eq!(lk(&r.world).year, 21, "the replay stopped short");
+        assert!(after.0.iter().filter(|e| e.2.starts_with("**God.**")).count() >= 3, "the acts left no mark to compare");
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(before.2, after.2, "a different number of people");
+        assert_eq!(before.1, after.1, "towns differ");
+        assert_eq!(before.0, after.0, "the record differs");
+    }
+}
