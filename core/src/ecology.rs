@@ -214,7 +214,7 @@ impl State {
         if cands.is_empty() { return; }
         let i = cands[self.rng.integers(0, cands.len() as i64) as usize];
         let base = self.eco.species[i].clone();
-        let last = base.name.split(' ').last().unwrap().to_string();
+        let last = base.name.split(' ').next_back().unwrap().to_string();
         let mut name = None;
         for _ in 0..20 {
             let n = format!("{} {last}", VARIANT_PREFIX[self.rng.integers(0, VARIANT_PREFIX.len() as i64) as usize].to_lowercase());

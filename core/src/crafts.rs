@@ -122,7 +122,7 @@ impl State {
     fn enchant(&mut self, ench: usize, it: usize) {
         let k = self.chars[ench].realm;
         let sk = self.skill_val(&self.chars[ench], skill_ix("Enchanting"));
-        let mut t = (0..ENCHANT_TIERS.len()).filter(|&i| sk >= ENCHANT_TIERS[i].1).last().unwrap_or(0);
+        let mut t = (0..ENCHANT_TIERS.len()).rfind(|&i| sk >= ENCHANT_TIERS[i].1).unwrap_or(0);
         while t >= 2 && self.realms[k].soulstones[t] == 0 { t -= 1; }
         if t >= 2 { self.realms[k].soulstones[t] -= 1; }
         let perks = self.chars[ench].perks.iter().filter(|p| p.0 == skill_ix("Enchanting")).count() as f64;

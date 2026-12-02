@@ -342,7 +342,7 @@ impl State {
         let cap = PIRATE_CAP_BASE + self.map.lands.len() / 8;
         if alive.len() < cap && self.rng.random() < 0.3 {
             let wanted = self.living.iter().map(|&i| &self.chars[i]).find(|c| c.alive && matches!(c.profession, Some("thief") | Some("bandit")) && c.bounty > 400.0 && !c.pirate).map(|c| c.id);
-            let src = if wanted.is_some() && self.rng.random() < 0.5 { wanted.unwrap() } else { NONE };
+            let src = match wanted { Some(w) if self.rng.random() < 0.5 => w, _ => NONE };
             alive.push(self.new_pirate(src));
         }
         for p in alive { if self.chars[p].alive { self.pirate_turn(p); } }

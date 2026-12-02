@@ -377,7 +377,7 @@ impl State {
                 "Silver Tongue" => c.attrs[0] += 4.0,
                 "Born Captain" => c.attrs[1] += 4.0,
                 "Seer's Eye" => c.attrs[3] += 4.0,
-                "Beastspeech" => if !c.has(gene("beastspeaker")) { c.genetic.push(gene("beastspeaker")) },
+                "Beastspeech" if !c.has(gene("beastspeaker")) => { c.genetic.push(gene("beastspeaker")) },
                 _ => {}
             }
         }
@@ -402,7 +402,7 @@ impl State {
             c.xp -= need;
             c.level += 1;
             c.classes.last_mut().unwrap().1 += 1;
-            if c.level % 2 == 0 {
+            if c.level.is_multiple_of(2) {
                 self.spend_point(cid);
             }
             if self.chars[cid].level == 40 || self.chars[cid].level == 70 {

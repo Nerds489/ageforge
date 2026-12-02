@@ -196,7 +196,7 @@ impl State {
             let title = if self.works.iter().any(|w| w.title == title) { format!("{title} of {mn}") } else { title };
             let subject = if kind == "theology" { format!("the teachings of {}", self.religions[faith.min(self.religions.len() - 1)].name) }
                 else if kind == "philosophy" { format!("{field}, as its author reasoned it out") }
-                else if kind == "treatise" { format!("the craft its author mastered") } else if kind == "chronicle" { format!("the history of {} up to year {y}", self.realms[k].name) } else { subject };
+                else if kind == "treatise" { "the craft its author mastered".to_string() } else if kind == "chronicle" { format!("the history of {} up to year {y}", self.realms[k].name) } else { subject };
             let w = self.add_work(kind, title.clone(), c, subject, q, k, town);
             self.works[w].hero = if kind == "epic" { hero } else { NONE };
             self.works[w].faith = if kind == "theology" { faith } else { NONE };
@@ -376,7 +376,7 @@ impl State {
         for w in 0..self.works.len() {
             let kind = self.works[w].kind;
             if kind == "heirloom" { continue; }
-            if let Some(_) = self.works[w].lost {
+            if self.works[w].lost.is_some() {
                 // lost works lie in the ruins of the town they burned with, until someone clears it
                 let r = self.works[w].ruin;
                 if r != NONE && self.ruins[r].conquered == Some(y) {

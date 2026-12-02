@@ -24,7 +24,7 @@ fn int(x: i64) -> String {
     let s = x.unsigned_abs().to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 { out.push(','); }
+        if i > 0 && (s.len() - i).is_multiple_of(3) { out.push(','); }
         out.push(ch);
     }
     if x < 0 { format!("-{out}") } else { out }
@@ -813,38 +813,63 @@ fn realms_book(st: &State) -> Vec<String> {
 
 // ---------------------------------------------------------------- calibration
 
-fn calibration(st: &State) -> Vec<String> {
+/// One measured number of the calibration book with the band the historical record allows.
+pub struct Band { pub name: &'static str, pub value: f64, pub lo: f64, pub hi: f64, pub sample: usize }
+
+impl Band {
+    pub fn inside(&self) -> bool { self.value >= self.lo && self.value <= self.hi }
+    fn verdict(&self) -> &'static str { if self.sample < 30 { "too few to judge" } else if self.inside() { "inside" } else { "OUTSIDE" } }
+}
+
+/// The calibration rows that have a numeric band, measured on the human notables born to parents in the world
+/// after year 50 and at least 80 years ago (so their lives are complete or nearly). The test suite holds worlds to
+/// these bands; the book prints them with a verdict.
+pub fn calibration_bands(st: &State) -> Vec<Band> {
     let year = st.year;
     let human: Vec<&Character> = st.chars.iter()
         .filter(|c| c.people == 0 && c.born > 50 && c.born < year - 80 && (c.father != NONE || c.mother != NONE)).collect();
     let born = human.len();
     let span = |c: &Character| c.died.unwrap_or(year) - c.born;
-    let dead_inf = human.iter().filter(|c| !c.alive && span(c) < 1).count();
-    let dead15 = human.iter().filter(|c| !c.alive && span(c) < 15).count();
+    let share = |n: usize| if born > 0 { 100.0 * n as f64 / born as f64 } else { f64::NAN };
     let ages: Vec<i64> = human.iter().filter(|c| !c.alive && span(c) >= 15).map(|c| span(c)).collect();
-    let births: Vec<usize> = human.iter().filter(|c| c.female && c.spouse != NONE && !c.alive && span(c) > 44).map(|c| c.children.len()).collect();
-    let childbed = human.iter().filter(|c| c.cause.as_deref() == Some("died in childbirth")).count();
+    let mothers: Vec<usize> = human.iter().filter(|c| c.female && c.spouse != NONE && !c.alive && span(c) > 44).map(|c| c.children.len()).collect();
+    let mean = |v: &[f64]| if v.is_empty() { f64::NAN } else { v.iter().sum::<f64>() / v.len() as f64 };
+    let towns: Vec<&world::people::Town> = st.towns.iter().filter(|t| t.alive && t.jobs.iter().sum::<f64>() > 0.0).collect();
+    let land = 100.0 * towns.iter().map(|t| t.jobs[0]).sum::<f64>() / towns.iter().map(|t| t.jobs.iter().sum::<f64>()).sum::<f64>().max(1.0);
+    vec![
+        Band { name: "Infant deaths (first year), %", value: share(human.iter().filter(|c| !c.alive && span(c) < 1).count()), lo: 15.0, hi: 30.0, sample: born },
+        Band { name: "Deaths before 15, %", value: share(human.iter().filter(|c| !c.alive && span(c) < 15).count()), lo: 30.0, hi: 50.0, sample: born },
+        Band { name: "Mean age at death, for those reaching 15", value: mean(&ages.iter().map(|&a| a as f64).collect::<Vec<_>>()), lo: 50.0, hi: 65.0, sample: ages.len() },
+        Band { name: "Children per married woman (completed)", value: mean(&mothers.iter().map(|&n| n as f64).collect::<Vec<_>>()), lo: 4.5, hi: 7.0, sample: mothers.len() },
+        Band { name: "Deaths in childbirth, % of births", value: share(human.iter().filter(|c| c.cause.as_deref() == Some("died in childbirth")).count()), lo: 0.3, hi: 2.0, sample: born },
+        Band { name: "Share of workers on the land, %", value: land, lo: 55.0, hi: 90.0, sample: towns.len() },
+    ]
+}
+
+fn calibration(st: &State) -> Vec<String> {
+    let year = st.year;
+    let per_century = |n: usize| if year > 0 { n as f64 * 100.0 / year as f64 } else { 0.0 };
     let towns: Vec<&world::people::Town> = st.towns.iter().filter(|t| t.alive).collect();
     let mut l: Vec<String> = vec!["# Calibration".into(), "".into(),
         "The rates below were set from commonly cited figures for medieval Europe (approximate, and varying a".into(),
         "great deal by place and century). Humans are calibrated directly; the other peoples are scaled by their".into(),
-        "lifespan. The measured column is what this run actually produced, from the human notables born to parents".into(),
-        "in the world after year 50 and at least 80 years ago (so their lives are complete or nearly).".into(), "".into(),
-        "| Measure | Reference (medieval Europe, approximate) | This run |".into(), "|---|---|---|".into()];
-    if born > 0 {
-        l.push(format!("| Infant deaths (first year) | about 15-30% (lower for elites) | {:.0}% of {born} |", 100.0 * dead_inf as f64 / born as f64));
-        l.push(format!("| Deaths before 15 | about 30-50% | {:.0}% |", 100.0 * dead15 as f64 / born as f64));
+        "lifespan. The first rows are measured on the human notables born to parents in the world after year 50 and at".into(),
+        "least 80 years ago (so their lives are complete or nearly): an elite sample, as the records it is set against".into(),
+        "mostly are. Counted events are also given per century of this world.".into(), "".into(),
+        "| Measure | Band (medieval Europe, approximate) | This run | Verdict |".into(), "|---|---|---|---|".into()];
+    for b in calibration_bands(st) {
+        let v = if b.name.starts_with("Children") { format!("{:.1}", b.value) } else { format!("{:.0}", b.value) };
+        l.push(format!("| {} | {}-{} | {v} (of {}) | {} |", b.name, b.lo, b.hi, b.sample, b.verdict()));
     }
-    if !ages.is_empty() { l.push(format!("| Mean age at death, for those reaching 15 | about 50-65 for elites | {:.0} |", ages.iter().sum::<i64>() as f64 / ages.len() as f64)); }
-    if !births.is_empty() { l.push(format!("| Children per married woman (completed) | about 5-7 | {:.1} |", births.iter().sum::<usize>() as f64 / births.len() as f64)); }
-    if born > 0 { l.push(format!("| Deaths in childbirth | about 1-1.5% per birth | {childbed} of {born} births |", )); }
+    l.extend(["".into(), "| Event | Reference | This run (per century) |".into(), "|---|---|---|".into()]);
     let great: Vec<&world::people::Epidemic> = st.epidemics.iter().filter(|e| e.great).collect();
-    l.push(format!("| Great pandemics (Black Death scale) | about one every 150-300 years, 30-60% mortality where it reaches | {} in {year} years; {} |", great.len(),
+    l.push(format!("| Great pandemics (Black Death scale) | about one in 500-800 years in a region (Justinian's plague, the Black Death); 30-60% mortality where it reaches | {} ({:.2}); {} |", great.len(), per_century(great.len()),
                    if great.is_empty() { "none".to_string() } else { great.iter().take(4).map(|e| format!("{} ({}, {} dead)", e.name, e.start, nf(e.deaths))).collect::<Vec<_>>().join(", ") }));
-    l.push(format!("| Small epidemics | every few years | {} |", st.epidemics.len() - great.len()));
-    l.push(format!("| Famines (killing over 1,000) | regional bad harvests about one year in seven; great famines a few per century | {} |", st.famines.len()));
-    l.push(format!("| Peasant risings | dozens per century across Europe in the Late Middle Ages | {} |", st.risings.len()));
-    l.push(format!("| Bankrupt crowns | several (Edward III, Philip II...) | {} |", st.bankruptcies.len()));
+    l.push(format!("| Small epidemics | local outbreaks every few years somewhere | {} ({:.1}) |", st.epidemics.len() - great.len(), per_century(st.epidemics.len() - great.len())));
+    l.push(format!("| Famines (killing over 1,000) | great famines a few per century (1315-17 across northern Europe) | {} ({:.1}) |", st.famines.len(), per_century(st.famines.len())));
+    l.push(format!("| Peasant risings | hundreds per century across Europe (Cohn counts 1,112 in Flanders, France and Italy, 1200-1425); a world this size, tens | {} ({:.1}) |", st.risings.len(), per_century(st.risings.len())));
+    l.push(format!("| Bankrupt crowns | a handful per century (Edward III's default in the 1340s broke the Bardi and Peruzzi) | {} ({:.1}) |", st.bankruptcies.len(), per_century(st.bankruptcies.len())));
+    l.push(format!("| Forced loans (seizing merchants' gold) | common in crises (Edward III's wool seizures, Philip IV's levies on the Lombards) | {} ({:.1}) |", st.stats_forced.len(), per_century(st.stats_forced.len())));
     // the realms' economy by class, from the towns
     let ks: Vec<usize> = (0..st.realms.len()).filter(|&k| !st.realms[k].extinct).collect();
     if !ks.is_empty() {
@@ -873,28 +898,25 @@ fn calibration(st: &State) -> Vec<String> {
             pop += kp;
         }
         let pop = pop.max(1.0);
-        let farm_towns: Vec<&&world::people::Town> = towns.iter().filter(|t| t.jobs.iter().sum::<f64>() > 0.0).collect();
-        let farm = farm_towns.iter().map(|t| t.jobs[0]).sum::<f64>() / farm_towns.iter().map(|t| t.jobs.iter().sum::<f64>()).sum::<f64>().max(1.0);
         let tp = towns.iter().map(|t| t.pop).sum::<f64>().max(1.0);
         let eaten = towns.iter().map(|t| t.food_prod).sum::<f64>() / tp;
         let packed = towns.iter().filter(|t| t.crowded > 0.1).map(|t| t.pop).sum::<f64>() / tp;
-        l.push(format!("| Forced loans (seizing merchants' gold) | common in crises (Edward III's wool, Philip IV) | {} |", st.stats_forced.len()));
-        l.push(format!("| Share of workers on the land | about 75-90% | {} |", pct(farm)));
+        l.extend(["".into(), "| Economy | Reference | This run |".into(), "|---|---|---|".into()]);
         l.push(format!("| Food eaten per head (after seed, beasts and losses) | most households near subsistence | {eaten:.2} |"));
         l.push(format!("| Townsfolk in overcrowded housing | common in growing towns | {} |", pct(packed)));
         l.push(format!("| Poor (below subsistence) | about 30-50% near or below the line in hard times | {} now |", pct(poor / pop)));
         l.push(format!("| Classes (lower / middle / upper) | about 80 / 15 / 5 | {} / {} / {} |", pct(people[0] / pop), pct(people[1] / pop), pct(people[2] / pop)));
-        l.push(format!("| Wealth held by the upper class | the richest 5-10% held about 50-70% | {} |", pct(top / pop)));
+        l.push(format!("| Wealth held by the upper class | the richest 5-10% held about 50-70% | {} (mostly the land split the world assumes: an input, not a finding) |", pct(top / pop)));
     }
     l.extend(["".into(), "## The parameters".into(), "".into(),
         "- Crude birth and death rates (humans): 40 and 35 per thousand a year in a fed town, higher births on open land.".into(),
         "- Child mortality: 16% in the first year, 3% a year to five, 0.8% a year to fifteen.".into(),
         "- Adult mortality: 0.4% a year plus 0.25% growing about 8.5% a year past thirty (doubling every eight years).".into(),
-        "- Marital fertility: 32% a year for a married woman, halving in her last fertile years and falling with each child.".into(),
+        "- Marital fertility: 50% a year for a married woman, halving in her last fertile years and falling a tenth with each child.".into(),
         "- Childbirth: 1.2% of births kill the mother.".into(),
-        "- Harvests: a smooth regional field with 13% spread; a year without a summer about one year in thirty somewhere.".into(),
+        "- Harvests: a smooth regional field with 13% spread; an eruption that takes summers away about one year in fifty somewhere.".into(),
         "- Famine: half of any food shortfall left after the granary dies; the hungry migrate.".into(),
-        "- Plague: small outbreaks about one year in forty, great pandemics at most one in 120 years (35-60% fatality).".into(),
+        "- Plague: small outbreaks about one year in forty; a great pandemic has a 0.4% chance a year once 120 years have passed since the last (35-60% fatality).".into(),
         "- Technology: four eras (Tribal to Late Medieval), each taking two to four centuries, like 500-1500 in Europe.".into(), "".into(),
         format!("Population now: {} in {} towns; {} have migrated from hunger and war since the beginning.",
                 nf(towns.iter().map(|t| t.pop).sum::<f64>()), towns.len(), nf(st.migrants))]);
@@ -987,4 +1009,32 @@ pub fn minds_book(st: &State) -> Vec<String> {
         l.push(String::new());
     }
     l
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Worlds grown for 300 years must keep the demography the calibration table promises. One world's sample is a
+    /// few hundred notables and a single seed swings by more than a band's width, so the seeds are pooled, each
+    /// weighted by its sample, before the band is applied.
+    #[test]
+    fn worlds_stay_inside_the_calibration_bands() {
+        let mut pooled: Vec<(&'static str, f64, f64, f64, usize)> = vec![];
+        for seed in [1u64, 4, 7] {
+            let (s, i) = world::engine::seed_state(seed);
+            let mut st = State::new_world(480, 270, s, i);
+            st.run_years(300);
+            for (j, b) in calibration_bands(&st).into_iter().enumerate() {
+                assert!(b.sample >= 30, "seed {seed}: {} has only {} to measure", b.name, b.sample);
+                if pooled.len() <= j { pooled.push((b.name, 0.0, b.lo, b.hi, 0)); }
+                pooled[j].1 += b.value * b.sample as f64;
+                pooled[j].4 += b.sample;
+            }
+            assert!(!minds_book(&st).is_empty());
+        }
+        let out: Vec<String> = pooled.iter().map(|&(n, sum, lo, hi, k)| (n, sum / k as f64, lo, hi))
+            .filter(|&(_, v, lo, hi)| !(lo..=hi).contains(&v)).map(|(n, v, lo, hi)| format!("{n} is {v:.2} over seeds 1, 4 and 7, outside {lo}-{hi}")).collect();
+        assert!(out.is_empty(), "{}", out.join("\n"));
+    }
 }

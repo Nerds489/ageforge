@@ -127,7 +127,8 @@ impl State {
                 }
             }
             if self.clans[cl].members.len() < CLAN_CAP && self.rng.random() < 0.3 { self.recruit(cl, false); }
-            for m in self.clans[cl].members.clone() { if self.chars[m].alive { self.train_shinobi(m, cl); } if self.chars[m].alive { self.mission(m, cl); } }
+            for m in self.clans[cl].members.clone() { if self.chars[m].alive { self.train_shinobi(m, cl); }
+            if self.chars[m].alive { self.mission(m, cl); } }
             let alive: Vec<usize> = self.clans[cl].members.iter().copied().filter(|&m| self.chars[m].alive).collect();
             if let Some(&head) = alive.iter().max_by(|&&a, &&b| shinobi_power(&self.chars[a]).total_cmp(&shinobi_power(&self.chars[b]))) {
                 if self.clans[cl].head != head {

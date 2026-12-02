@@ -66,6 +66,7 @@ impl State {
         }
         if cells.is_empty() { return cells; }
         let mx = cells.iter().map(|&(r, c)| self.town_dist.at(r, c)).fold(0.0, f64::max);
+        #[allow(clippy::manual_clamp)] // max then min keeps a NaN at 3.0, where clamp would pass it through
         let lim = (0.8 * mx).max(3.0).min(8.0);
         cells.into_iter().filter(|&(r, c)| self.town_dist.at(r, c) >= lim).collect()
     }
@@ -241,7 +242,7 @@ impl State {
             match mo.kind {
                 "dragon" => self.breed_dragon(m, age),
                 "troll" => if age > 15 && mo.power > 1.5 * mo.base && self.rng.random() < 0.05 { self.split_band(m) },
-                "demon" => if self.rng.random() < 0.0004 { self.demon_child(m) },
+                "demon" if self.rng.random() < 0.0004 => { self.demon_child(m) },
                 _ => {}
             }
         }

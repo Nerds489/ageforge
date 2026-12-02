@@ -341,7 +341,7 @@ impl App {
         let mut traits = god::personality_opts();
         traits.extend(god::gene_opts(false));
         let have: Vec<String> = ch.personality.iter().map(|&p| PERSONALITY[p].to_string()).chain(ch.genetic.iter().map(|&g| GENETIC[g].to_string())).collect();
-        for t in traits.iter_mut() { if have.iter().any(|h| Value::from(h.as_str()) == t.1) { t.0 = format!("✓ {}", t.0); } }
+        for t in traits.iter_mut() { if have.iter().any(|h| h.as_str() == t.1) { t.0 = format!("✓ {}", t.0); } }
         u.selects.insert("trait".into(), Select::new("Trait (✓ = has it)", traits));
         u.selects.insert("cls".into(), Select::new("Class", god::class_opts(true)));
         u.set_input("in:relic", "");
@@ -475,8 +475,8 @@ impl App {
         if let Some(s) = u.selects.get_mut("cclass") { *s = s.clone().with(json!(cls)); }
         u.set_input("in:clevel", &lvl.to_string());
         u.set_input("in:cattrs", &stats.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
-        if let Some(s) = u.selects.get_mut("cpers") { for i in 0..s.opts.len() { let v = s.opts[i].1.clone(); s.checked[i] = pers.iter().any(|p| Value::from(*p) == v); } }
-        if let Some(s) = u.selects.get_mut("cgen") { for i in 0..s.opts.len() { let v = s.opts[i].1.clone(); s.checked[i] = genes.iter().any(|g| Value::from(*g) == v); } }
+        if let Some(s) = u.selects.get_mut("cpers") { for i in 0..s.opts.len() { let v = s.opts[i].1.clone(); s.checked[i] = pers.iter().any(|p| *p == v); } }
+        if let Some(s) = u.selects.get_mut("cgen") { for i in 0..s.opts.len() { let v = s.opts[i].1.clone(); s.checked[i] = genes.iter().any(|g| *g == v); } }
         if let Some(s) = u.selects.get_mut("corigin") { *s = s.clone().with(json!(origin)); }
         if let Some(s) = u.selects.get_mut("cambition") { *s = s.clone().with(json!(amb)); }
         if let Some(s) = u.selects.get_mut("chero") { *s = s.clone().with(json!(hero)); }
@@ -855,8 +855,8 @@ fn tidy_personality(s: &mut Select) {
     let mut kept: Vec<usize> = vec![];
     for i in 0..s.opts.len() {
         if !s.checked[i] { continue; }
-        let opp = PERSONALITY.iter().position(|p| Value::from(*p) == s.opts[i].1).map(|j| PERSONALITY[j ^ 1]);
-        if kept.iter().any(|&k| opp.is_some_and(|o| Value::from(o) == s.opts[k].1)) || kept.len() >= 4 { s.checked[i] = false; continue; }
+        let opp = PERSONALITY.iter().position(|p| *p == s.opts[i].1).map(|j| PERSONALITY[j ^ 1]);
+        if kept.iter().any(|&k| opp.is_some_and(|o| o == s.opts[k].1)) || kept.len() >= 4 { s.checked[i] = false; continue; }
         kept.push(i);
     }
 }

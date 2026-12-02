@@ -55,7 +55,7 @@ fn erf(x: f64) -> f64 {
 }
 
 pub fn poor_share(line: f64, mean: f64, sigma: f64) -> f64 {
-    if !(mean > 0.0) { return 1.0; }
+    if mean.is_nan() || mean <= 0.0 { return 1.0; }
     let z = ((line / mean).ln() + sigma * sigma / 2.0) / sigma;
     if z.is_nan() { return 1.0; }
     0.5 * (1.0 + erf(z / std::f64::consts::SQRT_2))

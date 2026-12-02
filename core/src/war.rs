@@ -328,8 +328,8 @@ impl State {
         }
         let yrs = y - w.start;
         let (an, bn) = (self.realms[a].name.clone(), self.realms[b].name.clone());
-        let result: String;
-        if outcome == "attacker" {
+        
+        let result: String = if outcome == "attacker" {
             let mut what: String = if w.goal_duchy.is_none() && w.avenge != NONE { "forces its terms".into() } else if let Some(dk) = w.goal_duchy.filter(|d| self.duchies.contains_key(d)) {
                 let towns: Vec<usize> = self.alive_towns_of(b).into_iter().filter(|&t| self.towns[t].duchy == Some(dk)).collect();
                 if !towns.is_empty() {
@@ -381,7 +381,7 @@ impl State {
                     self.say(text, false);
                 }
             }
-            result = what;
+            what
         } else if outcome == "defender" {
             if ra != NONE { let l = self.chars[ra].legitimacy.unwrap_or(50.0); self.chars[ra].legitimacy = Some((l - 10.0).max(0.0)); }
             let pay = self.indemnity(a);
@@ -390,11 +390,11 @@ impl State {
             if rb != NONE && self.chars[rb].alive { self.honour(rb, 80.0 + 5.0 * yrs as f64, "war"); }
             if w.freedom { self.realms[a].overlord = b; }
             self.say(format!("{bn} throws back the {} of {an} after {yrs} years; {an} pays {} gold.", w.cb, crate::economy::thousands(pay)), false);
-            result = format!("defender won; {} gold paid", crate::economy::thousands(pay));
+            format!("defender won; {} gold paid", crate::economy::thousands(pay))
         } else if outcome == "white" {
             self.say(format!("The {} between {an} and {bn} ends in a white peace after {yrs} years.", w.cb), true);
-            result = "white peace".into();
-        } else { result = "dissolved".into(); }
+            "white peace".into()
+        } else { "dissolved".into() };
         self.war_log.push((y, an, bn, result, yrs, outcome, w.cb.clone()));
     }
 

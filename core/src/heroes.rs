@@ -210,7 +210,7 @@ impl State {
             if d > lim { continue; }
             let better = best == NONE || {
                 let (mc, bc) = (m.kind == "calamity", self.monsters[best].kind == "calamity");
-                mc > bc || (mc == bc && d < bd)
+                mc & !bc || (mc == bc && d < bd)
             };
             if better { best = i; bd = d; }
         }
@@ -243,7 +243,7 @@ impl State {
         let b = |x: bool| x as u8 as f64;
         vec![(c.level as f64 / 50.0).min(2.0), (c.hp / 100.0).clamp(0.0, 1.0), (ratio / 3.0).min(1.0), b(m != NONE), b(war), b(ruin), b(cal),
              (self.tier(c).max(0) as f64 / 10.0).min(1.0), (c.renown / 1000.0).clamp(0.0, 2.0), (c.gold / 200.0).clamp(0.0, 2.0),
-             (c.age(y) as f64 / 100.0).clamp(0.0, 2.0), (potions / 30.0).clamp(0.0, 1.0), b(council), (self.towns[home].threat as f64 / 3.0).min(1.0)]
+             (c.age(y) as f64 / 100.0).clamp(0.0, 2.0), (potions / 30.0).clamp(0.0, 1.0), b(council), (self.towns[home].threat / 3.0).min(1.0)]
     }
 
     /// The heroes' year (heroes.heroes_act); returns what each realm's heroes add to its war.

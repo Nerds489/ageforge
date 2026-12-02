@@ -33,7 +33,7 @@ const GIFT_TEXT: [&str; 12] = [
 fn group(int_part: &str) -> String {
     let mut out = String::new();
     for (i, ch) in int_part.chars().enumerate() {
-        if i > 0 && (int_part.len() - i) % 3 == 0 { out.push(','); }
+        if i > 0 && (int_part.len() - i).is_multiple_of(3) { out.push(','); }
         out.push(ch);
     }
     out
@@ -202,7 +202,7 @@ pub fn rich_rows(st: &State, n: usize) -> Vec<Vec<String>> {
 /// The Realms tab: id, name, people, rank, rule, ruler, towns, population, gold, army, wars; most towns first.
 pub fn realm_rows(st: &State) -> Vec<Vec<String>> {
     let mut ks: Vec<(usize, usize)> = (0..st.realms.len()).filter(|&k| !st.realms[k].extinct).map(|k| (k, alive_towns(st, k).len())).collect();
-    ks.sort_by(|a, b| b.1.cmp(&a.1));
+    ks.sort_by_key(|x| std::cmp::Reverse(x.1));
     ks.into_iter().map(|(k, nt)| {
         let r = &st.realms[k];
         let pop: f64 = alive_towns(st, k).iter().map(|&t| st.towns[t].pop).sum();
@@ -217,7 +217,7 @@ pub fn realm_rows(st: &State) -> Vec<Vec<String>> {
 /// The money ledger: per living realm, the sums of the years after `since_year`.
 pub fn ledger_rows(st: &State, since_year: i64) -> Vec<Vec<String>> {
     let mut ks: Vec<(usize, usize)> = (0..st.realms.len()).filter(|&k| !st.realms[k].extinct).map(|k| (k, alive_towns(st, k).len())).collect();
-    ks.sort_by(|a, b| b.1.cmp(&a.1));
+    ks.sort_by_key(|x| std::cmp::Reverse(x.1));
     let mut out = vec![];
     for (k, _) in ks {
         let mut sums: Vec<(&str, f64)> = vec![];
@@ -299,7 +299,7 @@ pub fn war_lines(st: &State) -> Vec<String> {
     out.push(String::new());
     out.push("GREATEST BATTLES".to_string());
     let mut bs: Vec<&(i64, String, String, String, i64, i64, i64)> = st.battles_fought.iter().collect();
-    bs.sort_by(|a, b| b.6.cmp(&a.6));
+    bs.sort_by_key(|x| std::cmp::Reverse(x.6));
     for (y, place, wn, ln, wm, lm, d) in bs.into_iter().take(30) {
         out.push(format!("  {y}: the Battle of {place}: {wn} ({}) over {ln} ({}); {} fell", commas_i(*wm), commas_i(*lm), commas_i(*d)));
     }
