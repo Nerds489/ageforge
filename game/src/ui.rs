@@ -125,6 +125,8 @@ struct Views {
     map_size: (u16, u16),
     book: (usize, String),
     minds: String,
+    /// One line for the Guild tab: the deed each people's guild rates highest today (`world::explain`).
+    guild_minds: String,
     last: Option<Instant>,
     /// The chronicle tab: the filter last drawn, how many events it has weighed, the events it picked (their
     /// places in the session's list) and their lines. A frame weighs only the events that came since the last one.
@@ -857,7 +859,10 @@ impl App {
             0 => self.views.realms = crate::sheet::realm_rows(&st),
             2 => { self.views.ledger = crate::sheet::ledger_rows(&st, st.year - 100); self.views.tx = crate::sheet::tx_lines(&st, 1500); }
             3 => { self.views.econ = crate::sheet::econ_rows(&st); self.views.classes = crate::sheet::class_rows(&st); self.views.rich = crate::sheet::rich_rows(&st, 40); }
-            4 => { self.views.parties = crate::sheet::party_rows(&st); self.views.quests = crate::sheet::quest_rows(&st); self.views.hall = crate::sheet::hall_log(&st, 400); }
+            4 => {
+                self.views.parties = crate::sheet::party_rows(&st); self.views.quests = crate::sheet::quest_rows(&st); self.views.hall = crate::sheet::hall_log(&st, 400);
+                self.views.guild_minds = guild_minds_line(&st);
+            }
             5 => self.views.wars = crate::sheet::war_lines(&st),
             6 => {
                 self.views.people = people_list(&st, &self.ui.input("in:people"));
@@ -1050,6 +1055,12 @@ impl App {
                 self.ui.table(f, Rect { y: r.y + 3 + 2 * h, height: r.height.saturating_sub(3 + 2 * h), ..r }, "rich", &["Person", "Realm", "Net worth", "Gold in hand", "Work", "#"], &self.views.rich, &[40, 18, 12, 12, 16, 7], true);
             }
             4 => {
+                // the guilds' minds in a line, then the hall below it (a window too short for both keeps the hall)
+                let r = if r.height >= GUILD_LINE_ROWS {
+                    let line = self.views.guild_minds.clone();
+                    f.buffer_mut().set_stringn(r.x + 1, r.y, &line, r.width as usize - 2, Style::default().fg(MUTED));
+                    Rect { y: r.y + 1, height: r.height - 1, ..r }
+                } else { r };
                 let h = r.height.saturating_sub(3) / 3;
                 lbl(f, r.y, "The Wardens' Hall: parties, by seal");
                 self.ui.table(f, Rect { y: r.y + 1, height: h, ..r }, "parties", &["Party", "Seal", "Members", "Quests done", "Lost", "Formed", "Who"], &self.views.parties, &[28, 10, 8, 11, 5, 7, 70], true);
@@ -1304,6 +1315,20 @@ fn people_list(st: &State, query: &str) -> Vec<(usize, String)> {
         (c, format!("{}{ruler}{tag}  ({}, {}, lv {}, #{c})", crate::sheet::full_name(st, c), PEOPLES[ch.people],
                     if ch.alive { ch.age(st.year).to_string() } else { format!("died {}", ch.died.unwrap_or(0)) }, ch.level))
     }).collect()
+}
+
+/// The Guild tab gives its first row to the guilds' minds only when it has at least this many rows.
+const GUILD_LINE_ROWS: u16 = 10;
+
+/// The guilds' minds in one line for the Guild tab: the deed each people's guild rates highest for its living
+/// heroes, by the deed's short name, or "nothing yet" for a guild that still rates every deed alike.
+fn guild_minds_line(st: &State) -> String {
+    let each: Vec<String> = st.hero_guilds.iter().enumerate().filter_map(|(p, g)| {
+        let e = st.explain(world::explain::MindOf::Guild(p))?;
+        let (top, last) = (e.leanings.first()?, e.leanings.last()?);
+        Some(format!("{}: {}", PEOPLES[g.people.min(3)], if top.strength > last.strength { top.name } else { "nothing yet" }))
+    }).collect();
+    format!("What each guild's mind rates highest for its heroes today: {}. The Minds tab tells why.", each.join(" · "))
 }
 
 fn tracked_lines(st: &State) -> Vec<Line<'static>> {
@@ -1734,5 +1759,19 @@ mod tests {
         ev.truncate(100);
         v.chronicle(&ev, "all", false, "dragon");
         assert_eq!(v.chron_picked, whole(&ev, "all", false, "dragon"));
+    }
+
+    /// The Guild tab names what each guild's mind favours, from the first year (when none has learnt anything) on.
+    #[test]
+    fn the_guild_tab_names_what_each_guild_favours() {
+        let (s, i) = world::engine::seed_state(3);
+        let mut st = State::new_world(120, 68, s, i);
+        assert_eq!(guild_minds_line(&st), "What each guild's mind rates highest for its heroes today: Humans: nothing yet · Elves: nothing yet · Dwarves: nothing yet · Orcs: nothing yet. The Minds tab tells why.");
+        st.run_years(150);
+        let line = guild_minds_line(&st);
+        for (p, people) in PEOPLES.iter().enumerate() {
+            let top = st.explain(world::explain::MindOf::Guild(p)).unwrap().top().unwrap().name;
+            assert!(world::heroes::DEEDS.contains(&top) && line.contains(&format!("{people}: {top}")), "{line}");
+        }
     }
 }

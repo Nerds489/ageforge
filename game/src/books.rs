@@ -12,7 +12,6 @@ use world::tables::*;
 use world::works::sector_name;
 
 const SOVEREIGN: &str = "Wyrm-Sovereign";
-const ACTIONS: [&str; 9] = ["rest", "train", "hunt", "delve", "war", "guard", "study", "serve", "bounty"];
 const SHIP_NAMES: [&str; 5] = ["Cog", "Caravel", "Carrack", "Galleon", "Ship of the Line"];
 const AXIS_NAMES: [(&str, &str); 5] = [("absolutist", "councilist"), ("hereditary", "elective"), ("theocratic", "secular"),
                                        ("mercantile", "agrarian"), ("traditionalist", "reformist")];
@@ -256,15 +255,15 @@ fn summary(st: &State, seed: u64) -> Vec<String> {
                        if t >= 0 { t.to_string() } else { "-".into() }, nf(h.renown), fate(h)));
     }
     l.extend(["".into(), "## What the guilds learned".into(), "".into(),
-              "Each guild's hunts and deeds over the whole history of the world.".into(), "".into(),
-              format!("| Guild | Hunt win rate | Heroes | Deaths | Deeds ({}) |", ACTIONS.join("/")), "|---|---|---|---|---|".into()]);
+              "Each guild's hunts and deeds over the whole history of the world. What each guild's mind favours, and why, is told in minds.md.".into(), "".into(),
+              format!("| Guild | Hunt win rate | Heroes | Deaths | Deeds ({}) |", world::heroes::DEEDS.join("/")), "|---|---|---|---|---|".into()]);
     for (f, g) in st.hero_guilds.iter().enumerate().take(4) {
         let total: u32 = g.acts.iter().sum();
         let mix = g.acts.iter().map(|&a| format!("{:.0}", 100.0 * a as f64 / total.max(1) as f64)).collect::<Vec<_>>().join("/");
         l.push(format!("| {} | {}/{} ({:.0}%) | {} | {} | {mix} |", PEOPLES[f], g.hunt_wins, g.hunts,
                        100.0 * g.hunt_wins as f64 / g.hunts.max(1) as f64, g.heroes_total, g.deaths_total));
     }
-    l.extend(["".into(), "**Guild doctrines** (the skill branches each guild has learned to favour, by mean reward per hero-year):".into(), "".into()]);
+    l.extend(["".into(), "**The guilds' favoured skills** (the skill branches each guild has learnt to favour, by mean reward per hero-year):".into(), "".into()]);
     for (f, g) in st.hero_guilds.iter().enumerate().take(4) {
         let mut ranked: Vec<((usize, usize), f64)> = g.branch_val.iter().filter(|(_, v)| v.1 >= 20).map(|(k, v)| (*k, v.0)).collect();
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -1030,56 +1029,118 @@ fn calibration(st: &State) -> Vec<String> {
 
 // ---------------------------------------------------------------- minds
 
-/// What the world's minds have learnt: the guilds, the great houses' doctrines and the peoples' ambitions.
+/// The minds of the world in plain words: what each kind is, what it sees, what each one leans towards and why, and
+/// what it has learnt. Every sentence about a mind comes from `State::explain`, so the book, the pages and the
+/// Minds tab say the same thing.
 pub fn minds_book(st: &State) -> Vec<String> {
+    use world::explain::{lean_mark, MindOf, POLICY_WORDS};
+    use world::prose::list;
     use world::minds::*;
-    let f = |x: f64| format!("{:+.2}", nz(x, 2));
     let mut l = vec![format!("# Minds, year {}", st.year), String::new(),
-        "Small networks lean the world's choices. They are grown from the seed and learn as the world runs, so the same record always grows the same minds.".into(), String::new()];
+        "Three kinds of mind steer choices in this world: the heroes' guilds, the ruling houses and the peoples. Each is a small neural network: it is shown a situation as a handful of numbers, and answers with how much it favours each thing it could do. None of them is scripted, and the same seed always grows the same minds.".into(), String::new(),
+        "**Where to follow a mind.** A house's page tells its mind. A realm's page tells what its ruling house sees and leans to this year. A person's page tells why they hold their ambition, and for a living hero what their guild would have them do. The names in this book open those pages.".into(), String::new(),
+        "**How to read a leaning.** A house leans towards a thing (a little), favours it (plainly) or strongly favours it, and every question has two sides: a house that does not favour thrift may favour open-handed spending. A reason is found by asking the mind again with one thing it sees put back to the ordinary: what moves its answer most is why.".into(), String::new()];
 
-    l.push("## The heroes' guilds".into());
+    // ---- the guilds
+    l.push("## The heroes' guilds: which deed a hero is sent to".into());
     l.push(String::new());
-    l.push("Each people's guild learns the worth of each deed from what its heroes' deeds earned.".into());
+    if let Some(e) = st.explain(MindOf::Guild(0)) { l.push(e.what); l.push(String::new()); l.push(e.why.join(" ")); l.push(String::new()); }
+    l.push(format!("**What a guild sees** of a hero and their year: {}.", world::heroes::GUILD_INPUTS.join(", ")));
     l.push(String::new());
-    l.push(format!("| Guild | Lessons | Surprise | Heroes | Deaths | {} |", world::heroes::DEEDS.join(" | ")));
-    l.push(format!("|---|---|---|---|---|{}", "---|".repeat(9)));
+    for (p, g) in st.hero_guilds.iter().enumerate() {
+        let Some(e) = st.explain(MindOf::Guild(p)) else { continue };
+        l.push(format!("### The heroes' guild of the {}", PEOPLES[g.people.min(3)]));
+        l.push(String::new());
+        l.push(format!("- **Reads:** {}", e.sees));
+        l.push(format!("- **Would do:** {}", e.leans));
+        if let Some(c) = &e.chose { l.push(format!("- **Has done:** {c}")); }
+        l.push(format!("- **What it has learnt:** {}", e.learnt.join(" ")));
+        if !e.also.is_empty() { l.push(format!("- **What would change its mind:** {}", e.also.join(" "))); }
+        l.push(String::new());
+    }
+    l.push("What each guild's heroes have done, as shares of all the years it has directed:".into());
+    l.push(String::new());
+    l.push(format!("| Guild | Hero-years | Heroes | Deaths | {} |", world::heroes::DEEDS.join(" | ")));
+    l.push(format!("|---|---|---|---|{}", "---|".repeat(world::heroes::DEED_N)));
     for g in &st.hero_guilds {
-        let acts: Vec<String> = g.acts.iter().map(|a| a.to_string()).collect();
-        l.push(format!("| {} | {} | {:.2} | {} | {} | {} |", PEOPLES[g.people], g.lessons, g.surprise, g.heroes_total, g.deaths_total, acts.join(" | ")));
+        let total: u32 = g.acts.iter().sum();
+        let acts: Vec<String> = g.acts.iter().map(|&a| if total == 0 { "-".to_string() } else { pct(a as f64 / total as f64) }).collect();
+        l.push(format!("| {} | {} | {} | {} | {} |", PEOPLES[g.people.min(3)], total, g.heroes_total, g.deaths_total, acts.join(" | ")));
     }
     l.push(String::new());
 
-    l.push("## The ruling houses".into());
+    // ---- the houses
+    l.push("## The ruling houses: how a realm is ruled".into());
     l.push(String::new());
-    l.push(format!("Each house's doctrine is what its mind leans to in a settled year, from -1 to +1 ({}). A reign hands the mind on a little changed; a cadet branch carries a changed copy away.", POLICY.join(", ")));
-    l.push(String::new());
-    l.push(format!("| Realm | House | Generation | Reigns | Came from | {} | Moved | Council weighs | Matches weigh |", POLICY.join(" | ")));
-    l.push(format!("|---|---|---|---|---|{}---|---|---|", "---|".repeat(POLICY_N)));
-    for (k, r) in st.realms.iter().enumerate() {
-        if r.extinct || r.ruler == NONE { continue; }
-        let h = st.chars[r.ruler].house;
-        let Some(m) = st.houses.get(h).and_then(|x| x.mind.as_ref()) else { continue };
-        let d = m.doctrine();
-        let from = st.houses.get(m.lineage).map(|x| x.name.clone()).unwrap_or_else(|| "its own".into());
-        let cw: Vec<String> = COUNCIL_FEATURES.iter().zip(m.council.iter()).filter(|x| x.1.abs() >= 0.05).map(|(n, w)| format!("{n} {w:.2}")).collect();
-        let mw: Vec<String> = MATCH_FEATURES.iter().zip(m.matches.iter()).filter(|x| x.1.abs() >= 0.05).map(|(n, w)| format!("{n} {w:.2}")).collect();
-        let _ = k;
-        l.push(format!("| {} | {} | {} | {} | {} | {} | {:.2} | {} | {} |", r.name, st.houses[h].name, m.generation, m.reigns, from,
-                       d.iter().map(|x| f(*x)).collect::<Vec<_>>().join(" | "), m.drift_since_born(), cw.join(", "), mw.join(", ")));
+    let ruled: Vec<(usize, usize)> = st.realms.iter().enumerate().filter(|(_, r)| !r.extinct && r.ruler != NONE)
+        .map(|(k, r)| (st.chars[r.ruler].house, k)).filter(|&(h, _)| st.houses.get(h).is_some_and(|x| x.mind.is_some())).collect();
+    let mut ruling: Vec<usize> = vec![];
+    for &(h, _) in &ruled { if !ruling.contains(&h) { ruling.push(h); } }
+    if let Some(e) = ruling.first().and_then(|&h| st.explain(MindOf::House(h))) {
+        l.push(e.what);
+        l.push(String::new());
+        l.push(e.why.join(" "));
+        l.push(String::new());
     }
+    l.push(format!("**What a house sees** of its realm and its ruler: {}. A doctrine is the house's leaning in a settled year (some poverty, no debt, at peace, a middling ruler); in a hard year the same mind may lean another way.", POLICY_INPUTS.join(", ")));
     l.push(String::new());
+    l.push(format!("**The six questions**, and the two sides of each: {}.", POLICY_WORDS.iter().map(|w| format!("{} or {}", w.0, w.1)).collect::<Vec<_>>().join("; ")));
+    l.push(String::new());
+    if ruling.is_empty() {
+        l.push("_No ruling house has a mind yet._".into());
+        l.push(String::new());
+    } else {
+        l.push("The doctrines side by side. `+`, `++` and `+++` are a lean, a preference and a strong one for the first side of the question; `-`, `--` and `---` the same for the second; `.` is no lean.".into());
+        l.push(String::new());
+        l.push(format!("| House | Rules | {} |", POLICY.join(" | ")));
+        l.push(format!("|---|---|{}", "---|".repeat(POLICY_N)));
+        for &h in &ruling {
+            let Some(m) = st.houses[h].mind.as_ref() else { continue };
+            let realms: Vec<String> = ruled.iter().filter(|x| x.0 == h).map(|x| st.realms[x.1].name.clone()).collect();
+            l.push(format!("| {} | {} | {} |", st.houses[h].name, realms.join(", "), m.doctrine().iter().map(|&x| lean_mark(x)).collect::<Vec<_>>().join(" | ")));
+        }
+        l.push(String::new());
+    }
+    for &h in &ruling {
+        let Some(e) = st.explain(MindOf::House(h)) else { continue };
+        let realms: Vec<usize> = ruled.iter().filter(|x| x.0 == h).map(|x| x.1).collect();
+        l.push(format!("### {}, ruling {}", cap(&st.houses[h].name), list(&realms.iter().map(|&k| st.realms[k].name.clone()).collect::<Vec<_>>())));
+        l.push(String::new());
+        l.push(format!("- **Believes:** {}", e.leans));
+        if !e.effects().is_empty() { l.push(format!("- **Which means:** {}.", e.effects().join("; "))); }
+        l.push(format!("- **How it has changed:** {}", e.learnt.join(" ")));
+        l.push(format!("- **Besides:** {}", e.also.join(" ")));
+        for &k in &realms {
+            let Some(y) = st.explain(MindOf::Realm(k)) else { continue };
+            l.push(format!("- **In {} this year it sees:** {} {} {}", st.realms[k].name, y.sees, y.leans, y.why.join(" ")));
+        }
+        l.push(String::new());
+    }
     let minds: Vec<&HouseMind> = st.houses.iter().filter_map(|h| h.mind.as_deref()).collect();
     if !minds.is_empty() {
         let deep = minds.iter().map(|m| m.generation).max().unwrap_or(0);
         let born = minds.iter().filter(|m| m.lineage != NONE).count();
         let mut mean = [0.0; POLICY_N];
         for m in &minds { let d = m.doctrine(); for i in 0..POLICY_N { mean[i] += d[i] / minds.len() as f64; } }
-        l.push(format!("{} houses have a mind; {} of them took it from another house. The oldest line of minds is {} changes deep. Across all of them the mean doctrine is {}.",
-                       minds.len(), born, deep, POLICY.iter().zip(mean.iter()).map(|(n, x)| format!("{n} {}", f(*x))).collect::<Vec<_>>().join(", ")));
+        let together: Vec<String> = (0..POLICY_N).filter(|&p| mean[p].abs() >= world::explain::LEAN_SLIGHT).map(|p| world::explain::policy_words(p, mean[p])).collect();
+        l.push(format!("**All the houses.** {} houses have a mind, and {} of them took it from another house. The longest line of minds has been changed {} times. Taken together, {}", minds.len(), born, deep,
+                       if together.is_empty() { "they lean no way at all: for every house that favours a thing, another favours its opposite.".to_string() } else { format!("the average house {}.", list(&together)) }));
         l.push(String::new());
+        // houses that hold no throne today still carry their mind, and may rule again
+        let mut others: Vec<usize> = (0..st.houses.len()).filter(|&h| st.houses[h].mind.is_some() && !ruling.contains(&h)).collect();
+        others.sort_by(|&a, &b| st.houses[b].prestige.total_cmp(&st.houses[a].prestige).then(a.cmp(&b)));
+        if !others.is_empty() {
+            l.push(format!("**Houses off the throne** keep their minds, and each is told in full on its own page. The {} of most standing:", others.len().min(OFF_THRONE_MOST)));
+            l.push(String::new());
+            for &h in others.iter().take(OFF_THRONE_MOST) { if let Some(e) = st.explain(MindOf::House(h)) { l.push(format!("- {}", e.summary)); } }
+            if others.len() > OFF_THRONE_MOST { l.push(format!("- ... and {} more.", others.len() - OFF_THRONE_MOST)); }
+            l.push(String::new());
+        }
     }
 
     l.push("## Doctrines that turned".into());
+    l.push(String::new());
+    l.push("A doctrine that swings from one side of a question to the other between two reigns is told in the chronicle, for war, thrift and relief of the poor.".into());
     l.push(String::new());
     if st.doctrine_turns.is_empty() { l.push("_None yet._".into()); }
     for (y, h, k, what) in st.doctrine_turns.iter().rev().take(40) {
@@ -1087,34 +1148,35 @@ pub fn minds_book(st: &State) -> Vec<String> {
     }
     l.push(String::new());
 
-    l.push("## Ambitions".into());
+    // ---- the peoples
+    l.push("## The peoples: what the young set their hearts on".into());
     l.push(String::new());
-    l.push("Each people's mind began with the old table of origins and traits, and learns which ambitions its young actually reach.".into());
+    if let Some(e) = st.explain(MindOf::People(0)) { l.push(e.what); l.push(String::new()); l.push(e.why.join(" ")); l.push(String::new()); }
+    l.push(format!("**What a people sees** of a youth, each thing true of them or not: {}.", AMBITION_FEATURES.join(", ")));
     l.push(String::new());
-    let names: Vec<&str> = world::lives::AMBITIONS.iter().map(|a| a.0).collect();
+    let names = world::explain::AMBITION_WORDS;
     for (p, m) in st.ambition_minds.iter().enumerate() {
-        l.push(format!("### {}", PEOPLES[p]));
+        let Some(e) = st.explain(MindOf::People(p)) else { continue };
+        l.push(format!("### {}", PEOPLES[p.min(3)]));
         l.push(String::new());
-        l.push("| Ambition | Chosen | Reached | Not reached | Rate |".into());
+        l.push(format!("- **Draws its young to:** {}", e.leans));
+        if let Some(c) = &e.chose { l.push(format!("- **They chose:** {c}")); }
+        l.push(format!("- **What it has learnt:** {}", e.learnt.join(" ")));
+        l.push(String::new());
+        l.push("| Ambition | Chosen | Reached | Not reached | Reached of those judged |".into());
         l.push("|---|---|---|---|---|".into());
-        for i in 0..8 {
+        for i in 0..AMBITION_N {
             let judged = m.met[i] + m.unmet[i];
             let rate = if judged > 0 { format!("{:.0}%", 100.0 * m.met[i] as f64 / judged as f64) } else { "-".into() };
             l.push(format!("| {} | {} | {} | {} | {rate} |", names[i], m.chosen[i], m.met[i], m.unmet[i]));
         }
-        let mut moved: Vec<(f64, String)> = vec![];
-        for a in 0..8 { for fi in 0..AMB_F {
-            let (now, was) = m.table(fi, a);
-            if (now - was).abs() >= 0.05 { moved.push(((now - was).abs(), format!("{} for {} {was:.2} to {now:.2}", AMBITION_FEATURES[fi], names[a]))); }
-        } }
-        moved.sort_by(|a, b| b.0.total_cmp(&a.0));
-        l.push(String::new());
-        if moved.is_empty() { l.push("Its table has not moved from the old one.".into()); }
-        else { l.push(format!("Moved most from the old table: {}.", moved.iter().take(5).map(|x| x.1.clone()).collect::<Vec<_>>().join("; "))); }
         l.push(String::new());
     }
     l
 }
+
+/// How many houses that hold no throne the minds book names before it counts the rest.
+const OFF_THRONE_MOST: usize = 12;
 
 #[cfg(test)]
 mod tests {
@@ -1144,5 +1206,43 @@ mod tests {
         let out: Vec<String> = pooled.iter().map(|&(n, sum, lo, hi, k)| (n, sum / k as f64, lo, hi, slack(n, sum / k as f64, k)))
             .filter(|&(_, v, lo, hi, s)| !(lo - s..=hi + s).contains(&v)).map(|(n, v, lo, hi, s)| format!("{n} is {v:.2} over seeds 1, 4 and 7, outside {lo}-{hi} by more than its sampling error ({s:.2})")).collect();
         assert!(out.is_empty(), "{}", out.join("\n"));
+    }
+
+    /// The minds book is told in words: a block for every guild, every ruling house and every people, each saying
+    /// what `State::explain` says, with no table of raw weights anywhere in it.
+    #[test]
+    fn the_minds_book_is_told_in_words() {
+        use world::explain::MindOf;
+        let (s, i) = world::engine::seed_state(3);
+        let mut st = State::new_world(120, 68, s, i);
+        // before a year has run the guilds have learnt nothing, and the book says so instead of naming a favourite
+        let first = minds_book(&st).join("\n");
+        assert_eq!(first.matches("It has learnt nothing yet and rates every deed alike").count(), 4, "{first}");
+        st.run_years(150);
+        let book = minds_book(&st).join("\n");
+        for head in ["# Minds, year 150", "**Where to follow a mind.**", "**How to read a leaning.**", "## The heroes' guilds: which deed a hero is sent to",
+                     "## The ruling houses: how a realm is ruled", "**The six questions**", "## Doctrines that turned", "## The peoples: what the young set their hearts on"] {
+            assert!(book.contains(head), "the minds book has no {head:?}");
+        }
+        for p in 0..4 {
+            let (g, a) = (st.explain(MindOf::Guild(p)).unwrap(), st.explain(MindOf::People(p)).unwrap());
+            assert!(book.contains(&format!("### The heroes' guild of the {}", PEOPLES[p])) && book.contains(&g.leans), "the guild of the {} is not told as it explains itself", PEOPLES[p]);
+            assert!(book.contains(&format!("### {}\n", PEOPLES[p])) && book.contains(&a.leans), "the {} are not told as they explain themselves", PEOPLES[p]);
+        }
+        let mut ruling = 0;
+        for (k, r) in st.realms.iter().enumerate() {
+            if r.extinct || r.ruler == NONE { continue; }
+            let h = st.chars[r.ruler].house;
+            let (Some(doctrine), Some(year)) = (st.explain(MindOf::House(h)), st.explain(MindOf::Realm(k))) else { continue };
+            ruling += 1;
+            assert!(book.contains(&format!("### {}, ruling ", cap(&st.houses[h].name))), "{} has no block", st.houses[h].name);
+            assert!(book.contains(&format!("- **Believes:** {}", doctrine.leans)), "{} is not told as it explains itself", st.houses[h].name);
+            assert!(book.contains(&format!("- **In {} this year it sees:** {}", r.name, year.sees)), "{} this year is not told", r.name);
+            assert!(book.contains(&year.why.join(" ")));
+        }
+        assert!(ruling > 0, "no ruling house had a mind after 150 years");
+        // names over numbers: no signed decimals of a doctrine, no court weights, and nothing the house style forbids
+        for bad in ["+0.", "| -0.", "skill 1.", "Generation", "old table", "\u{2014}", "\u{2013}", "NaN", "learned"] { assert!(!book.contains(bad), "the minds book still holds {bad:?}"); }
+        for line in book.lines().filter(|l| l.starts_with("- **")) { assert!(line.ends_with('.'), "an unfinished line: {line}"); }
     }
 }

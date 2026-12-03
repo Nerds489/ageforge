@@ -1,7 +1,11 @@
-//! Heroes (heroes.py): each people's guild learns a doctrine of deeds (a small Q-network over nine actions, see
-//! `mind`) and of skills (a bandit over skill-tree branches) that outlives every hero; heroes rise from great lines and big towns, train,
-//! hunt, delve, fight in wars, guard, study, serve, hunt bounties, forge, ride together against calamities, and
-//! the greatest casters work World Rites.
+//! Heroes (heroes.py): each people's guild learns the worth of deeds (`HeroGuild`: a small Q-network over nine
+//! actions, built on `mind`) and a lore of skills (a bandit over skill-tree branches) that outlive every hero;
+//! heroes rise from great lines and big towns, train, hunt, delve, fight in wars, guard, study, serve, hunt
+//! bounties, forge, ride together against calamities, and the greatest casters work World Rites.
+//!
+//! The guild's network draws on `State::mind_rng` (its first weights, and each year whether to try a deed at
+//! random and which); its skill lore draws on the world's `rng`. What a guild favours and why, in words, is
+//! `State::explain` (`explain`).
 
 use std::collections::HashMap;
 
@@ -11,69 +15,140 @@ use crate::power::skill_ix;
 use crate::state::State;
 use crate::tables::*;
 
-const REST: usize = 0; const TRAIN: usize = 1; const HUNT: usize = 2; const DELVE: usize = 3; const WAR: usize = 4;
-const GUARD: usize = 5; const STUDY: usize = 6; const SERVE: usize = 7; const BOUNTY: usize = 8;
+// The guild's deeds, each the place of its worth in the network's answer (and of its name in `DEEDS`).
+/// Rest at home and mend, with the realm's potions.
+const REST: usize = 0;
+/// Train: experience, the skills of their calling and time at the forge.
+const TRAIN: usize = 1;
+/// Hunt the nearest monster (a calamity is hunted by all who chose it, together).
+const HUNT: usize = 2;
+/// Delve into the nearest ruin.
+const DELVE: usize = 3;
+/// Fight in the realm's wars, if it has one.
+const WAR: usize = 4;
+/// Guard their town against raids.
+const GUARD: usize = 5;
+/// Study: experience, enchanting and alchemy.
+const STUDY: usize = 6;
+/// Serve the crown: gold and a little renown, more from a seat on the council.
+const SERVE: usize = 7;
+/// Hunt the most wanted criminal of their people.
+const BOUNTY: usize = 8;
+/// How many deeds a guild chooses between.
+pub const DEED_N: usize = 9;
 /// The guild's deeds, in the order of its network's outputs.
-pub const DEEDS: [&str; 9] = ["rest", "train", "hunt", "delve", "war", "guard", "study", "serve", "bounty"];
+pub const DEEDS: [&str; DEED_N] = ["rest", "train", "hunt", "delve", "war", "guard", "study", "serve", "bounty"];
 pub const HERO_CAP: usize = 8;
 
-/// What a guild's network sees of a hero and their year, each scaled to about 0 to 1.
-pub const GUILD_INPUTS: [&str; 14] = ["level", "health", "threat", "monster near", "at war", "ruin near", "calamity abroad", "tier",
-                                      "renown", "gold", "age", "potions", "on the council", "town under threat"];
+/// How many facts of a hero and their year a guild's network is shown.
+pub const GUILD_IN: usize = 14;
+/// What a guild's network sees of a hero and their year, each scaled to about 0 to 1 (`State::hero_inputs` says how).
+pub const GUILD_INPUTS: [&str; GUILD_IN] = ["level", "health", "threat", "monster near", "at war", "ruin near", "calamity abroad", "tier",
+                                            "renown", "gold", "age", "potions", "on the council", "town under threat"];
+/// The width of the hidden layer between what a guild sees and the worth it gives each deed.
+const GUILD_HIDDEN: usize = 16;
 /// The guild's network: its inputs, one hidden layer, a value for each of the nine deeds.
-pub const GUILD_SHAPE: [usize; 3] = [14, 16, 9];
+pub const GUILD_SHAPE: [usize; 3] = [GUILD_IN, GUILD_HIDDEN, DEED_N];
+/// How far one lesson moves a guild's network (its learning rate).
 const GUILD_LR: f64 = 0.01;
-const GUILD_GAMMA: f64 = 0.95;
+/// How much of next year's best worth counts towards this year's deed: a guild looks ahead, but trusts the far
+/// future less.
+pub const GUILD_GAMMA: f64 = 0.95;
+/// No one lesson's surprise counts for more than this, so one disaster cannot undo what a guild knows.
 const GUILD_CLIP: f64 = 5.0;
+/// A new guild tries a deed at random this often, to find out what each is worth.
+pub const EXPLORE_START: f64 = 0.35;
+/// After this many decisions a guild tries at random half as often as it began.
+const EXPLORE_HALVING: f64 = 3000.0;
+/// However old the guild, it still tries a deed at random this often.
+pub const EXPLORE_FLOOR: f64 = 0.05;
+/// `HeroGuild::surprise` is the mean over about this many of the latest lessons.
+const SURPRISE_WINDOW: u64 = 500;
+/// A year's reward is the renown the hero gained in it divided by this,
+pub const REWARD_RENOWN: f64 = 10.0;
+/// plus this for living through the year,
+pub const REWARD_ALIVE: f64 = 0.05;
+/// or this for dying in a fight (old age and illness are not the deed's fault).
+pub const REWARD_SLAIN: f64 = -5.0;
 
+/// A people's guild of heroes, and its mind: a network that learns what each deed is worth to a hero in their
+/// situation, and outlives every hero it sends out.
+///
+/// Each year the guild shows the network a hero's situation (`GUILD_INPUTS`) and sends the hero to the deed it rates
+/// highest, or now and then to one at random (`explore_chance`). When the year is over the deed's worth is moved
+/// towards what it earned (`REWARD_RENOWN`, `REWARD_ALIVE`, `REWARD_SLAIN`) plus what the hero's next year looks to
+/// be worth (`GUILD_GAMMA`). To tell a player what a guild favours and why, ask `State::explain`.
 pub struct HeroGuild {
+    /// The people whose guild this is (an index into `tables::PEOPLES`).
     pub people: usize,
     /// The value of each deed in a hero's situation. It starts with every value zero (no deed preferred, as the
     /// old table did) and learns from what each year's deeds earned.
     pub net: Mlp,
+    /// How many times the guild has chosen a deed for a hero. The more, the less it explores.
     pub decisions: u64,
     /// How many lessons it has taken, and the running size of its surprise (the learning error).
     pub lessons: u64,
+    /// How far off, on average over its latest lessons, the guild's reckoning of a deed's worth has been. It
+    /// falls as the guild comes to know its world, and jumps when the world changes under it.
     pub surprise: f64,
+    /// The guild's second, simpler lore, apart from the network: the mean reward of heroes who took each branch of
+    /// a class's skills (class, branch) and how many hero-years that mean is over. `pick_branch` reads it.
     pub branch_val: HashMap<(usize, usize), (f64, u32)>,
+    /// Every hero the guild has had.
     pub heroes_total: u32,
+    /// How many of them have died.
     pub deaths_total: u32,
-    pub acts: [u32; 9],
+    /// How many times it has chosen each deed (in the order of `DEEDS`).
+    pub acts: [u32; DEED_N],
+    /// Hunts its heroes have gone on, and how many they won.
     pub hunts: u32,
     pub hunt_wins: u32,
+    /// Monsters its heroes have slain.
     pub slain: u32,
 }
 
 impl HeroGuild {
+    /// A new guild: a network that prefers no deed, and nothing yet done.
     pub fn new(people: usize, rng: &mut crate::rng::Pcg64) -> Self {
         HeroGuild { people, net: Mlp::new(&GUILD_SHAPE, rng, true), decisions: 0, lessons: 0, surprise: 0.0, branch_val: HashMap::new(),
-                    heroes_total: 0, deaths_total: 0, acts: [0; 9], hunts: 0, hunt_wins: 0, slain: 0 }
+                    heroes_total: 0, deaths_total: 0, acts: [0; DEED_N], hunts: 0, hunt_wins: 0, slain: 0 }
     }
+
     /// The chance of trying a deed at random, falling as the guild gains experience (no curve from the maths library).
-    fn eps(&self) -> f64 { (0.35 / (1.0 + self.decisions as f64 / 3000.0)).max(0.05) }
+    pub fn explore_chance(&self) -> f64 { (EXPLORE_START / (1.0 + self.decisions as f64 / EXPLORE_HALVING)).max(EXPLORE_FLOOR) }
+
+    /// The worth the guild gives each deed (in the order of `DEEDS`) for a hero in the situation `x` (one value for
+    /// each of `GUILD_INPUTS`).
+    pub fn worths(&self, x: &[f64]) -> Vec<f64> { self.net.predict(x) }
 }
 
 impl State {
     /// The guild picks a hero's deed: the best its network knows, or now and then one at random to learn from.
+    /// Both the chance and the pick draw on `mind_rng`.
     fn guild_act(&mut self, p: usize, x: &[f64]) -> usize {
         self.hero_guilds[p].decisions += 1;
-        if self.mind_rng.random() < self.hero_guilds[p].eps() { return self.mind_rng.integers(0, 9) as usize; }
-        let q = self.hero_guilds[p].net.predict(x);
-        let best = q.iter().cloned().fold(f64::MIN, f64::max);
-        let idx: Vec<usize> = (0..9).filter(|&i| q[i] == best).collect();
+        if self.mind_rng.random() < self.hero_guilds[p].explore_chance() { return self.mind_rng.integers(0, DEED_N as i64) as usize; }
+        let worth = self.hero_guilds[p].worths(x);
+        let best = worth.iter().cloned().fold(f64::MIN, f64::max);
+        // deeds of equal worth (all of them, in a guild that has learnt nothing) are chosen between at random
+        let idx: Vec<usize> = (0..DEED_N).filter(|&i| worth[i] == best).collect();
         idx[self.mind_rng.integers(0, idx.len() as i64) as usize]
     }
 
     /// One lesson: the deed's value moves towards what it earned plus what the hero's next situation is worth.
-    fn guild_learn(&mut self, p: usize, x: &[f64], a: usize, r: f64, x2: Option<Vec<f64>>) {
+    /// `x` is what the guild saw, `deed` what it chose, `reward` what the year earned, and `next` what it sees of
+    /// the hero now (`None` when the hero's story is over).
+    fn guild_learn(&mut self, p: usize, x: &[f64], deed: usize, reward: f64, next: Option<Vec<f64>>) {
         let g = &mut self.hero_guilds[p];
-        let target = match x2 { None => r, Some(x2) => r + GUILD_GAMMA * g.net.predict(&x2).iter().cloned().fold(f64::MIN, f64::max) };
-        let err = g.net.fit_one(x, a, target, GUILD_LR, GUILD_CLIP);
+        let target = match next { None => reward, Some(next) => reward + GUILD_GAMMA * g.net.predict(&next).iter().cloned().fold(f64::MIN, f64::max) };
+        let err = g.net.fit_one(x, deed, target, GUILD_LR, GUILD_CLIP);
         g.lessons += 1;
-        g.surprise += (err.abs().min(GUILD_CLIP) - g.surprise) / (g.lessons.min(500) as f64);
+        g.surprise += (err.abs().min(GUILD_CLIP) - g.surprise) / (g.lessons.min(SURPRISE_WINDOW) as f64);
     }
 
-    /// The guild's doctrine picks a hero's next skill branch (Guild.pick_branch).
+    /// The guild's skill lore picks a hero's next skill branch (Guild.pick_branch): the branch its heroes have done
+    /// best by (`HeroGuild::branch_val`), or one at random one time in five. This is not the network, and it draws on
+    /// the world's `rng`.
     pub fn pick_branch(&mut self, p: usize, options: &[(usize, usize)]) -> (usize, usize) {
         if self.rng.random() < 0.2 { return options[self.rng.integers(0, options.len() as i64) as usize]; }
         let vals: Vec<f64> = options.iter().map(|o| self.hero_guilds[p].branch_val.get(o).map(|v| v.0).unwrap_or(1.0)).collect();
@@ -82,6 +157,7 @@ impl State {
         options[idx[self.rng.integers(0, idx.len() as i64) as usize]]
     }
 
+    /// A hero's year is credited to the skill branch they have gone furthest down (`HeroGuild::branch_val`).
     fn guild_credit(&mut self, h: usize, reward: f64) {
         let Some(&(key, _)) = self.chars[h].branch.iter().max_by_key(|b| b.1) else { return };
         let p = self.chars[h].people;
@@ -207,12 +283,19 @@ impl State {
         }
     }
 
-    fn hero_home(&mut self, h: usize) -> usize {
+    /// The town a hero works from, without settling them there: their own home while it stands in their realm,
+    /// else the realm's largest town, or NONE when the realm has none.
+    pub fn hero_home_now(&self, h: usize) -> usize {
         let s = self.chars[h].home;
         if s != NONE && self.towns[s].alive && self.towns[s].realm == self.chars[h].realm { return s; }
         let towns = self.alive_towns_of(self.chars[h].realm);
-        let Some(&best) = towns.iter().max_by(|&&a, &&b| self.towns[a].pop.total_cmp(&self.towns[b].pop)) else { return NONE };
-        self.chars[h].home = best;
+        towns.iter().max_by(|&&a, &&b| self.towns[a].pop.total_cmp(&self.towns[b].pop)).copied().unwrap_or(NONE)
+    }
+
+    /// The town a hero works from (`hero_home_now`); a hero whose home is gone is settled in the one found.
+    fn hero_home(&mut self, h: usize) -> usize {
+        let best = self.hero_home_now(h);
+        if best != NONE { self.chars[h].home = best; }
         best
     }
 
@@ -246,7 +329,10 @@ impl State {
         best
     }
 
-    /// What the guild's network sees of a hero at home (`GUILD_INPUTS`).
+    /// What the guild's network sees of a hero at home: one value for each of `GUILD_INPUTS`, in that order. Level
+    /// is in fifties, health in hundreds, threat is the nearest monster's strength against the hero's own (three
+    /// times as strong reads as 1), tier in tens, renown in thousands, gold in two hundreds, age in centuries,
+    /// potions in thirties and the town's threat in threes; the rest are yes or no.
     pub fn hero_inputs(&self, h: usize, home: usize) -> Vec<f64> {
         let c = &self.chars[h];
         let y = self.year;
@@ -576,7 +662,7 @@ impl State {
             let p = self.chars[h].people;
             let mut done = !self.chars[h].alive;
             let combat_death = done && !matches!(self.chars[h].cause.as_deref(), Some("died of old age") | Some("died of illness"));
-            let reward = (self.chars[h].renown - r0) / 10.0 + if combat_death { -5.0 } else { 0.05 };
+            let reward = (self.chars[h].renown - r0) / REWARD_RENOWN + if combat_death { REWARD_SLAIN } else { REWARD_ALIVE };
             self.guild_credit(h, reward);
             let mut x2 = None;
             if !done {

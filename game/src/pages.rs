@@ -1,7 +1,9 @@
 //! Pages: anything named in the world can be opened, and the names on its page open in turn.
 //!
 //! A realm, a house, a town and a person each have a page, built from what the world already holds: rulers and
-//! reigns, members, towns, wars, and the chronicle lines that name them. The chronicle is prose with no ids in it, so
+//! reigns, members, towns, wars, and the chronicle lines that name them. A page also tells the mind behind what it
+//! shows (`world::explain`): a house's doctrine, how a realm's ruling house leans this year, why a person holds
+//! their ambition and what a hero's guild would have them do. The chronicle is prose with no ids in it, so
 //! the names in a line are found with an index of every name the world has given out (`Names`): whole words only, and
 //! the longest name first.
 
@@ -9,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
+use world::explain::{Explanation, MindOf};
 use world::people::NONE;
 use world::state::State;
 use world::tables::PEOPLES;
@@ -257,6 +260,20 @@ impl Pen<'_> {
     }
     fn field(&mut self, name: &str, mut rest: Vec<P>) { rest.insert(0, dim(format!("{name:<12}"))); self.row(rest); }
 
+    /// A line of a book (markdown) as a line of the page, with the names in it made doors.
+    fn told(&mut self, markdown: &str) {
+        for l in crate::kit::markdown(markdown) { let line = self.names.link_line(&l, &mut self.doors); self.lines.push(line); }
+    }
+
+    /// A mind explained under a heading: the whole of it in a sentence, then what it sees, leans to, chose and
+    /// has learnt (`Explanation::lines`), and last a dim line saying what kind of mind this is.
+    fn mind(&mut self, head: &str, e: &Explanation) {
+        self.head(head);
+        self.told(&e.summary);
+        for l in e.lines() { self.told(&l); }
+        self.lines.push(vec![Seg::dim(format!("What this is: {}", e.what))]);
+    }
+
     /// The newest chronicle entries that name `who`, newest first. `needles` are plain text every such entry holds,
     /// so the whole chronicle is only searched for them and the name index reads just the lines that pass.
     fn story(&mut self, events: &[Event], who: Ref, needles: &[String], head: &str) {
@@ -320,6 +337,10 @@ fn realm(pen: &mut Pen, k: usize, events: &[Event]) {
     if r.overlord != NONE { pen.field("Overlord", vec![P::D(Ref::Realm(r.overlord))]); }
     if r.parent != NONE { pen.field("Broke from", vec![P::D(Ref::Realm(r.parent))]); }
     if !r.extinct { pen.field("Holds", vec![t(format!("{} people in {} towns; {} gold; an army of {}", commas(pop), towns.len(), commas(r.gold), commas(r.army_power)))]); }
+    if let Some(e) = st.explain(MindOf::Realm(k)) {
+        pen.mind("HOW ITS RULING HOUSE LEANS THIS YEAR", &e);
+        pen.row(vec![dim("The doctrine behind this, and how it has changed, is on the page of "), P::D(Ref::House(st.chars[r.ruler].house)), dim(".")]);
+    }
     let wars: Vec<&world::people::War> = st.wars.iter().filter(|w| w.attacker == k || w.defender == k).collect();
     if !wars.is_empty() {
         pen.head("AT WAR");
@@ -369,6 +390,14 @@ fn house(pen: &mut Pen, h: usize, events: &[Event]) {
     pen.lines.push(vec![]);
     pen.field("Founder", vec![P::D(Ref::Person(x.founder))]);
     if x.parent != NONE { pen.field("A branch of", vec![P::D(Ref::House(x.parent))]); }
+    match st.explain(MindOf::House(h)) {
+        Some(e) => {
+            pen.mind("ITS MIND", &e);
+            let from = x.mind.as_ref().map(|m| m.lineage).filter(|&f| f != NONE && f < st.houses.len());
+            if let Some(f) = from { pen.row(vec![dim("The mind it was copied from is on the page of "), P::D(Ref::House(f)), dim(".")]); }
+        }
+        None => { pen.head("ITS MIND"); pen.row(vec![dim("It has none yet: a house grows a mind the first time one of its blood rules, or when it branches.")]); }
+    }
     let crowns: Vec<usize> = (0..st.realms.len()).filter(|&k| st.realms[k].house == h && !st.realms[k].extinct).collect();
     if !crowns.is_empty() {
         pen.head("CROWNS IT HOLDS");
@@ -455,6 +484,8 @@ fn person(pen: &mut Pen, c: usize, events: &[Event]) {
     // Only a name with a regnal number or an epithet is rare enough to search the chronicle for.
     let full = crate::sheet::full_name(st, c);
     if full != ch.name { pen.story(events, Ref::Person(c), &[match ch.regnal.as_ref().filter(|r| !r.is_empty()) { Some(r) => format!("{} {r}", ch.name), None => full }], "IN THE CHRONICLE"); }
+    if let Some(e) = st.explain(MindOf::Person(c)) { pen.mind("THEIR AMBITION, AND WHY", &e); }
+    if let Some(e) = st.explain(MindOf::Hero(c)) { pen.mind("WHAT THEIR GUILD WOULD HAVE THEM DO", &e); }
     pen.head("THE SHEET");
     for l in crate::kit::markdown(&crate::sheet::sheet(st, c)) { pen.lines.push(l.spans.iter().map(|s| Seg::new(s.content.to_string(), s.style)).collect()); }
 }
@@ -517,5 +548,67 @@ mod tests {
         assert_eq!(out.iter().map(|s| s.text.as_str()).collect::<String>(), text);
         assert_eq!(doors.len(), 4);
         assert_eq!(out.iter().filter(|s| s.link.is_some()).count(), 4);
+    }
+
+    /// What a page reads as, line by line, without its styles.
+    fn text_of(p: &Page) -> Vec<String> { p.lines.iter().map(|l| l.iter().map(|s| s.text.as_str()).collect::<String>()).collect() }
+
+    /// A mind can be followed from the pages: a house's page tells its mind, a realm's page tells how its ruling
+    /// house leans this year and opens that house, and a person's page tells why they hold their ambition and, for
+    /// a living hero, what their guild would have them do. What is told is what `State::explain` says.
+    #[test]
+    fn the_pages_tell_the_minds_behind_them() {
+        let (s, i) = world::engine::seed_state(3);
+        let mut st = State::new_world(120, 68, s, i);
+        st.run_years(150);
+        let names = Names::build(&st);
+        let k = (0..st.realms.len()).find(|&k| st.explain(MindOf::Realm(k)).is_some()).expect("no realm's house has a mind");
+        let h = st.chars[st.realms[k].ruler].house;
+
+        let realm = build(&st, Ref::Realm(k), &[], &names);
+        let lines = text_of(&realm);
+        let year = st.explain(MindOf::Realm(k)).unwrap();
+        let at = lines.iter().position(|l| l == "HOW ITS RULING HOUSE LEANS THIS YEAR").expect("the realm's page does not tell its mind");
+        assert_eq!(lines[at + 1], year.summary);
+        assert!(lines.iter().any(|l| l.contains(&year.leans)) && lines.iter().any(|l| l.contains(&year.sees)), "{lines:#?}");
+        let door = lines.iter().position(|l| l.starts_with("The doctrine behind this, and how it has changed, is on the page of ")).expect("no way from the realm to its house's mind");
+        assert!(realm.lines[door].iter().any(|s| s.link.is_some_and(|d| realm.doors[d] == vec![Ref::House(h)])), "the line names the house but does not open it");
+
+        let house = build(&st, Ref::House(h), &[], &names);
+        let lines = text_of(&house);
+        let doctrine = st.explain(MindOf::House(h)).unwrap();
+        let at = lines.iter().position(|l| l == "ITS MIND").expect("the house's page does not tell its mind");
+        assert_eq!(lines[at + 1], doctrine.summary);
+        for part in [&doctrine.leans, &doctrine.learnt.join(" "), &doctrine.also.join(" ")] { assert!(lines.iter().any(|l| l.contains(part.as_str())), "the house's page does not say: {part}"); }
+        assert!(lines.iter().any(|l| l.starts_with("What this is: A doctrine handed down the house's line.")));
+        // a house with no mind says so instead of saying nothing
+        if let Some(none) = (0..st.houses.len()).find(|&x| st.houses[x].mind.is_none()) {
+            assert!(text_of(&build(&st, Ref::House(none), &[], &names)).iter().any(|l| l.starts_with("It has none yet")));
+        }
+        // a house that took its mind from another opens that house
+        if let Some(cadet) = (0..st.houses.len()).find(|&x| st.houses[x].mind.as_ref().is_some_and(|m| m.lineage != NONE)) {
+            let from = st.houses[cadet].mind.as_ref().unwrap().lineage;
+            let page = build(&st, Ref::House(cadet), &[], &names);
+            let line = text_of(&page).iter().position(|l| l.starts_with("The mind it was copied from is on the page of ")).expect("no way to the mind it came from");
+            assert!(page.lines[line].iter().any(|s| s.link.is_some_and(|d| page.doors[d] == vec![Ref::House(from)])));
+        }
+
+        let c = (0..st.chars.len()).find(|&c| st.explain(MindOf::Person(c)).is_some()).expect("no one's ambition was chosen by a mind");
+        let lines = text_of(&build(&st, Ref::Person(c), &[], &names));
+        let why = st.explain(MindOf::Person(c)).unwrap();
+        let at = lines.iter().position(|l| l == "THEIR AMBITION, AND WHY").expect("the person's page does not tell why they hold their ambition");
+        assert_eq!(lines[at + 1], why.summary);
+        assert!(lines.iter().any(|l| l.contains(&why.why[0])), "{lines:#?}");
+        assert!(lines.iter().any(|l| l.contains(&format!("Why that ambition: {}", why.summary))), "the sheet does not carry the reason");
+
+        let hero = (0..st.chars.len()).find(|&c| st.explain(MindOf::Hero(c)).is_some()).expect("no living hero");
+        let lines = text_of(&build(&st, Ref::Person(hero), &[], &names));
+        let counsel = st.explain(MindOf::Hero(hero)).unwrap();
+        let at = lines.iter().position(|l| l == "WHAT THEIR GUILD WOULD HAVE THEM DO").expect("the hero's page does not tell their guild's counsel");
+        assert_eq!(lines[at + 1], counsel.summary);
+        assert!(lines.iter().any(|l| l.contains(&counsel.leans)));
+        // someone who is no hero is told nothing of a guild
+        let plain = (0..st.chars.len()).find(|&c| !st.chars[c].hero).unwrap();
+        assert!(!text_of(&build(&st, Ref::Person(plain), &[], &names)).iter().any(|l| l == "WHAT THEIR GUILD WOULD HAVE THEM DO"));
     }
 }
