@@ -406,20 +406,7 @@ impl State {
     #[allow(clippy::too_many_arguments)]
     pub fn new_realm(&mut self, people: usize, name: String, short: String, rank: &'static str, gov: &'static str, color: [u8; 3], place: String) -> usize {
         let id = self.realms.len();
-        self.realms.push(Realm { id, people, name, short, rank, gov, law: if people == 3 { "strongest" } else { "elective" }, color,
-            ruler: NONE, house: NONE, regnal: vec![], reigns: vec![], place, extinct: false, growth_mult: 1.0, tax_now: 0.06,
-            gold: 50.0, crown_law: 1, tolerant: true, expansionist: false, agenda: "unity", agenda_for: NONE, maa: vec![],
-                army_power: 0.0, garrison_bonus: 0.0, aggr: 1.0, reform: 0.0, agreement: 1.0, great_works: vec![], held: vec![], home_land: -1, known: vec![], overlord: NONE,
-                vassal_limit: 0.0, domain_limit: 0.0, over_vassals: 0.0, domain_penalty: 0.0, last_stand: false, security: 0.0,
-                realm_tier: 0, fear_until: 0, corrupt_seats: vec![], done: vec![], great: vec![], tax_relief: 0, regent: NONE, taken: 0, lost: 0, civil_wars: 0, physician: false,
-            parent: NONE, founded_year: self.year, ended: None, battle_mult: 1.0, warships: 4.0, ship_tier: 0, allies: vec![],
-            factions: vec![], faction_since: vec![], ultimatum_cooldown: vec![], council: [NONE; 6], council_for: NONE,
-            econ_distress: 0.0, corruption: 0.0, collect: 1.0, tax_mult: 1.0, surtax: 0.0, levy: 0.0, income: 0.0, real_gdp: 0.0,
-            credit: None, defaults: 0, rate: 0.0, money: 0.0, trade_val: 0.0, trade_net: 0.0, partners: 0,
-            trade_protectionist: false, last_forced: -99, last_default: -99, mint_skill: 0.0, sector_boost: [0.0; 7],
-            econ_prev_gdp: None, goods: vec![], market: vec![], treasury: vec![], soulstones: [0; 5], dragonbone: 0, potions: 0.0,
-                arms: 0.0, made: vec![], court: None, court_mod: 0.0, bodyguard: false, faith: people, persecuting: false, mods: vec![], parts: [0.0; 4], scrolls: [0.0; 11], scroll_power: 0.0,
-            top_scroll: 0, bound_share: 0.0, trade_shock: 0, dragons: 0, merchants: 6.0, blockaded: 0, colonies: 0, discoveries: vec![] });
+        self.realms.push(Realm::new(id, people, name, short, rank, gov, color, place, self.year));
         self.grow_tables();
         id
     }

@@ -14,10 +14,7 @@ const RETURN_SICK: f64 = 0.5;
 /// 10-20 in a hundred in 1361-62, 10-15 in 1369, 5-10 after).
 const RETURN_DEATHS: [(f64, f64); 3] = [(0.10, 0.20), (0.10, 0.15), (0.05, 0.10)];
 
-fn cap(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() { Some(f) => f.to_uppercase().collect::<String>() + c.as_str(), None => String::new() }
-}
+use crate::prose::cap;
 
 impl State {
     pub fn moods_year(&mut self) {

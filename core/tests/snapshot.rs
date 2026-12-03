@@ -1,0 +1,94 @@
+//! A world written whole and read back: the snapshot is the world, bit for bit, and a world opened from one grows on
+//! exactly as the world that was never closed.
+
+use _core::engine::seed_state;
+use _core::snapshot::{layout_hash, peek, SNAPSHOT_FORMAT};
+use _core::state::State;
+use serde_json::json;
+
+fn found(seed: u64, w: usize, h: usize) -> State {
+    let (s, i) = seed_state(seed);
+    State::new_world(w, h, s, i)
+}
+
+/// The layout of the snapshot for `SNAPSHOT_FORMAT`: the hash of the lists at the foot of `snapshot.rs`. A list
+/// changed without a new format number fails here, because snapshots already on players' disks would be read with
+/// the wrong lists. When the layout changes on purpose: raise `SNAPSHOT_FORMAT`, mark each new field
+/// `(since N = default)`, and store the new hash (printed on failure) here with it.
+const LAYOUT: (u32, u64) = (1, 737447910979199461);
+
+#[test]
+fn the_format_number_names_the_layout() {
+    assert_eq!((SNAPSHOT_FORMAT, layout_hash()), LAYOUT, "the snapshot's lists changed: raise SNAPSHOT_FORMAT, mark new fields `since`, and store this pair");
+}
+
+/// The proof the snapshot rests on. A world is run to a year, written, read back, and both the world that was never
+/// closed and the one read back are run on, with acts of the gods on the way. They must be the same world in every
+/// field: their snapshots are compared byte for byte, which covers all of `State`, and the two generators are
+/// compared by name. The straight run, never written at all, must be that world too.
+#[test]
+fn a_world_reopened_from_a_snapshot_runs_on_bit_for_bit() {
+    for (seed, w, h, first, then) in [(3u64, 120usize, 68usize, 40i64, 40i64), (7, 120, 68, 90, 60), (11, 96, 54, 150, 50), (6, 60, 30, 30, 30),
+                                      (1, 16, 16, 25, 25), (5, 240, 135, 30, 20), (2, 120, 68, 0, 30)] {
+        let mut kept = found(seed, w, h);
+        kept.run_years(first);
+        let bytes = kept.to_snapshot("the tag");
+        let (mut back, head) = State::from_snapshot(&bytes).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+        assert_eq!((head.year, head.rules, head.format, head.tag.as_str()), (first, _core::RULES_VERSION, SNAPSHOT_FORMAT, "the tag"));
+        assert_eq!(peek(&bytes).unwrap(), head);
+        // read back, it is the world that was written: the same bytes again, and the same generators
+        assert!(back.to_snapshot("the tag") == bytes, "seed {seed}: the world read back is not the world written");
+        assert_eq!((back.rng.state, back.rng.inc, back.mind_rng.state, back.mind_rng.inc), (kept.rng.state, kept.rng.inc, kept.mind_rng.state, kept.mind_rng.inc));
+        // both run on, the gods acting on both alike
+        let mut straight = found(seed, w, h);
+        straight.run_years(first);
+        for st in [&mut kept, &mut back, &mut straight] {
+            st.run_years(then / 2);
+            if let Some(k) = (0..st.realms.len()).find(|&k| !st.realms[k].extinct) {
+                let a = json!({"kid": k, "amount": 500.0});
+                let _ = st.god_act("grant_gold", a.as_object().unwrap());
+                let a = json!({"kid": k, "mult": 1.4, "years": 5});
+                let _ = st.god_act("set_harvest", a.as_object().unwrap());
+            }
+            st.run_years(then - then / 2);
+        }
+        assert_eq!((back.rng.state, back.mind_rng.state), (kept.rng.state, kept.mind_rng.state), "seed {seed}: the generators parted");
+        assert_eq!(back.log, kept.log, "seed {seed}: the chronicles parted");
+        assert!(back.to_snapshot("") == kept.to_snapshot(""), "seed {seed} at {w} x {h}: reopened at year {first} and run {then} more, it is not the world that was never closed");
+        assert!(straight.to_snapshot("") == kept.to_snapshot(""), "seed {seed}: writing a snapshot changed the world it was taken of");
+        assert!(back.check_invariants().is_ok());
+    }
+}
+
+/// A snapshot taken of a reopened world, reopened again: a world may pass through any number of saves.
+#[test]
+fn a_world_may_be_saved_and_reopened_many_times() {
+    let mut straight = found(9, 120, 68);
+    straight.run_years(60);
+    let mut st = found(9, 120, 68);
+    for _ in 0..6 {
+        st.run_years(10);
+        st = State::from_snapshot(&st.to_snapshot("")).unwrap().0;
+    }
+    assert!(st.to_snapshot("") == straight.to_snapshot(""));
+}
+
+/// Damage is found before a world is built from it: a cut file, a flipped bit anywhere, bytes that are no snapshot.
+#[test]
+fn a_damaged_snapshot_is_refused() {
+    let mut st = found(3, 96, 54);
+    st.run_years(12);
+    let bytes = st.to_snapshot("t");
+    assert!(State::from_snapshot(&bytes).is_ok());
+    assert!(State::from_snapshot(b"not a snapshot at all, only words").is_err());
+    assert!(State::from_snapshot(&[]).is_err());
+    for cut in [0, 7, 15, 16, 40, bytes.len() / 2, bytes.len() - 1] { assert!(State::from_snapshot(&bytes[..cut]).is_err(), "a snapshot cut at {cut} was read"); }
+    for at in [0, 9, 16, 17, 30, 200, bytes.len() / 3, bytes.len() / 2, bytes.len() - 1] {
+        let mut b = bytes.clone();
+        b[at] ^= 0x10;
+        assert!(State::from_snapshot(&b).is_err(), "a snapshot with byte {at} changed was read");
+    }
+    let mut longer = bytes.clone();
+    longer.push(0);
+    assert!(State::from_snapshot(&longer).is_err());
+}

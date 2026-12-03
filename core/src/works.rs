@@ -541,6 +541,6 @@ fn title_case(s: &str) -> String {
     s.split(' ').enumerate().map(|(i, w)| if i > 0 && SMALL.contains(&w) || i == 0 && w == "the" { w.to_string() } else { cap_first(w) }).collect::<Vec<_>>().join(" ")
 }
 
-fn cap_first(w: &str) -> String { let mut c = w.chars(); match c.next() { Some(f) => f.to_uppercase().collect::<String>() + c.as_str(), None => String::new() } }
+use crate::prose::cap as cap_first;
 
 pub fn sector_name(i: usize) -> &'static str { SECTORS.get(i).copied().unwrap_or("") }

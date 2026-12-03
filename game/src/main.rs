@@ -3,6 +3,8 @@
 //!     ageforge                                   the game
 //!     ageforge run --years 1000 --seed 7 --dir D  run without the interface (resumes the world in D if there is one;
 //!                                                --fresh starts it again, and only a folder holding a world is cleared)
+//!     ageforge stats A B                         compare two folders of worlds seed by seed, from their metrics.json
+//!     ageforge verify --dir D                    check a world's snapshot against its record (replays the record)
 
 mod books;
 mod events;
@@ -11,6 +13,7 @@ mod god;
 mod map;
 mod session;
 mod sheet;
+mod stats;
 mod ui;
 
 use std::io::Write;
@@ -23,7 +26,9 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let r = match args.get(1).map(|s| s.as_str()) {
         Some("run") => batch(&args),
-        Some("--help") | Some("-h") => { println!("ageforge                  play\nageforge run --years N --seed S --dir D [--fresh] [--width W --height H]"); Ok(()) }
+        Some("stats") => stats(&args),
+        Some("verify") => verify(&args),
+        Some("--help") | Some("-h") => { println!("ageforge                  play\nageforge run --years N --seed S --dir D [--fresh] [--width W --height H]\nageforge stats A B        compare two folders of worlds, seed by seed (B over A)\nageforge verify --dir D   check a world's snapshot against its record, by replaying the record"); Ok(()) }
         _ => ui::run(),
     };
     if let Err(e) = r {
@@ -34,6 +39,24 @@ fn main() {
 
 /// Print a progress line; a closed pipe (the output piped into `head`) is not a reason to stop the world.
 macro_rules! say { ($($t:tt)*) => { let _ = writeln!(std::io::stdout(), $($t)*); } }
+
+/// A world's snapshot checked against its record (`session::verify`).
+fn verify(args: &[String]) -> std::io::Result<()> {
+    let Some(dir) = arg(args, "--dir") else { return Err(std::io::Error::other("ageforge verify --dir D: the folder of a world")) };
+    let text = session::verify(&PathBuf::from(dir)).map_err(std::io::Error::other)?;
+    say!("{text}");
+    Ok(())
+}
+
+/// Two sets of worlds compared seed by seed (`stats::compare`): A is the set before a change, B the set after.
+fn stats(args: &[String]) -> std::io::Result<()> {
+    let (Some(a), Some(b)) = (args.get(2), args.get(3)) else {
+        return Err(std::io::Error::other("ageforge stats A B: two folders of worlds, each world grown by `ageforge run`"));
+    };
+    let text = stats::compare(&PathBuf::from(a), &PathBuf::from(b)).map_err(std::io::Error::other)?;
+    say!("{}", text.trim_end());
+    Ok(())
+}
 
 /// Years without the interface: the chronicle, the books, a map each century and a decade log.
 fn batch(args: &[String]) -> std::io::Result<()> {
@@ -57,7 +80,7 @@ fn batch(args: &[String]) -> std::io::Result<()> {
     }
     let s = if is_world && !fresh {
         let s = session::Session::load(&dir).map_err(std::io::Error::other)?;
-        say!("resumed at year {}", s.year_now.load(Ordering::SeqCst));
+        say!("resumed at year {}: {}", s.year_now.load(Ordering::SeqCst), session::lk(&s.opened));
         s
     } else {
         // Only a folder that holds a world is ever cleared, and only when --fresh asks for it. Anything else that
@@ -88,6 +111,7 @@ fn batch(args: &[String]) -> std::io::Result<()> {
         }
     }
     say!("stopped at year {}; outputs in {}", s.year_now.load(Ordering::SeqCst), dir.display());
+    s.settle();
     // A world that broke mid-run is a failure, not a finished run: scripts and CI must see it.
     if s.broken.load(Ordering::SeqCst) {
         let why = s.message.lock().map(|m| m.clone()).unwrap_or(None).unwrap_or_else(|| "the world broke".into());

@@ -638,6 +638,5 @@ pub struct Econ {
     pub distress: f64,
 }
 
-pub fn skill(name: &str) -> usize {
-    SKILLS.iter().position(|s| *s == name).expect("unknown skill")
-}
+/// A skill's index by its name (`power::skill_ix`, under the name this file has always used).
+pub use crate::power::skill_ix as skill;

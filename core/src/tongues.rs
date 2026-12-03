@@ -279,4 +279,4 @@ impl State {
     }
 }
 
-fn cap(s: &str) -> String { let mut c = s.chars(); match c.next() { Some(f) => f.to_uppercase().collect::<String>() + c.as_str(), None => String::new() } }
+use crate::prose::cap;

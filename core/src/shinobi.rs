@@ -422,6 +422,4 @@ impl State {
     }
 }
 
-fn title_case(s: &str) -> String {
-    s.split(' ').map(|w| { let mut c = w.chars(); match c.next() { Some(f) => f.to_uppercase().collect::<String>() + c.as_str(), None => String::new() } }).collect::<Vec<_>>().join(" ")
-}
+use crate::place_title as title_case;

@@ -234,3 +234,69 @@ fn nobody_is_wed_to_themself() {
     assert_eq!(st.chars[c].spouse, _core::people::NONE);
     st.run_years(3);
 }
+
+/// Between years the world holds together (`State::check_invariants`): ids in range, the living list and the
+/// towns-by-realm index whole, every living person in a realm that exists, no NaN in a population or a purse. Checked
+/// after every year, over several seeds and sizes, the smallest maps included.
+#[test]
+fn the_world_holds_together_every_year() {
+    for (seed, w, h, years) in [(1, 120, 68, 150), (4, 120, 68, 150), (7, 120, 68, 150), (13, 96, 54, 300), (3801, 96, 54, 60),
+                                (6, 60, 30, 80), (31, 60, 30, 80), (1, 16, 16, 60), (2, 240, 135, 40)] {
+        let (s, i) = seed_state(seed);
+        let mut st = State::new_world(w, h, s, i);
+        if let Err(e) = st.check_invariants() { panic!("seed {seed} at {w} x {h}, at the founding: {e}"); }
+        for _ in 0..years {
+            st.run_years(1);
+            if let Err(e) = st.check_invariants() { panic!("seed {seed} at {w} x {h}: {e}"); }
+        }
+    }
+}
+
+/// The acts of the gods leave a world that holds together once the next year has run.
+#[test]
+fn the_world_holds_together_after_the_acts_of_the_gods() {
+    let mut st = world(9, 10);
+    let mut r = Pcg64::from_state(0xface, 0xDA3E_39CB_94B9_5BDB);
+    for round in 0..40 {
+        for i in 0..15 {
+            let act = ACTS[(round * 15 + i) % ACTS.len()];
+            let mut a = Args::new();
+            let n = st.chars.len().max(st.realms.len()) as i64;
+            for _ in 0..r.integers(0, 6) {
+                let k = KEYS[r.integers(0, KEYS.len() as i64) as usize];
+                let v = match r.integers(0, 4) { 0 => json!(r.integers(0, n.max(1))), 1 => json!(r.integers(0, 6)), 2 => json!(-1), _ => json!("nonsense") };
+                a.insert(k.into(), v);
+            }
+            let _ = st.god_act(act, &a);
+        }
+        st.run_years(1);
+        if let Err(e) = st.check_invariants() { panic!("after round {round} of acts: {e}"); }
+    }
+}
+
+/// The check has teeth: each of these breaks one thing it promises, and each must be named.
+#[test]
+fn a_world_that_does_not_hold_together_is_caught() {
+    let fresh = || world(3, 12);
+    let broken: Vec<(&str, fn(&mut State))> = vec![
+        ("belongs to realm", |st| { let c = st.living[0]; st.chars[c].realm = st.realms.len() + 5; }),
+        ("living list", |st| { st.living.swap(0, 1); }),
+        ("living list", |st| { let c = st.living.remove(3); assert!(st.chars[c].alive); }),
+        ("not among that realm's towns", |st| { let t = st.towns.iter().position(|t| t.alive).unwrap(); let k = st.towns[t].realm; st.realm_towns[k].retain(|&x| x != t); }),
+        ("is of realm", |st| { let n = st.realms.len(); st.towns[0].realm = n; }),
+        ("people", |st| { let t = st.towns.iter().position(|t| t.alive).unwrap(); st.towns[t].pop = f64::NAN; }),
+        ("stands with", |st| { let t = st.towns.iter().position(|t| t.alive).unwrap(); st.towns[t].pop = -3.0; }),
+        ("gold", |st| { st.realms[0].gold = f64::INFINITY; }),
+        ("gold", |st| { let c = st.living[0]; st.chars[c].gold = f64::NAN; }),
+        ("carries id", |st| { st.towns[1].id = 0; }),
+        ("ruled by", |st| { st.realms[0].ruler = st.chars.len(); }),
+        ("table", |st| { st.relation.pop(); }),
+    ];
+    assert!(fresh().check_invariants().is_ok());
+    for (says, breaks) in broken {
+        let mut st = fresh();
+        breaks(&mut st);
+        let e = st.check_invariants().expect_err(says);
+        assert!(e.contains(says), "expected a word about `{says}`, got: {e}");
+    }
+}

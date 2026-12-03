@@ -143,7 +143,7 @@ fn living_everyone(st: &State) -> Vec<&Character> { st.chars.iter().filter(|c| i
 /// Write every book into `dir` (summary.md, realms.md, dynasties.md, legends.md, myths.md, world.md, magic.md, seas.md,
 /// pirates.md, society.md, works.md, dungeons.md, bestiary.md, calibration.md, minds.md).
 /// Every file a world writes at its top level. Clearing a world for a fresh start removes these and nothing else.
-pub const WRITTEN: [&str; 20] = ["chronicle.md", "details.md", "tracked.md", "meta.json.tmp", "summary.md", "dynasties.md", "realms.md",
+pub const WRITTEN: [&str; 23] = ["chronicle.md", "details.md", "tracked.md", "meta.json.tmp", "metrics.json", "world.snap", "world.snap.tmp", "summary.md", "dynasties.md", "realms.md",
     "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md", "dungeons.md", "bestiary.md", "society.md", "works.md",
     "calibration.md", "minds.md", "meta.json"];
 

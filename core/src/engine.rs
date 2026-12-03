@@ -151,6 +151,9 @@ impl State {
             { let t = Instant::now(); st.settle_books(); tick(&mut st.phase_times, "settle_books", t); }
             let people: f64 = st.towns.iter().filter(|t| t.alive).map(|t| t.pop).sum();
             st.pop_log.push(people);
+            // the whole-world check, in a debug build only: it reads the world and draws nothing
+            #[cfg(debug_assertions)]
+            if let Err(e) = st.check_invariants() { panic!("the world no longer holds together: {e}"); }
         }
     }
 
