@@ -211,7 +211,7 @@ def battle(realm, a, b):
         # the royal host is broken in the field: the crown must treat with the rising
         home = realm.by_id.get(getattr(win, "home", None))
         if home is not None and home.alive:
-            rebels_win(realm, win, home)
+            rebels_win(realm, win, home, routed=lose.name)
             return
     if win.side != "rebel" and lose.side != "rebel" and win.realm is not None:
         from .statecraft import battle_result
@@ -247,13 +247,15 @@ def siege(realm, a, t):
     realm.say(f"{a.name[0].upper() + a.name[1:]} takes {t.name} after a siege.", minor=not t.capital)
 
 
-def rebels_win(realm, a, t):
+def rebels_win(realm, a, t, routed=None):
+    """The crown must treat with a rising: it broke the royal host in the field (routed names the host) or took t by siege."""
     from .opinion import remember
     k = realm.kingdoms[a.rebel_of]
     r = realm.chars.get(k.ruler)
     k.tax_relief = realm.year + 20
     a.men = 0
-    realm.say(f"**The rising wins.** {a.name[0].upper() + a.name[1:]} takes {t.name}; {realm.who(r) if r else k.name} must grant "
+    deed = f"routs {routed}" if routed else f"takes {t.name}"
+    realm.say(f"**The rising wins.** {a.name[0].upper() + a.name[1:]} {deed}; {realm.who(r) if r else k.name} must grant "
               f"what the people demanded ({a.why}).")
     if r is not None:
         r.legitimacy = max(0.0, (r.legitimacy or 50) - 10)

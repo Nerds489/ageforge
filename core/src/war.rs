@@ -667,7 +667,7 @@ impl State {
         // 45 in 100 fall, so no rising ever won in the field.)
         if self.armies[win].rebel && lost_l > REBEL_ROUT * (self.armies[lose].men + lost_l) {
             let home = self.armies[win].home;
-            if home != NONE && self.towns[home].alive { self.rebels_win(win, home); return; }
+            if home != NONE && self.towns[home].alive { let host = self.armies[lose].name.clone(); self.rebels_win(win, home, Some(host)); return; }
         }
         if !self.armies[win].rebel && !self.armies[lose].rebel && self.armies[win].realm != NONE {
             let (wr, lr) = (self.armies[win].realm, self.armies[lose].realm);
@@ -683,7 +683,7 @@ impl State {
         self.armies[ai].siege += 25.0 * p / (hold * 10.0) * (1.0 + 0.5 * mages);
         if self.armies[ai].siege < 100.0 { return; }
         self.armies[ai].siege = 0.0;
-        if self.armies[ai].rebel { self.rebels_win(ai, t); return; }
+        if self.armies[ai].rebel { self.rebels_win(ai, t, None); return; }
         let old = self.towns[t].realm;
         self.towns[t].occupied_by = k;
         let loot = self.towns[t].wealth * 0.4;
@@ -697,13 +697,16 @@ impl State {
         self.say(text, minor);
     }
 
-    fn rebels_win(&mut self, ai: usize, t: usize) {
+    /// The crown must treat with a rising: it broke the royal host in the field (`routed` names the host) or took
+    /// the town `t` by siege.
+    fn rebels_win(&mut self, ai: usize, t: usize, routed: Option<String>) {
         let k = self.armies[ai].rebel_of;
         let r = self.realms[k].ruler;
         self.realms[k].tax_relief = self.year + 20;
         self.armies[ai].men = 0.0;
         let who = if r != NONE { self.who(r) } else { self.realms[k].name.clone() };
-        let text = format!("**The rising wins.** {} takes {}; {who} must grant what the people demanded ({}).", cap1(&self.armies[ai].name), self.towns[t].name, self.armies[ai].why);
+        let deed = match routed { Some(host) => format!("routs {host}"), None => format!("takes {}", self.towns[t].name) };
+        let text = format!("**The rising wins.** {} {deed}; {who} must grant what the people demanded ({}).", cap1(&self.armies[ai].name), self.armies[ai].why);
         self.say(text, false);
         if r != NONE { let l = self.chars[r].legitimacy.unwrap_or(50.0); self.chars[r].legitimacy = Some((l - 10.0).max(0.0)); }
         let home = self.armies[ai].home;
