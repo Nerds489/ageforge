@@ -139,6 +139,10 @@ the keyboard.
 | `Space` | run with no end set, until something you have chosen to stop for happens; `Space` again stops it |
 | `Esc` | stop a run at the end of the current year |
 | `n` | choose what stops a watched run |
+| `-` / `+` (or `=`) | slow time down or speed it up: full speed, 20, 10, 4 or 2 years a second, a year a second, a year every 2 seconds or every 5 |
+
+The pace can change while years run, and the status bar shows it when time runs slower than full speed. It changes only
+how long you wait: a world grows the same years at any pace.
 
 While years run, the news desk's vital signs update every year and the newest headline shows beside the progress
 bar. When `Space` stops a run by itself, it says why. You can stop a watched run when:

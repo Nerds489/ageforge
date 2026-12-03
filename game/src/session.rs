@@ -17,7 +17,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Once};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -109,6 +109,19 @@ pub fn clear_world_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 pub const PRESETS: [i64; 9] = [1, 5, 10, 50, 100, 200, 300, 500, 1000];
+/// The paces time can run at: the least a year may take, in milliseconds. The first is full speed, as fast as the
+/// machine grows the world. A pace changes only how long the player waits, never what happens: the years are the same.
+pub const PACES: [u64; 8] = [0, 50, 100, 250, 500, 1000, 2000, 5000];
+
+/// The pace at index `i` of `PACES`, in words.
+pub fn pace_words(i: usize) -> String {
+    match PACES[i.min(PACES.len() - 1)] {
+        0 => "full speed".into(),
+        ms if ms < 1000 => format!("{} years a second", 1000 / ms),
+        1000 => "a year a second".into(),
+        ms => format!("a year every {} seconds", ms / 1000),
+    }
+}
 pub const SIZES: [(&str, usize, usize); 3] = [("Small (240 x 135)", 240, 135), ("Standard (480 x 270)", 480, 270), ("Huge (640 x 360)", 640, 360)];
 
 #[derive(Clone)]
@@ -147,6 +160,8 @@ pub struct Session {
     pub desk: Mutex<crate::news::Desk>,
     /// The run in progress has no end set: it stops when something ticked on the desk happens.
     pub watching: AtomicBool,
+    /// How fast time runs: an index into `PACES`. It may change while years run, and the next year keeps to it.
+    pub pace: AtomicUsize,
 }
 
 /// A world being opened: how far the replay of its record has come, and the way to call it off. The replay itself is
@@ -350,7 +365,7 @@ impl Session {
         let year = st.year;
         let keys: Option<Vec<String>> = meta["watch"].as_array().map(|a| a.iter().filter_map(|k| k.as_str().map(String::from)).collect());
         let desk = crate::news::Desk { watch: keys.map(|k| crate::news::Watch::from_keys(&k)).unwrap_or_default(), ..Default::default() };
-        Arc::new(Session { desk: Mutex::new(desk), watching: AtomicBool::new(false),
+        Arc::new(Session { desk: Mutex::new(desk), watching: AtomicBool::new(false), pace: AtomicUsize::new(0),
                            dir, meta: Mutex::new(meta), world: Mutex::new(st), events: Mutex::new(vec![]), ev_index: Mutex::new(0),
                            running: AtomicBool::new(false), stop: AtomicBool::new(false), done: AtomicI64::new(0), total: AtomicI64::new(0),
                            year_now: AtomicI64::new(year), message: Mutex::new(None), broken: AtomicBool::new(false), want_view: AtomicBool::new(false), books_stale: AtomicBool::new(false),
@@ -578,6 +593,7 @@ impl Session {
             lk(&s.desk).stopped_for = None;
             for n in 0..years {
                 if s.stop.load(Ordering::SeqCst) { break; }
+                let began = Instant::now();
                 let mut st = lk(&s.world);
                 // The guard lives outside the closure, so a panic inside it neither poisons the lock nor kills the thread.
                 let year = st.year + 1;
@@ -599,6 +615,10 @@ impl Session {
                 s.done.store(n + 1, Ordering::SeqCst);
                 let asked = Instant::now();
                 while s.want_view.load(Ordering::SeqCst) && asked.elapsed() < std::time::Duration::from_millis(250) { thread::sleep(std::time::Duration::from_millis(2)); }
+                // a slower pace: the year is held until its time is up, and a stop or a change of pace is seen at once
+                while !s.stop.load(Ordering::SeqCst) && began.elapsed() < Duration::from_millis(PACES[s.pace.load(Ordering::SeqCst).min(PACES.len() - 1)]) {
+                    thread::sleep(Duration::from_millis(10));
+                }
                 if saved.elapsed() >= SAVE_EVERY { s.save(); saved = Instant::now(); }
                 if snapped.elapsed() >= SNAPSHOT_EVERY {
                     // the record first: a snapshot ahead of the record on disk would be set aside on opening
@@ -723,6 +743,32 @@ fn now_text() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A slower pace holds each year to its time, and the world grown is the same at any pace.
+    #[test]
+    fn a_slower_pace_holds_each_year_and_changes_nothing() {
+        let dir = std::env::temp_dir().join(format!("ageforge-pace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        let fast = Session::create(&a, "fast", 8, 96, 54).unwrap();
+        fast.advance(4, false);
+        wait(&fast);
+        let slow = Session::create(&b, "slow", 8, 96, 54).unwrap();
+        slow.pace.store(2, Ordering::SeqCst); // 100 ms a year
+        let t = Instant::now();
+        slow.advance(4, false);
+        wait(&slow);
+        assert!(t.elapsed() >= Duration::from_millis(400), "four years at 100 ms each took {:?}", t.elapsed());
+        let pop = |s: &Arc<Session>| { let st = lk(&s.world); (st.year, st.towns.iter().map(|t| t.pop).sum::<f64>().to_bits()) };
+        assert_eq!(pop(&fast), pop(&slow), "the pace changed the world");
+        assert_eq!(pace_words(0), "full speed");
+        assert_eq!(pace_words(3), "4 years a second");
+        assert_eq!(pace_words(5), "a year a second");
+        assert_eq!(pace_words(7), "a year every 5 seconds");
+        drop(fast);
+        drop(slow);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     fn wait(s: &Arc<Session>) { while s.running.load(Ordering::SeqCst) { std::thread::sleep(std::time::Duration::from_millis(20)); } }
 
