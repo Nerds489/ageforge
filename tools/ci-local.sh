@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Each check is a function that `step` calls by name, which shellcheck cannot follow.
+# shellcheck disable=SC2329
 # Run here what CI runs (.github/workflows/ci.yml), before pushing: the same commands, in the same order.
 #
 #     tools/ci-local.sh               every job CI runs on a push: rust, tables, scripts
