@@ -126,6 +126,17 @@ fn every_refusal_exits_1_says_why_and_changes_nothing() {
     let barren = s.world("barren");
     refused(&run(&barren, 24, 1, (16, 16), &[]), "no land");
     assert!(!barren.exists(), "a world that could not be founded left a folder behind");
+    // numbers that are not numbers, or below their floor, and a flag with nothing after it: refused, not guessed
+    let numbers = s.world("numbers");
+    let d = numbers.to_str().unwrap();
+    refused(&ageforge(&["run", "--years", "abc", "--dir", d]), "--years abc: that is not a whole number");
+    refused(&ageforge(&["run", "--years", "-5", "--dir", d]), "--years -5: it must be 0 or more");
+    refused(&ageforge(&["run", "--seed", "x", "--dir", d]), "--seed x");
+    refused(&ageforge(&["run", "--dir", d, "--years"]), "--years needs a number");
+    assert!(!numbers.exists(), "a refused number left a folder behind");
+    // a command there is no such thing as, and the game with no terminal to draw in
+    refused(&ageforge(&["fly"]), "fly: there is no such command");
+    refused(&ageforge(&[]), "needs a terminal");
     // a file where the folder should be
     let file = s.0.join("a-file");
     fs::write(&file, "mine").unwrap();

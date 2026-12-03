@@ -24,6 +24,18 @@ use std::sync::atomic::Ordering;
 
 fn arg(args: &[String], name: &str) -> Option<String> { args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned()) }
 
+/// A number given on the command line: its default when the flag is absent, and a refusal, never a guess, when the
+/// flag is there with no value, a value that is not a number, or one below `min`.
+fn num<T: std::str::FromStr + PartialOrd + std::fmt::Display + Copy>(args: &[String], name: &str, default: T, min: T) -> std::io::Result<T> {
+    let Some(i) = args.iter().position(|a| a == name) else { return Ok(default) };
+    let Some(v) = args.get(i + 1) else { return Err(std::io::Error::other(format!("{name} needs a number after it"))) };
+    match v.parse::<T>() {
+        Ok(n) if n >= min => Ok(n),
+        Ok(_) => Err(std::io::Error::other(format!("{name} {v}: it must be {min} or more"))),
+        Err(_) => Err(std::io::Error::other(format!("{name} {v}: that is not a whole number"))),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let r = match args.get(1).map(|s| s.as_str()) {
@@ -31,7 +43,13 @@ fn main() {
         Some("stats") => stats(&args),
         Some("verify") => verify(&args),
         Some("--help") | Some("-h") => { println!("ageforge                  play\nageforge run --years N --seed S --dir D [--fresh] [--width W --height H]\nageforge stats A B        compare two folders of worlds, seed by seed (B over A)\nageforge verify --dir D   check a world's snapshot against its record, by replaying the record"); Ok(()) }
-        _ => ui::run(),
+        None => {
+            use std::io::IsTerminal;
+            if std::io::stdout().is_terminal() && std::io::stdin().is_terminal() { ui::run() } else {
+                Err(std::io::Error::other("the game needs a terminal to draw in; without one, use `ageforge run` (see `ageforge --help`)"))
+            }
+        }
+        Some(other) => Err(std::io::Error::other(format!("{other}: there is no such command (see `ageforge --help`)"))),
     };
     if let Err(e) = r {
         eprintln!("ageforge: {e}");
@@ -62,10 +80,10 @@ fn stats(args: &[String]) -> std::io::Result<()> {
 
 /// Years without the interface: the chronicle, the books, a map each century and a decade log.
 fn batch(args: &[String]) -> std::io::Result<()> {
-    let years: i64 = arg(args, "--years").and_then(|v| v.parse().ok()).unwrap_or(1000);
-    let seed: u64 = arg(args, "--seed").and_then(|v| v.parse().ok()).unwrap_or(1);
-    let width: usize = arg(args, "--width").and_then(|v| v.parse().ok()).unwrap_or(480);
-    let height: usize = arg(args, "--height").and_then(|v| v.parse().ok()).unwrap_or(270);
+    let years: i64 = num(args, "--years", 1000, 0)?;
+    let seed: u64 = num(args, "--seed", 1, 0)?;
+    let width: usize = num(args, "--width", 480, 0)?;
+    let height: usize = num(args, "--height", 270, 0)?;
     let dir = PathBuf::from(arg(args, "--dir").unwrap_or_else(|| "realm_run".into()));
     let fresh = args.iter().any(|a| a == "--fresh");
     if !(16..=4096).contains(&width) || !(16..=4096).contains(&height) {
