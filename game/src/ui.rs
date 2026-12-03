@@ -24,7 +24,7 @@ use crate::god;
 use crate::kit::*;
 use crate::pages::{self, Ref};
 use crate::news::{self, Letter, Weight};
-use crate::session::{list_worlds, lk, Opening, Session, CANCELLED, PRESETS, SIZES};
+use crate::session::{list_worlds, lk, pace_words, Opening, Session, CANCELLED, PACES, PRESETS, SIZES};
 
 /// Under this the screens are not drawn at all: a notice says so (thirteen buttons need the width, the home screen and
 /// the dialogs the height).
@@ -307,6 +307,8 @@ impl App {
             match k.code {
                 KeyCode::Char(c @ '1'..='9') => { self.press(&format!("fwd{}", PRESETS[(c as u8 - b'1') as usize])); return; }
                 KeyCode::Char('g') => { self.press("god"); return; }
+                // the pace of time: - slows it, = or + quickens it, while years run or before
+                KeyCode::Char(c @ ('-' | '=' | '+')) => { self.set_pace(if c == '-' { 1 } else { -1 }); return; }
                 KeyCode::Char('l') => { self.open_news(false); return; }
                 KeyCode::Char('n') => { self.open_news(true); return; }
                 // Space watches (or stops the run), unless a button has the focus: there it presses the button
@@ -448,6 +450,16 @@ impl App {
     fn realm_of_row(&self, rows: &[Vec<String>], id: &str) -> Vec<Ref> {
         let (Some(row), Some((_, names))) = (rows.get(self.ui.cursor_of(id)), &self.names) else { return vec![] };
         names.realms_named(row.first().map(|s| s.as_str()).unwrap_or(""))
+    }
+
+    /// Step the pace of time: +1 is slower, -1 quicker, within `PACES`.
+    fn set_pace(&mut self, step: i64) {
+        let Some(s) = self.s.clone() else { return };
+        let now = s.pace.load(Ordering::SeqCst) as i64;
+        let next = (now + step).clamp(0, PACES.len() as i64 - 1) as usize;
+        s.pace.store(next, Ordering::SeqCst);
+        let edge = if next as i64 == now { if step > 0 { " (the slowest)" } else { " (the fastest)" } } else { "" };
+        notify(&mut self.toasts, format!("Time runs at {}{edge}.", pace_words(next)), false);
     }
 
     fn world_act(&mut self, act: Act) {
@@ -942,6 +954,7 @@ impl App {
         f.buffer_mut().set_line(status.x + 1, status.y, &Line::from(vec![
             Span::styled(format!("{}{ended}", s.name()), Style::default().fg(TEXT).bg(BOOST).add_modifier(Modifier::BOLD)),
             Span::styled(format!("   Year {year}   "), Style::default().fg(if running_now { ACCENT } else { TEXT }).bg(BOOST).add_modifier(Modifier::BOLD)),
+            Span::styled(match s.pace.load(Ordering::SeqCst) { 0 => String::new(), p => format!("{}   ", pace_words(p)) }, Style::default().fg(WARNING).bg(BOOST)),
             Span::styled(self.views.status.clone(), Style::default().fg(TEXT).bg(BOOST))]), area.width.saturating_sub(2));
         // the controls
         let labels: Vec<String> = PRESETS.iter().map(|n| format!("+{n}y")).collect();
@@ -982,8 +995,8 @@ impl App {
         let space = ("space", if watching { "Stop" } else if running_now { "stop" } else { "watch" });
         let keys: &[(&str, &str)] = if !self.trail.is_empty() { &[("enter", "open"), ("esc", "back"), ("↑↓ Home End", "line"), space, (news, "news"), ("^q", "Quit")] }
                                     else if self.tab == 1 && !running_now { &[("enter", "open"), ("[ ] { }", "decade century"), space, (news, "news"), ("^q", "Quit"), ("←→", "tabs")] }
-                                    else if running_now { &[("esc", "Stop"), space, (news, "news"), ("←→", "tabs"), ("^q", "Quit"), ("tab", "pane"), ("↑↓ Home End", "scroll")] }
-                                    else { &[("1-9", "advance"), space, (news, "news"), ("←→", "tabs"), ("^g", "God"), ("^q", "Quit"), ("tab", "pane")] };
+                                    else if running_now { &[("esc", "Stop"), space, ("- +", "pace"), (news, "news"), ("←→", "tabs"), ("^q", "Quit"), ("↑↓ Home End", "scroll")] }
+                                    else { &[("1-9", "advance"), space, ("- +", "pace"), (news, "news"), ("←→", "tabs"), ("^g", "God"), ("^q", "Quit"), ("tab", "pane")] };
         footer(f, Rect { y: area.y + area.height - 1, height: 1, ..area }, keys);
     }
 
