@@ -136,6 +136,18 @@ Systems added after the port live only in the Rust world; the Python engine has 
   every median sits in its historical range: growth 0.37-0.57% a year, food per head 0.985, 4.9% of people in towns of
   over 10,000. The Python twin keeps the old rules, so the reference check reports these measures as changed.
 
+- Markets (`goods.rs`, `trade.rs`; rules 5 still, snapshot format 3): every living town is a market for 27 goods
+  (`goods::GOODS`: a table of this crate's own, not generated from the Python data). Each year a seller asks its
+  price, word of what a good would cost landed is told four times along the open roads, quays and sea lanes, and
+  each town short of a good buys from the cheapest seller it has heard of, up to eight links away, over two
+  seasons. A seller is priced on its own want and the want of every town that sent to it, and prices move a third
+  of the way to the year's each year. **The markets are dark:** they are called from `town_year` after the realm's
+  carts and before the towns eat, they draw no random number and they write only `State.trade`, so the golden
+  fingerprint did not move and the rules version did not rise. Each effect on the world (money, strategic supply,
+  food, comforts, coin, the chronicle, leagues, plague along the lanes) is to be a rules version of its own.
+  Trade is built in Rust only, by the operator's decision of 3 December 2026: the Python twin has no markets and
+  is not to be given them, so the reference check has nothing to set these beside.
+
 ## Python bugs found while porting
 
 The Rust world fixed these in rules 3; the Python reference still has them, so its numbers for them are the old

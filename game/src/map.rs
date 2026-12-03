@@ -68,6 +68,11 @@ impl Canvas {
     fn set(&mut self, x: i64, y: i64, c: [u8; 3]) {
         if x >= 0 && y >= 0 && (x as usize) < self.w && (y as usize) < self.h { self.px[y as usize * self.w + x as usize] = c; }
     }
+    /// A straight line, one pixel wide.
+    fn line(&mut self, a: (i64, i64), b: (i64, i64), c: [u8; 3]) {
+        let steps = (b.0 - a.0).abs().max((b.1 - a.1).abs()).max(1);
+        for i in 0..=steps { self.set(a.0 + (b.0 - a.0) * i / steps, a.1 + (b.1 - a.1) * i / steps, c); }
+    }
     fn rect(&mut self, x0: i64, y0: i64, x1: i64, y1: i64, fill: [u8; 3], edge: Option<[u8; 3]>) {
         for y in y0..=y1 { for x in x0..=x1 {
             let on_edge = x == x0 || x == x1 || y == y0 || y == y1;
@@ -133,6 +138,14 @@ pub fn write_png(st: &State, path: &Path, seed: u64) -> std::io::Result<()> {
         let (x, y) = at(l.center);
         cv.text(x - 20, y, &l.name.to_uppercase(), [250, 250, 250], 2);
     }
+    // the busiest lanes of the year, under the towns: a line from the seller to the buyer, coloured by the kind of good
+    for l in st.trade.lanes.iter().rev() {
+        let (Some(a), Some(b)) = (st.towns.get(l.from), st.towns.get(l.to)) else { continue };
+        let c = match world::goods::GOODS.get(l.good as usize).map(|d| d.class) {
+            Some(world::goods::Class::Food) => [230, 210, 120], Some(world::goods::Class::Luxury) => [220, 130, 220], Some(world::goods::Class::Strategic) => [230, 90, 90],
+            Some(world::goods::Class::Arcane) => [120, 200, 255], Some(world::goods::Class::Made) => [200, 200, 200], _ => [150, 200, 150] };
+        cv.line(at(a.pos), at(b.pos), c);
+    }
     for t in st.towns.iter().filter(|t| t.alive) {
         let (x, y) = at(t.pos);
         let rad = 1.5 + t.pop.sqrt() / 20.0;
@@ -174,7 +187,10 @@ pub fn write_png(st: &State, path: &Path, seed: u64) -> std::io::Result<()> {
 pub struct TermCell { pub top: [u8; 3], pub bottom: [u8; 3], pub symbol: Option<(char, [u8; 3])> }
 
 /// The map fitted to `cols` by `rows` terminal cells, two map rows to a cell (half blocks).
-pub fn terminal(st: &State, cols: usize, rows: usize) -> Vec<Vec<TermCell>> {
+///
+/// When a good is chosen on the Trade tab its markets are marked: `$` where it is sold from, `!` where less than
+/// half the want of it is met. Seats, hosts and monsters are drawn over them.
+pub fn terminal(st: &State, cols: usize, rows: usize, good: Option<usize>) -> Vec<Vec<TermCell>> {
     let (h, w) = (st.map.h, st.map.w);
     let cells = cell_colors(st);
     let sx = w.div_ceil(cols.max(1)).max(1);
@@ -186,6 +202,12 @@ pub fn terminal(st: &State, cols: usize, rows: usize) -> Vec<Vec<TermCell>> {
         let (r, c) = (p.0 / (2 * sy), p.1 / sx);
         if r < nr && c < nc { out[r][c].symbol = Some((ch, col)); }
     };
+    if let Some(g) = good.filter(|&g| g < world::goods::G) {
+        for m in st.trade.markets.iter().filter(|m| st.towns.get(m.town).is_some_and(|t| t.alive)) {
+            if m.sold.0[g] > 0.0 { mark(st.towns[m.town].pos, '$', [120, 230, 120]); }
+            else if m.demand.0[g] > 0.0 && m.supply.0[g] < 0.5 { mark(st.towns[m.town].pos, '!', [255, 120, 90]); }
+        }
+    }
     for a in &st.armies { mark(a.pos, '⚔', [255, 255, 255]); }
     for m in st.monsters.iter().filter(|m| m.alive && matches!(m.kind, "dragon" | "calamity" | "demon")) {
         mark(m.pos, if m.kind == "calamity" { '✸' } else if m.kind == "dragon" { '▲' } else { '◆' }, if m.kind == "calamity" { [255, 60, 60] } else { [255, 140, 40] });

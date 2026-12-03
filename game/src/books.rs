@@ -140,10 +140,10 @@ fn living_everyone(st: &State) -> Vec<&Character> { st.chars.iter().filter(|c| i
 // ---------------------------------------------------------------- entry point
 
 /// Write every book into `dir` (summary.md, realms.md, dynasties.md, legends.md, myths.md, world.md, magic.md, seas.md,
-/// pirates.md, society.md, works.md, dungeons.md, bestiary.md, calibration.md, minds.md).
+/// pirates.md, trade.md, society.md, works.md, dungeons.md, bestiary.md, calibration.md, minds.md).
 /// Every file a world writes at its top level. Clearing a world for a fresh start removes these and nothing else.
-pub const WRITTEN: [&str; 23] = ["chronicle.md", "details.md", "tracked.md", "meta.json.tmp", "metrics.json", "world.snap", "world.snap.tmp", "summary.md", "dynasties.md", "realms.md",
-    "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md", "dungeons.md", "bestiary.md", "society.md", "works.md",
+pub const WRITTEN: [&str; 24] = ["chronicle.md", "details.md", "tracked.md", "meta.json.tmp", "metrics.json", "world.snap", "world.snap.tmp", "summary.md", "dynasties.md", "realms.md",
+    "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md", "trade.md", "dungeons.md", "bestiary.md", "society.md", "works.md",
     "calibration.md", "minds.md", "meta.json"];
 
 /// True for a map the game draws: `latest.png` or `year-NNNNN.png`.
@@ -163,6 +163,7 @@ pub fn write_all(st: &State, dir: &Path, seed: u64) -> std::io::Result<()> {
     write(dir, "dungeons.md", &dungeons_book(st))?;
     write(dir, "seas.md", &seas_book(st))?;
     write(dir, "pirates.md", &pirates_book(st))?;
+    write(dir, "trade.md", &trade_book(st))?;
     write(dir, "society.md", &society_book(st))?;
     write(dir, "works.md", &works_book(st))?;
     write(dir, "realms.md", &realms_book(st))?;
@@ -581,6 +582,43 @@ fn seas_book(st: &State) -> Vec<String> {
     l.extend(["".into(), format!("## Naval battles ({})", st.naval_battles.len()), "".into()]);
     let from = st.naval_battles.len().saturating_sub(40);
     for (y, where_, w, lo, ws, ls) in &st.naval_battles[from..] { l.push(format!("- Year {y}: {w} over {lo} at {where_} ({ws} against {ls})")); }
+    l
+}
+
+/// The markets' book: the goods and what they cost through the ages, the busiest lanes, and what each realm sells.
+fn trade_book(st: &State) -> Vec<String> {
+    use world::goods::{G, GOODS};
+    let t = &st.trade;
+    let price = crate::sheet::price;
+    let mut l: Vec<String> = vec!["# Trade".into(), "".into()];
+    if t.markets.is_empty() { l.push("No market has opened yet.".into()); return l; }
+    l.extend([format!("{} A price is in gold for a thousand loads; a load of food feeds one person for a year.", crate::sheet::trade_head(st)), "".into(),
+              "Every town is a market. Each year word travels the roads and the seas of what a good would cost landed, and each town short of it sends to the cheapest seller it has heard of, as far as eight links away.".into(), "".into(),
+              "## The goods".into(), "".into(), "| Good | Kind | Price | Base | Cheapest at | Dearest at | Made | Sold on | Want met |".into(), "|---|---|---|---|---|---|---|---|---|".into()]);
+    for row in crate::sheet::goods_rows(st, None) { l.push(format!("| {} | {} | {} | {} | {} | {} | {} | {} | {} |", row[0], row[1], row[2], row[3], row[5], row[6], row[7], row[8], row[9])); }
+    // prices through the ages: the rings, the oldest kept first
+    let traded: Vec<usize> = (0..G).filter(|&g| t.want.0[g] > 0.0 || t.made.0[g] > 0.0).collect();
+    for (ring, every, what) in [(3usize, 1000i64, "millennium"), (2, 100, "century"), (1, 10, "decade")] {
+        let Some(h) = t.hist.get(ring).filter(|h| h.len() > 1) else { continue };
+        let last = st.year - st.year.rem_euclid(every);
+        let shown: Vec<(i64, &world::goods::Goods)> = h.iter().enumerate().map(|(i, x)| (last - (h.len() - 1 - i) as i64 * every, x)).rev().take(12).collect::<Vec<_>>().into_iter().rev().collect();
+        l.extend(["".into(), format!("## Prices by {what}"), "".into(), format!("| Good | {} |", shown.iter().map(|x| format!("{}", x.0)).collect::<Vec<_>>().join(" | ")),
+                  format!("|---|{}", "---|".repeat(shown.len()))]);
+        for &g in &traded { l.push(format!("| {} | {} |", GOODS[g].name, shown.iter().map(|x| price(x.1 .0[g])).collect::<Vec<_>>().join(" | "))); }
+    }
+    l.extend(["".into(), format!("## The busiest lanes of year {}", st.year), "".into(), "| From | To | By | Good | Loads | Worth | Tolls | Lost |".into(), "|---|---|---|---|---|---|---|---|".into()]);
+    for row in crate::sheet::lane_rows(st, None).iter().take(40) { l.push(format!("| {} |", row.join(" | "))); }
+    l.extend(["".into(), "## The great markets".into(), "".into(), "| Town | Realm | Worth of what entered it | Sells most | Lacks most |".into(), "|---|---|---|---|---|".into()]);
+    let mut great: Vec<&world::trade::Market> = t.markets.iter().filter(|m| m.through > 0.0 && m.town < st.towns.len()).collect();
+    great.sort_by(|a, b| b.through.total_cmp(&a.through).then(a.town.cmp(&b.town)));
+    for m in great.iter().take(15) {
+        let sells = (0..G).filter(|&g| m.sold.0[g] > 0.0).max_by(|&a, &b| (m.sold.0[a] * m.price.0[a]).total_cmp(&(m.sold.0[b] * m.price.0[b])).then(b.cmp(&a)));
+        let lacks = (0..G).filter(|&g| m.demand.0[g] > 0.0 && m.supply.0[g] < 0.6).min_by(|&a, &b| m.supply.0[a].total_cmp(&m.supply.0[b]).then(a.cmp(&b)));
+        let name = |g: Option<usize>| g.map(|g| GOODS[g].name).unwrap_or("-");
+        l.push(format!("| {} | {} | {:.1} | {} | {} |", st.towns[m.town].name, st.realms[st.towns[m.town].realm].name, 10.0 * m.through, name(sells), name(lacks)));
+    }
+    l.extend(["".into(), "## The realms".into(), "".into(), "| Realm | Sold abroad | Bought abroad | Balance | Customs | Freight | Chief export | Chief import | Lacks |".into(), "|---|---|---|---|---|---|---|---|---|".into()]);
+    for row in crate::sheet::trade_rows(st) { l.push(format!("| {} |", row.join(" | "))); }
     l
 }
 

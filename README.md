@@ -67,6 +67,10 @@ its people can spare.
 - **Coin:** coin is gold, from mines and trade surpluses. A crown that overspends borrows, raises taxes, seizes the
   merchants' gold or defaults.
 - **Trade:** it grows from border markets to coastal shipping to a world market.
+- **Markets:** every town is a market for twenty-seven goods, from grain, salt and timber to silk, mana crystals
+  and dragonbone. Each has a price in every town. A town short of a good sends for it along roads and sea lanes
+  to the cheapest seller it has heard of, as far as eight links away, and wars, sieges, blockades, pirates and
+  tolls stand in the way. For now the markets are kept and shown but change nothing else in the world.
 - **Rule:** rulers manage all of it through stewards, buildings, court officers and poor relief, and a realm that is
   badly run pays for it.
 
@@ -193,6 +197,11 @@ A mouse works too. Click a row to put the cursor on it, and click it again to op
 | **Map** | the world, its realms and its towns |
 | **Books** | the books the world has written about itself (see below) |
 | **Minds** | each guild, ruling house and people: what it sees, what it leans towards and why, what it has learnt |
+| **Trade** | every good's price, where it is cheapest and dearest, the busiest lanes, and what each realm sells, buys and lacks |
+
+On the **Trade** tab, choose a good at the top left to see every town's price for it, the lanes it travels and its
+price through the ages. The **Map** tab then marks the towns that sell it (`$`) and the towns that go without (`!`).
+A town's page has a **MARKET** section and a realm's a **TRADE** section.
 
 ### Pages
 
@@ -272,7 +281,7 @@ its chronicle tells.
 
 ### The books
 
-Every world writes eighteen books:
+Every world writes nineteen books:
 
 | Book | Tells |
 |---|---|
@@ -292,6 +301,7 @@ Every world writes eighteen books:
 | `dungeons.md` | the dungeons and their bosses |
 | `seas.md` | fleets, colonies and the sea |
 | `pirates.md` | the pirates and their careers |
+| `trade.md` | the goods and their prices through the ages, the busiest lanes, the great markets and each realm's trade |
 | `minds.md` | the minds in plain words: what each sees, leans towards and has learnt |
 | `calibration.md` | the world's numbers beside the historical record |
 
@@ -367,7 +377,7 @@ The tests check that:
   or across two.
 - **Snapshots:** a world reopened from its snapshot and run on is the same, byte for byte, as one that was never
   closed. The snapshot's layout is pinned, so changing it without a new format number fails.
-- **Books:** the eighteen books of a short world are pinned by hash under the rules version, so any change to what a
+- **Books:** the nineteen books of a short world are pinned by hash under the rules version, so any change to what a
   world writes is caught and named.
 - **Golden fingerprint:** one fingerprint of a whole world's history is pinned under the rules version.
 - **God mode:** hundreds of malformed acts cannot bring a world down, and hundreds of well-formed ones give the same
@@ -377,7 +387,9 @@ The tests check that:
   year in test builds. A small world runs a millennium with every number finite.
 - **History:** three full-size worlds stay inside the calibration ranges.
 - **Speed:** a century of processor time is held to a budget measured against fixed arithmetic on the same thread,
-  so the test does not depend on how busy the machine is.
+  so the test does not depend on how busy the machine is. The markets are held to a share of the year the same way.
+- **Markets:** no load is made from nothing or lost, the markets are bounded by the living towns, prices hold still
+  in a still world and rise beyond a shut road, and a world grown with the markets asleep is the same world.
 - **Interface:** every screen draws at twelve window sizes, from 0 x 0 up.
 
 **Changing the rules.** A change to what the world does raises `RULES_VERSION` in `core/src/lib.rs`, then re-stores
