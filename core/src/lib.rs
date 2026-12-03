@@ -9,7 +9,7 @@
 /// under other rules, because the replay would grow a different history. Anything that changes how a seed grows
 /// (a rule, a number, the order or count of random draws) changes the world, so it must raise this number;
 /// `tests/world.rs` holds the fingerprint of a world for this version and fails when the two disagree.
-pub const RULES_VERSION: i64 = 4;
+pub const RULES_VERSION: i64 = 5;
 
 #[cfg(feature = "python")]
 use numpy::{PyArray2, PyReadonlyArray1, PyReadonlyArray2, IntoPyArray};
