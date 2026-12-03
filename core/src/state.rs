@@ -9,16 +9,19 @@ use crate::people::*;
 use crate::rng::Pcg64;
 use crate::tables::*;
 
+/// The side of a square of the ruins' index, in cells.
+const RUIN_SQUARE: usize = 16;
+
 pub struct State {
     pub year: i64,
     pub rng: Pcg64,
     pub map: Map,
     pub res_grid: Grid<i16>,
     pub chars: crate::roll::Roll<Character>,
-    pub houses: Vec<House>,
+    pub houses: crate::roll::Roll<House>,
     pub towns: Vec<Town>,
     pub realms: Vec<Realm>,
-    pub ruins: Vec<Ruin>,
+    pub ruins: crate::roll::Roll<Ruin>,
     pub used_names: HashSet<String>,
     pub blocked: Grid<bool>,
     pub owner: Grid<i64>,
@@ -41,7 +44,7 @@ pub struct State {
     pub recent_decl: Vec<((usize, String), i64)>,
     pub avenge_goal: (usize, usize, usize),
     pub items: crate::roll::Roll<crate::people::Item>,
-    pub monsters: Vec<crate::people::Monster>,
+    pub monsters: crate::roll::Roll<crate::people::Monster>,
     pub guilds_soc: Vec<crate::people::SocGuild>,
     pub eco: crate::ecology::Ecology,
     pub town_dist: Grid<f64>,
@@ -78,7 +81,13 @@ pub struct State {
     /// Open-sea cells far from any shore, where sea monsters rise (the map's seas never change).
     pub deep_sea: Vec<(usize, usize)>,
     /// Art, books, heirlooms and monuments (works.rs).
-    pub works: Vec<crate::works::Work>,
+    pub works: crate::roll::Roll<crate::works::Work>,
+    /// The beasts alive, in the order of their ids (a dead one stays on it until the year turns): what a hero or a
+    /// town looking for a beast walks, in place of every beast in memory. Never written (`rebuild_living`).
+    pub beasts: Vec<usize>,
+    /// The ruins by square of the map (`RUIN_SQUARE` cells a side), each square in the order of their ids; empty
+    /// until it is asked for, and after the roll of ruins forgets. Never written.
+    pub ruin_squares: Vec<Vec<u32>>,
     /// Monuments being built: (realm, town, designer, title, subject, quality, cost left, years stalled).
     pub monument_works: Vec<(usize, usize, usize, String, String, f64, f64, u32)>,
     pub tribes: Vec<crate::tongues::Tribe>,
@@ -144,6 +153,10 @@ pub struct State {
     pub memory_years: i64,
     /// How much has been forgotten, so the totals of a long world still count it.
     pub forgotten: crate::memory::Forgotten,
+    /// The towns and realms the remembered named at the last look (`memory.rs`).
+    pub named: crate::memory::Named,
+    /// Working results kept between years. Never written.
+    pub scratch: crate::memory::Scratch,
 }
 
 impl State {
@@ -154,6 +167,7 @@ impl State {
         let mut living: Vec<usize> = self.living.iter().copied().filter(|&i| self.chars[i].alive).collect();
         living.extend((from..self.chars.len()).filter(|&i| self.chars[i].alive));
         self.living = living;
+        self.beasts = self.monsters.ids().filter(|&m| self.monsters[m].alive).collect();
     }
 
     /// Enter town `t` under realm `k` in the towns-by-realm index, keeping the realm's towns in id order.
@@ -247,7 +261,7 @@ impl State {
                                                             &["thar", "marath", "lorn", "essa", "vane", "dor", "ul", "ith"]));
             let riches = self.rng.integers(3, 9);
             let depth = self.rng.uniform(1.0, 4.0);
-            self.ruins.push(Ruin::new(name, (cell / self.map.w, cell % self.map.w), riches, depth));
+            self.add_ruin(Ruin::new(name, (cell / self.map.w, cell % self.map.w), riches, depth));
         }
     }
 
@@ -272,6 +286,39 @@ impl State {
             let (tr, tc) = self.towns[t].pos;
             if t != s && self.towns[t].alive && tr.abs_diff(r) <= 7 && tc.abs_diff(c) <= 7 { self.hold_ground((tr, tc)); }
         }
+    }
+
+    /// The beasts on the list of the living (`beasts`): every living beast is among them, in the order of their
+    /// ids, and one that died this year may be, so who asks still asks whether it lives.
+    pub fn alive_beasts(&self) -> impl Iterator<Item = &crate::people::Monster> + '_ { self.beasts.iter().map(|&m| &self.monsters[m]) }
+
+    /// A ruin joins the roll; its id.
+    pub fn add_ruin(&mut self, r: Ruin) -> usize {
+        let id = self.ruins.len();
+        if !self.ruin_squares.is_empty() { let q = self.ruin_square(r.pos); self.ruin_squares[q].push(id as u32); }
+        self.ruins.push(r);
+        id
+    }
+
+    fn ruin_across(&self) -> usize { self.map.w / RUIN_SQUARE + 1 }
+    fn ruin_square(&self, pos: (usize, usize)) -> usize { (pos.0 / RUIN_SQUARE) * self.ruin_across() + pos.1 / RUIN_SQUARE }
+
+    /// Sort the ruins into their squares, if they are not: before a pass in which many ask for the ruin nearest them.
+    pub fn square_ruins(&mut self) {
+        if !self.ruin_squares.is_empty() { return; }
+        let mut sq = vec![vec![]; (self.map.h / RUIN_SQUARE + 1) * self.ruin_across()];
+        for r in self.ruins.ids() { sq[self.ruin_square(self.ruins[r].pos)].push(r as u32); }
+        self.ruin_squares = sq;
+    }
+
+    /// The ruins within `reach` cells of `pos` at most (and some a little further), in no order; every ruin when
+    /// the squares are not sorted.
+    pub fn ruins_near(&self, pos: (usize, usize), reach: f64, mut f: impl FnMut(usize)) {
+        if self.ruin_squares.is_empty() { for r in self.ruins.ids() { f(r); } return; }
+        let (n, across) = (reach.ceil() as usize, self.ruin_across());
+        let (r0, r1) = (pos.0.saturating_sub(n) / RUIN_SQUARE, ((pos.0 + n) / RUIN_SQUARE).min(self.map.h / RUIN_SQUARE));
+        let (c0, c1) = (pos.1.saturating_sub(n) / RUIN_SQUARE, ((pos.1 + n) / RUIN_SQUARE).min(across - 1));
+        for rr in r0..=r1 { for cc in c0..=c1 { for &r in &self.ruin_squares[rr * across + cc] { f(r as usize); } } }
     }
 
     pub fn add_town(&mut self, realm: usize, pos: (usize, usize), pop: f64, capital: bool) -> usize {

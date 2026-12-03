@@ -71,7 +71,7 @@ impl State {
         }
         if best == "dragon" {
             let lid = self.land_of_char(c);
-            let young: Vec<usize> = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].kind == "dragon" && self.monsters[m].landmass == lid && self.year - self.monsters[m].born < 120).collect();
+            let young: Vec<usize> = self.beasts.iter().copied().filter(|&m| self.monsters[m].alive && self.monsters[m].kind == "dragon" && self.monsters[m].landmass == lid && self.year - self.monsters[m].born < 120).collect();
             if young.is_empty() { return; }
             let m = young[self.rng.integers(0, young.len() as i64) as usize];
             if self.rng.random() > (sk - 80.0) / 60.0 {
@@ -125,7 +125,7 @@ impl State {
     fn bond_hatchling(&mut self, c: usize) {
         if self.rng.random() > 0.08 { return; }
         let lid = self.land_of_char(c);
-        let young: Vec<usize> = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].kind == "dragon" && self.year - self.monsters[m].born < 60).collect();
+        let young: Vec<usize> = self.beasts.iter().copied().filter(|&m| self.monsters[m].alive && self.monsters[m].kind == "dragon" && self.year - self.monsters[m].born < 60).collect();
         let young: Vec<usize> = young.into_iter().filter(|&m| self.monsters[m].landmass == lid || self.rng.random() < 0.2).collect();
         if young.is_empty() { return; }
         let m = young[self.rng.integers(0, young.len() as i64) as usize];

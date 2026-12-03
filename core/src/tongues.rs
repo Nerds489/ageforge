@@ -88,11 +88,11 @@ impl State {
     }
 
     fn world_need(&self) -> Option<String> {
-        if let Some(m) = self.monsters.iter().find(|m| m.alive && m.kind == "calamity") { return Some(format!("{} walks the world", m.name)); }
+        if let Some(m) = self.alive_beasts().find(|m| m.alive && m.kind == "calamity") { return Some(format!("{} walks the world", m.name)); }
         for k in &self.realms { if k.ruler != NONE && !k.extinct { let r = &self.chars[k.ruler]; if r.alive && r.tyranny >= 60.0 { return Some(format!("the tyranny of {} {}", r.name, r.regnal.clone().unwrap_or_default())); } } }
         let wars: usize = self.war.iter().map(|row| row.iter().filter(|&&w| w).count()).sum::<usize>() / 2;
         if wars >= 4 { return Some("war on every side".into()); }
-        if let Some(m) = self.monsters.iter().find(|m| m.alive && m.title == Some("Wyrm-Sovereign")) { if m.power > 18000.0 { return Some(format!("the shadow of {}", m.name.split(" (").next().unwrap())); } }
+        if let Some(m) = self.alive_beasts().find(|m| m.alive && m.title == Some("Wyrm-Sovereign")) { if m.power > 18000.0 { return Some(format!("the shadow of {}", m.name.split(" (").next().unwrap())); } }
         None
     }
 
@@ -162,7 +162,7 @@ impl State {
         let tribe = self.chars[c].tribe;
         if tribe != NONE && self.chars[c].adult(y) && self.rng.random() < 0.15 {
             let tp = self.tribes[tribe].pos;
-            let Some(m) = (0..self.monsters.len()).find(|&m| self.monsters[m].alive && !matches!(self.monsters[m].kind, "calamity" | "dragon") && !self.monsters[m].sea && mdist(self.monsters[m].pos, tp) < 20.0) else { return };
+            let Some(m) = self.beasts.iter().copied().find(|&m| self.monsters[m].alive && !matches!(self.monsters[m].kind, "calamity" | "dragon") && !self.monsters[m].sea && mdist(self.monsters[m].pos, tp) < 20.0) else { return };
             if self.rng.random() < bp / (bp + 0.6 * self.monsters[m].power) {
                 self.hit(m, bp * 1.5);
                 if self.monsters[m].power <= 0.0 && self.monsters[m].alive {
@@ -224,7 +224,8 @@ impl State {
         }
         let pw = self.tongue_power(&self.chars[c]);
         if self.world_need().is_none() { self.gain_fame(c, "concord", 5.0); return; }
-        if let Some(m) = (0..self.monsters.len()).find(|&m| self.monsters[m].alive && self.monsters[m].kind == "calamity") {
+        let calamity = self.beasts.iter().copied().find(|&m| self.monsters[m].alive && self.monsters[m].kind == "calamity");
+        if let Some(m) = calamity {
             if self.rng.random() < 0.4 {
                 let dmg = pw * self.rng.uniform(0.8, 1.6);
                 self.monsters[m].power -= dmg;

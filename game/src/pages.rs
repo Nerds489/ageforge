@@ -414,7 +414,7 @@ fn house(pen: &mut Pen, h: usize, events: &[Event]) {
         for (a, b, c, k) in line.iter().take(80) { pen.row(vec![dim(format!("  {:<14}", years(*a, *b))), P::D(Ref::Person(*c)), dim("  of "), P::D(Ref::Realm(*k))]); }
         if line.len() > 80 { pen.row(vec![dim(format!("  ... and {} earlier", line.len() - 80))]); }
     }
-    let cadets: Vec<usize> = (0..st.houses.len()).filter(|&o| st.houses[o].parent == h).collect();
+    let cadets: Vec<usize> = st.houses.ids().filter(|&o| st.houses[o].parent == h).collect();
     if !cadets.is_empty() {
         pen.head("BRANCHES OF IT");
         for o in cadets { pen.row(vec![t("  "), P::D(Ref::House(o)), dim(format!("  founded {}", st.houses[o].founded))]); }
@@ -662,11 +662,11 @@ mod tests {
         for part in [&doctrine.leans, &doctrine.learnt.join(" "), &doctrine.also.join(" ")] { assert!(lines.iter().any(|l| l.contains(part.as_str())), "the house's page does not say: {part}"); }
         assert!(lines.iter().any(|l| l.starts_with("What this is: A doctrine handed down the house's line.")));
         // a house with no mind says so instead of saying nothing
-        if let Some(none) = (0..st.houses.len()).find(|&x| st.houses[x].mind.is_none()) {
+        if let Some(none) = st.houses.ids().find(|&x| st.houses[x].mind.is_none()) {
             assert!(text_of(&build(&st, Ref::House(none), &[], &names)).iter().any(|l| l.starts_with("It has none yet")));
         }
         // a house that took its mind from another opens that house
-        if let Some(cadet) = (0..st.houses.len()).find(|&x| st.houses[x].mind.as_ref().is_some_and(|m| m.lineage != NONE)) {
+        if let Some(cadet) = st.houses.ids().find(|&x| st.houses[x].mind.as_ref().is_some_and(|m| m.lineage != NONE)) {
             let from = st.houses[cadet].mind.as_ref().unwrap().lineage;
             let page = build(&st, Ref::House(cadet), &[], &names);
             let line = text_of(&page).iter().position(|l| l.starts_with("The mind it was copied from is on the page of ")).expect("no way to the mind it came from");

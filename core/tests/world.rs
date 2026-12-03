@@ -44,7 +44,7 @@ fn a_seed_grows_one_world() {
 /// alters how worlds grow without raising `RULES_VERSION` fails here instead of silently rewriting players' saved
 /// worlds. When the rules change on purpose: raise `RULES_VERSION` and put the new fingerprint (printed on failure)
 /// here with it.
-const GOLDEN: (i64, [u64; 6]) = (6, [40, 558, 65, 15, 707, 8884742020107619710]);
+const GOLDEN: (i64, [u64; 6]) = (7, [40, 558, 65, 15, 707, 8884742020107619710]);
 
 #[test]
 fn the_rules_version_names_the_world_it_grows() {
@@ -311,7 +311,7 @@ fn every_mind_explains_itself_and_asking_changes_nothing() {
     let mut asked = vec![];
     for p in 0..st.hero_guilds.len() { asked.push(MindOf::Guild(p)); }
     for p in 0..st.ambition_minds.len() { asked.push(MindOf::People(p)); }
-    for h in 0..st.houses.len() { asked.push(MindOf::House(h)); }
+    for h in st.houses.all() { asked.push(MindOf::House(h)); }
     for k in 0..st.realms.len() { asked.push(MindOf::Realm(k)); }
     for c in 0..st.chars.len() { asked.push(MindOf::Person(c)); asked.push(MindOf::Hero(c)); }
     let told: Vec<_> = asked.iter().filter_map(|&of| st.explain(of).map(|e| (of, e))).collect();

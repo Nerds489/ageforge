@@ -143,11 +143,12 @@ impl State {
         }
         let generation = 1 + parents.iter().map(|&p| self.monsters[p].generation).max().unwrap_or(0);
         let id = self.monsters.len();
+        self.beasts.push(id);
         self.monsters.push(Monster { kind, name, pos, alive: true, base: power, power, hoard: 0.0, born: self.year, sleep_until: 0, last_said: -999,
             items: vec![], landmass: self.map.landmass.at(pos.0, pos.1), world, slain_by: NONE, lifespan, adult_base: power, parents: parents.to_vec(),
             generation, children: vec![], title: None, kills: 0, traits, size: None, temper: "", settled: self.year, game0: None, hungry: 0,
             tributaries: vec![], wrath: vec![], fled: None, fled_told: None, wild_ready: 0, gate: false, crashed: false, sea: false, spilled: false,
-            bounties: vec![], species: None, eco_cell: 0, cycle: NONE, sealed: false });
+            bounties: vec![], species: None, eco_cell: 0, cycle: NONE, sealed: false, gone: 0 });
         id
     }
 
@@ -186,7 +187,7 @@ impl State {
         let wild = wild_n as f64 / land_n as f64;
         let scale = self.map.lands.iter().filter(|l| l.kind != "isle").count().max(1);
         for &(kind, terr, prange, _, _, _, cap, _, p0) in MONSTER.iter() {
-            let mut n = self.monsters.iter().filter(|m| m.alive && m.kind == kind).count();
+            let mut n = self.alive_beasts().filter(|m| m.alive && m.kind == kind).count();
             for _ in 0..scale {
                 if n >= cap * scale || self.rng.random() > p0 * (wild * 2.0 + 0.3) { continue; }
                 let (h, w, terrain, owner, mana) = (self.map.h, self.map.w, &self.map.terrain, &self.owner, &self.map.mana);
@@ -198,19 +199,19 @@ impl State {
                 let (r, c) = cells[self.rng.weighted(&w)];
                 let mut power = self.rng.uniform(prange.0, prange.1);
                 if kind == "demon" {
-                    let loose = self.monsters.iter().filter(|m| m.alive && m.kind == "demon" && !m.gate).count();
+                    let loose = self.alive_beasts().filter(|m| m.alive && m.kind == "demon" && !m.gate).count();
                     if loose >= 2 || self.rng.random() > 0.15 { continue; }
                     let t = self.roll_tier(&RIFT_TIERS);
                     power = Self::demon_power(t) * self.rng.uniform(0.85, 1.15);
                 }
-                if kind == "dragon" && self.monsters.iter().any(|o| o.alive && o.kind == "dragon" && mdist(o.pos, (r, c)) < 45.0) { continue; }
+                if kind == "dragon" && self.alive_beasts().any(|o| o.alive && o.kind == "dragon" && mdist(o.pos, (r, c)) < 45.0) { continue; }
                 self.new_monster(kind, (r, c), power, None, &[], false, false);
                 n += 1;
             }
         }
         let mut settled: Vec<i32> = self.towns.iter().filter(|t| t.alive).map(|t| t.landmass).collect();
         settled.sort(); settled.dedup();
-        let busy: Vec<i32> = self.monsters.iter().filter(|m| m.alive && m.kind == "calamity").map(|m| m.landmass).collect();
+        let busy: Vec<i32> = self.alive_beasts().filter(|m| m.alive && m.kind == "calamity").map(|m| m.landmass).collect();
         for lid in settled {
             if busy.contains(&lid) || lid < 0 || self.map.lands[lid as usize].kind == "isle" { continue; }
             let last = self.last_cal.iter().find(|x| x.0 == lid).map(|x| x.1).unwrap_or(0);
@@ -219,7 +220,7 @@ impl State {
                 let cells = Self::remote_cells_in(self.map.h, self.map.w, &self.town_dist, &mut self.rng, &|r, c| terrain.at(r, c) != OCEAN && lm.at(r, c) == lid);
                 if cells.is_empty() { continue; }
                 let (r, c) = cells[self.rng.integers(0, cells.len() as i64) as usize];
-                let world = self.rng.random() < 0.12 && !self.monsters.iter().any(|m| m.alive && m.kind == "calamity" && m.world);
+                let world = self.rng.random() < 0.12 && !self.alive_beasts().any(|m| m.alive && m.kind == "calamity" && m.world);
                 let p = self.rng.uniform(6000.0, 20000.0) * if world { 2.0 } else { 1.0 };
                 self.new_monster("calamity", (r, c), p, None, &[], false, world);
                 self.last_cal.retain(|x| x.0 != lid);
@@ -230,7 +231,7 @@ impl State {
 
     pub fn monster_year(&mut self) {
         let y = self.year;
-        for m in 0..self.monsters.len() {
+        for m in self.beasts.clone() {
             let mo = &self.monsters[m];
             if !mo.alive || mo.kind == "calamity" { continue; }
             let age = y - mo.born;
@@ -255,11 +256,11 @@ impl State {
     fn breed_dragon(&mut self, m: usize, age: i64) {
         let mo = &self.monsters[m];
         if age < 150 || mo.base < 0.8 * mo.adult_base { return; }
-        let mates: Vec<usize> = (0..self.monsters.len()).filter(|&o| o != m && self.monsters[o].alive && self.monsters[o].kind == "dragon"
+        let mates: Vec<usize> = self.beasts.iter().copied().filter(|&o| o != m && self.monsters[o].alive && self.monsters[o].kind == "dragon"
             && self.year - self.monsters[o].born >= 150 && mdist(self.monsters[o].pos, mo.pos) <= 40.0).collect();
         let mut p = if mates.is_empty() { 0.003 } else { 0.02 };
         if mo.traits.contains(&"brood-mother") { p *= 2.0; }
-        let n = self.monsters.iter().filter(|o| o.alive && o.kind == "dragon").count();
+        let n = self.alive_beasts().filter(|o| o.alive && o.kind == "dragon").count();
         if n >= 7 || self.rng.random() > p { return; }
         let mate = if mates.is_empty() { NONE } else { mates[self.rng.integers(0, mates.len() as i64) as usize] };
         let parents: Vec<usize> = if mate == NONE { vec![m] } else { vec![m, mate] };
@@ -272,7 +273,7 @@ impl State {
             let adult = parents.iter().map(|&q| self.monsters[q].adult_base).sum::<f64>() / parents.len() as f64 * self.rng.uniform(0.85, 1.25);
             let name = format!("{} {}", self.name(&DRAGON_SYL_A, &DRAGON_SYL_B), DRAGON_EPITHET[self.rng.integers(0, DRAGON_EPITHET.len() as i64) as usize]);
             let kids = self.monsters[m].children.clone();
-            if (0..self.monsters.len()).any(|o| self.monsters[o].alive && self.monsters[o].kind == "dragon" && o != m && !kids.contains(&o) && (mate == NONE || o != mate) && mdist(self.monsters[o].pos, pos) < 30.0) { continue; }
+            if self.beasts.iter().copied().any(|o| self.monsters[o].alive && self.monsters[o].kind == "dragon" && o != m && !kids.contains(&o) && (mate == NONE || o != mate) && mdist(self.monsters[o].pos, pos) < 30.0) { continue; }
             let young = self.new_monster("dragon", pos, adult * 0.25, Some(name), &parents, true, false);
             self.monsters[young].adult_base = adult * if self.monsters[young].traits.contains(&"elder") { 1.3 } else { 1.0 };
             for &q in &parents { self.monsters[q].children.push(young); }
@@ -338,7 +339,7 @@ impl State {
                 let n = items.len();
                 r.loot = items;
                 tale += &format!("; its lair lies open now, {}{}", r.name, if n > 0 { format!(", with {} of the heroes it slew", crate::prose::count(n as i64, "relic")) } else { String::new() });
-                self.ruins.push(r);
+                self.add_ruin(r);
             }
             let minor = self.monsters[m].kind != "dragon";
             self.say("monsters", format!("{tale}."), minor);
@@ -348,7 +349,7 @@ impl State {
     }
 
     fn crown_sovereign(&mut self) {
-        let dragons: Vec<usize> = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].kind == "dragon").collect();
+        let dragons: Vec<usize> = self.beasts.iter().copied().filter(|&m| self.monsters[m].alive && self.monsters[m].kind == "dragon").collect();
         if dragons.is_empty() || dragons.iter().any(|&d| self.monsters[d].title == Some(SOVEREIGN)) { return; }
         let best = *dragons.iter().max_by(|&&a, &&b| self.monsters[a].power.total_cmp(&self.monsters[b].power)).unwrap();
         if self.monsters[best].power < 2500.0 { return; }
@@ -395,7 +396,7 @@ impl State {
 
     // ------------------------------------------------------------ raids
     pub fn raids(&mut self) {
-        for m in 0..self.monsters.len() {
+        for m in self.beasts.clone() {
             if !self.monsters[m].alive { continue; }
             if self.monsters[m].kind == "calamity" { self.calamity_turn(m); continue; }
             if self.monsters[m].sea { continue; }
@@ -405,7 +406,7 @@ impl State {
             if mo.kind == "troll" && self.year - mo.born > 80 && self.rng.random() < 0.05 { self.die_of_age(m); continue; }
             let mo = &self.monsters[m];
             let y = self.year;
-            let angry: Vec<usize> = if mo.kind == "dragon" {
+            let angry: Vec<usize> = if mo.kind == "dragon" && mo.wrath.iter().any(|w| w.1 > y) {
                 (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].landmass == mo.landmass && mdist(self.towns[t].pos, mo.pos) <= reach
                     && mo.wrath.iter().any(|w| w.0 == self.towns[t].realm && w.1 > y)).collect()
             } else { vec![] };
@@ -566,7 +567,7 @@ impl State {
     pub fn dragon_hidden(&self, m: usize) -> bool { let mo = &self.monsters[m]; mo.kind == "dragon" && mo.size.is_some() && self.year - mo.born < 50 }
 
     fn dragons_year(&mut self) {
-        let dragons: Vec<usize> = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].kind == "dragon").collect();
+        let dragons: Vec<usize> = self.beasts.iter().copied().filter(|&m| self.monsters[m].alive && self.monsters[m].kind == "dragon").collect();
         for &m in &dragons {
             if self.monsters[m].size.is_none() { self.init_dragon(m); }
             let tp = self.target_power(m);
@@ -723,7 +724,7 @@ impl State {
                 return Some((k, r, format!("{} of {}, desperate, tears open the skin of the world to save their throne", self.who(r), self.realms[k].name)));
             }
         }
-        if self.monsters.iter().any(|m| m.alive && m.kind == "calamity" && m.world) && self.rng.random() < 0.004 {
+        if self.alive_beasts().any(|m| m.alive && m.kind == "calamity" && m.world) && self.rng.random() < 0.004 {
             return Some((NONE, NONE, "the strain of a calamity abroad tears the skin of the world".into()));
         }
         None
@@ -792,20 +793,38 @@ impl State {
 
     fn threat_year(&mut self) {
         let y = self.year;
-        let mut threat = vec![0.0; self.towns.len()];
-        for m in 0..self.monsters.len() {
+        // How near each town is to each beast changes only when a beast moves or a town is founded or falls, so it
+        // is kept from year to year (`Scratch`) and only what changed is worked out again. The sums are the same
+        // sums in the same order: a town on another landmass, or fallen, adds nought.
+        let nt = self.towns.len();
+        let now: Vec<(bool, (usize, usize), i32)> = self.towns.iter().map(|t| (t.alive, t.pos, t.landmass)).collect();
+        let changed: Vec<usize> = (0..nt).filter(|&t| self.scratch.threat_towns.get(t) != Some(&now[t])).collect();
+        let live: Vec<usize> = (0..nt).filter(|&t| now[t].0).collect();
+        let near = |pos: (usize, usize), land: i32, reach: f64, t: usize| if now[t].0 && now[t].2 == land { (-mdist(now[t].1, pos) / reach).exp() } else { 0.0 };
+        let mut old = std::mem::take(&mut self.scratch.threat_rows).into_iter().peekable();
+        let mut rows = Vec::with_capacity(self.beasts.len());
+        let mut threat = vec![0.0; nt];
+        for &m in &self.beasts {
             let mo = &self.monsters[m];
             if !mo.alive || mo.sea { continue; }
             let reach = if mo.kind == "calamity" { 40.0 } else { 15.0 };
             let mut w = mo.power.min(4000.0) / 4000.0;
             if mo.kind == "dragon" { w *= if self.dragon_hidden(m) { 0.0 } else { raid_mult(mo.temper) * 0.6 }; }
-            for (t, th) in threat.iter_mut().enumerate() {
-                let tt = &self.towns[t];
-                if tt.alive && tt.landmass == mo.landmass { *th += w * (-mdist(tt.pos, mo.pos) / reach).exp(); }
+            while old.peek().is_some_and(|r| r.id < m) { old.next(); }
+            let mut row = if old.peek().is_some_and(|r| r.id == m) { old.next().unwrap() } else { crate::memory::ThreatRow { id: m, ..Default::default() } };
+            if row.pos != mo.pos || row.land != mo.landmass || row.reach != reach || row.near.len() > nt || row.near.is_empty() {
+                row = crate::memory::ThreatRow { id: m, pos: mo.pos, land: mo.landmass, reach, near: (0..nt).map(|t| near(mo.pos, mo.landmass, reach, t)).collect() };
+            } else {
+                row.near.resize(nt, 0.0);
+                for &t in &changed { row.near[t] = near(mo.pos, mo.landmass, reach, t); }
             }
+            for &t in &live { threat[t] += w * row.near[t]; }
+            rows.push(row);
         }
+        self.scratch.threat_rows = rows;
+        self.scratch.threat_towns = now;
         for (t, th) in threat.into_iter().enumerate() { self.towns[t].threat = th.min(3.0); }
-        for m in 0..self.monsters.len() {
+        for m in self.beasts.clone() {
             if !(self.monsters[m].alive && self.monsters[m].kind == "calamity" && !self.monsters[m].crashed) { continue; }
             self.monsters[m].crashed = true;
             let lid = self.monsters[m].landmass;
@@ -963,7 +982,7 @@ impl State {
                 ("Rune", Some(_)) => {
                     let ft = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.war[k][self.towns[t].realm]).max_by_key(|&t| self.towns[t].walls);
                     ft.map(|t| { self.towns[t].walls = 0; format!("works {name}: the walls of {} fall to dust", self.towns[t].name) }) }
-                ("Spirit", f) if f.is_some() || self.monsters.iter().any(|m| m.alive && m.kind == "calamity") => { self.realms[k].battle_mult *= 2.0; Some(format!("works {name}: the spirits of the land march with {}'s hosts", self.realms[k].name)) }
+                ("Spirit", f) if f.is_some() || self.alive_beasts().any(|m| m.alive && m.kind == "calamity") => { self.realms[k].battle_mult *= 2.0; Some(format!("works {name}: the spirits of the land march with {}'s hosts", self.realms[k].name)) }
                 _ => None,
             };
             if let Some(tx) = text {
@@ -976,7 +995,7 @@ impl State {
     }
 
     fn wild_magic(&mut self) {
-        for m in 0..self.monsters.len() {
+        for m in self.beasts.clone() {
             let mo = &self.monsters[m];
             if !mo.alive || mo.kind != "dragon" || self.year - mo.born < 300 { continue; }
             let hurt = mo.power < 0.6 * mo.base;
@@ -1125,7 +1144,7 @@ impl State {
     }
 
     pub fn dungeons_year(&mut self) {
-        for r in 0..self.ruins.len() {
+        for r in self.ruins.all() {
             self.ensure_dungeon(r);
             if self.ruins[r].conquered.is_some() && self.year >= self.ruins[r].reinfest {
                 let ru = &mut self.ruins[r];
@@ -1135,7 +1154,7 @@ impl State {
                 let minor = !self.ruins[r].grand;
                 self.say("monsters", t, minor);
             }
-            if self.ruins[r].grand && self.ruins[r].conquered.is_none() && self.rng.random() < 0.002 && self.monsters.iter().filter(|m| m.alive && m.spilled).count() < 60 {
+            if self.ruins[r].grand && self.ruins[r].conquered.is_none() && self.rng.random() < 0.002 && self.alive_beasts().filter(|m| m.alive && m.spilled).count() < 60 {
                 let kind = ["troll", "wraith", "demon"][self.rng.integers(0, 3) as usize];
                 let pr = mon(kind).2;
                 let p = self.rng.uniform(pr.0, pr.1) * (1.0 + self.ruins[r].depth / 4.0);
@@ -1152,8 +1171,7 @@ impl State {
                 let name = format!("the {}", self.name(&["Deep", "Dark", "Howling", "Sunken", "Black", "Echo"], &["delve", "maw", "hollow", "warren", "pit", "gate"]));
                 let riches = self.rng.integers(4, 9);
                 let depth = self.rng.uniform(2.0, 4.5);
-                self.ruins.push(Ruin::new(name, pos, riches, depth));
-                let r = self.ruins.len() - 1;
+                let r = self.add_ruin(Ruin::new(name, pos, riches, depth));
                 self.ensure_dungeon(r);
                 let t = format!("A way into the earth opens on {}: {}, {} deep, and {} waits at the bottom.", self.land_name(self.map.landmass.at(pos.0, pos.1)),
                                 self.ruins[r].name, crate::prose::count(self.ruins[r].floors as i64, "floor"), self.ruins[r].boss.0);

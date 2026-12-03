@@ -1698,7 +1698,7 @@ mod tests {
         let st = s.world.lock().unwrap();
         let names = &app.names.as_ref().unwrap().1;
         let ev = crate::session::lk(&s.events);
-        let mut all: Vec<Ref> = (0..st.realms.len()).map(Ref::Realm).chain((0..st.houses.len()).map(Ref::House)).collect();
+        let mut all: Vec<Ref> = (0..st.realms.len()).map(Ref::Realm).chain(st.houses.ids().map(Ref::House)).collect();
         all.extend((0..st.towns.len()).step_by(7).map(Ref::Town));
         all.extend(st.living.iter().copied().take(150).map(Ref::Person));
         all.extend((0..st.chars.len()).step_by(97).map(Ref::Person));
