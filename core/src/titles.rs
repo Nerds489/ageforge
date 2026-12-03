@@ -30,7 +30,11 @@ pub fn style_for(people: usize, gov: &str, rank: &str, place: &str) -> String {
 
 impl State {
     pub fn capital_of(&self, k: usize) -> usize {
-        self.towns.iter().find(|t| t.alive && t.realm == k && t.capital).map(|t| t.id).unwrap_or(NONE)
+        let walk = || self.towns.iter().find(|t| t.alive && t.realm == k && t.capital).map(|t| t.id).unwrap_or(NONE);
+        if self.realm_towns_partial { return walk(); }
+        let out = self.realm_towns.get(k).and_then(|v| v.iter().map(|&t| &self.towns[t]).find(|t| t.alive && t.realm == k && t.capital)).map(|t| t.id).unwrap_or(NONE);
+        debug_assert_eq!(out, walk(), "the towns-by-realm index missed a change of realm");
+        out
     }
 
     pub fn land_name(&self, l: i32) -> String {
@@ -198,7 +202,7 @@ impl State {
         let mut op = self.opinion(duke, r) + 15.0;
         if cap != NONE && d.land != self.towns[cap].landmass { op -= 35.0 + 10.0 * ((self.year - d.since) / 100).min(5) as f64; }
         op -= self.duchies.values().filter(|x| x.ctrl == k).count() as f64 / 8.0;
-        op -= 2.0 * self.towns.iter().filter(|t| t.alive && t.realm == k && t.duchy == Some(dk)).count() as f64;
+        op -= 2.0 * self.alive_towns_of(k).iter().filter(|&&t| self.towns[t].duchy == Some(dk)).count() as f64;
         let dc = &self.chars[duke];
         if dc.has_trait("ambitious") { op -= 10.0; }
         if dc.has_trait("content") { op += 10.0; }
@@ -371,7 +375,7 @@ impl State {
         nk.founded_year = self.year;
         nk.law = law;
         nk.crown_law = crown_law;
-        for &t in &towns { self.towns[t].capital = false; self.towns[t].realm = nid; }
+        for &t in &towns { self.towns[t].capital = false; self.set_town_realm(t, nid); }
         self.towns[cap].capital = true;
         for i in self.living.clone() {
             let c = &self.chars[i];
@@ -422,7 +426,7 @@ impl State {
 
     /// A realm folds into another: its towns and people change allegiance (civics.absorb).
     pub fn absorb(&mut self, k: usize, o: usize) {
-        for t in 0..self.towns.len() { if self.towns[t].alive && self.towns[t].realm == o { self.towns[t].realm = k; self.towns[t].capital = false; } }
+        for t in 0..self.towns.len() { if self.towns[t].alive && self.towns[t].realm == o { self.set_town_realm(t, k); self.towns[t].capital = false; } }
         for c in self.chars.iter_mut() { if c.alive && c.realm == o { c.realm = k; } }
         if self.realms[o].ruler != NONE { let n = format!("swore fealty to {}", self.realms[k].name); self.end_reign(o, &n); }
         self.realms[o].extinct = true;

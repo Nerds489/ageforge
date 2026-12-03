@@ -4,7 +4,7 @@
 //! Sundering, tears). Magic writes scrolls from monster parts, binds the dead, and in the ancients, burns their life.
 //! Every ruin is a dungeon with floors, mini-bosses and a boss.
 
-use crate::grid::{edt, Grid};
+use crate::grid::{edt_dist, Grid};
 use crate::people::*;
 use crate::state::State;
 use crate::tables::*;
@@ -52,23 +52,28 @@ impl State {
         let mut feat = Grid::new(h, w, false);
         let mut any = false;
         for t in self.towns.iter().filter(|t| t.alive) { feat.set(t.pos.0, t.pos.1, true); any = true; }
-        self.town_dist = if any { edt(&feat).0 } else { Grid::new(h, w, 1e9) };
+        self.town_dist = if any { edt_dist(&feat) } else { Grid::new(h, w, 1e9) };
     }
 
     /// Cells of a mask far from any town (world.remote_cells): a sample, kept to the remotest share.
     pub fn remote_cells(&mut self, mask: &dyn Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
-        let (h, w) = (self.map.h, self.map.w);
+        Self::remote_cells_in(self.map.h, self.map.w, &self.town_dist, &mut self.rng, mask)
+    }
+
+    /// `remote_cells` on the parts of the world it uses (the towns' distances and the generator), so a mask can read
+    /// the map's own grids in place; through `remote_cells` it would have to copy them first, a megabyte or two a call.
+    pub fn remote_cells_in(h: usize, w: usize, town_dist: &Grid<f64>, rng: &mut crate::rng::Pcg64, mask: &dyn Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
         let mut cells: Vec<(usize, usize)> = vec![];
         for r in 0..h { for c in 0..w { if mask(r, c) { cells.push((r, c)); } } }
         if cells.len() > 4000 {
-            for i in 0..4000 { let j = i + self.rng.integers(0, (cells.len() - i) as i64) as usize; cells.swap(i, j); }
+            for i in 0..4000 { let j = i + rng.integers(0, (cells.len() - i) as i64) as usize; cells.swap(i, j); }
             cells.truncate(4000);
         }
         if cells.is_empty() { return cells; }
-        let mx = cells.iter().map(|&(r, c)| self.town_dist.at(r, c)).fold(0.0, f64::max);
+        let mx = cells.iter().map(|&(r, c)| town_dist.at(r, c)).fold(0.0, f64::max);
         #[allow(clippy::manual_clamp)] // max then min keeps a NaN at 3.0, where clamp would pass it through
         let lim = (0.8 * mx).max(3.0).min(8.0);
-        cells.into_iter().filter(|&(r, c)| self.town_dist.at(r, c) >= lim).collect()
+        cells.into_iter().filter(|&(r, c)| town_dist.at(r, c) >= lim).collect()
     }
 
     pub fn nearest_town_name(&self, pos: (usize, usize)) -> String {
@@ -184,12 +189,10 @@ impl State {
             let mut n = self.monsters.iter().filter(|m| m.alive && m.kind == kind).count();
             for _ in 0..scale {
                 if n >= cap * scale || self.rng.random() > p0 * (wild * 2.0 + 0.3) { continue; }
-                let terrain = self.map.terrain.clone();
-                let owner = self.owner.clone();
-                let mana = self.map.mana.clone();
-                let cells = if kind == "troll" { self.remote_cells(&|r, c| matches!(terrain.at(r, c), HILLS | FOREST) && owner.at(r, c) == -1) }
-                            else if terr == -2 { self.remote_cells(&|r, c| mana.at(r, c) > 0.6) }
-                            else { self.remote_cells(&|r, c| terrain.at(r, c) as i32 == terr) };
+                let (h, w, terrain, owner, mana) = (self.map.h, self.map.w, &self.map.terrain, &self.owner, &self.map.mana);
+                let cells = if kind == "troll" { Self::remote_cells_in(h, w, &self.town_dist, &mut self.rng, &|r, c| matches!(terrain.at(r, c), HILLS | FOREST) && owner.at(r, c) == -1) }
+                            else if terr == -2 { Self::remote_cells_in(h, w, &self.town_dist, &mut self.rng, &|r, c| mana.at(r, c) > 0.6) }
+                            else { Self::remote_cells_in(h, w, &self.town_dist, &mut self.rng, &|r, c| terrain.at(r, c) as i32 == terr) };
                 if cells.is_empty() { continue; }
                 let w: Vec<f64> = cells.iter().map(|&(r, c)| self.map.mana.at(r, c) + 0.05).collect();
                 let (r, c) = cells[self.rng.weighted(&w)];
@@ -212,9 +215,8 @@ impl State {
             if busy.contains(&lid) || lid < 0 || self.map.lands[lid as usize].kind == "isle" { continue; }
             let last = self.last_cal.iter().find(|x| x.0 == lid).map(|x| x.1).unwrap_or(0);
             if self.year > 150 && self.year - last > 200 && self.rng.random() < 0.004 {
-                let lm = self.map.landmass.clone();
-                let terrain = self.map.terrain.clone();
-                let cells = self.remote_cells(&|r, c| terrain.at(r, c) != OCEAN && lm.at(r, c) == lid);
+                let (lm, terrain) = (&self.map.landmass, &self.map.terrain);
+                let cells = Self::remote_cells_in(self.map.h, self.map.w, &self.town_dist, &mut self.rng, &|r, c| terrain.at(r, c) != OCEAN && lm.at(r, c) == lid);
                 if cells.is_empty() { continue; }
                 let (r, c) = cells[self.rng.integers(0, cells.len() as i64) as usize];
                 let world = self.rng.random() < 0.12 && !self.monsters.iter().any(|m| m.alive && m.kind == "calamity" && m.world);
@@ -596,9 +598,8 @@ impl State {
             else if dragons.iter().any(|&o| o != m && self.monsters[o].power > 1.3 * mo.power && mdist(self.monsters[o].pos, mo.pos) < 20.0 && self.monsters[o].settled > mo.settled) { "rival" }
             else if mo.hungry >= 4 && mo.hoard < 300.0 { "hunger" } else { return };
         let lid = mo.landmass;
-        let lm = self.map.landmass.clone();
-        let terrain = self.map.terrain.clone();
-        let cells = self.remote_cells(&|r, c| terrain.at(r, c) != OCEAN && lm.at(r, c) == lid);
+        let (lm, terrain) = (&self.map.landmass, &self.map.terrain);
+        let cells = Self::remote_cells_in(self.map.h, self.map.w, &self.town_dist, &mut self.rng, &|r, c| terrain.at(r, c) != OCEAN && lm.at(r, c) == lid);
         if cells.is_empty() { return; }
         let mut pick = cells;
         for i in 0..pick.len().min(40) { let j = i + self.rng.integers(0, (pick.len() - i) as i64) as usize; pick.swap(i, j); }
@@ -729,9 +730,8 @@ impl State {
     }
 
     fn open_gates(&mut self, k: usize, r: usize, why: &str) {
-        let terrain = self.map.terrain.clone();
-        let mana = self.map.mana.clone();
-        let mut cells = self.remote_cells(&|y, x| terrain.at(y, x) != OCEAN && mana.at(y, x) > 0.5);
+        let (terrain, mana) = (&self.map.terrain, &self.map.mana);
+        let mut cells = Self::remote_cells_in(self.map.h, self.map.w, &self.town_dist, &mut self.rng, &|y, x| terrain.at(y, x) != OCEAN && mana.at(y, x) > 0.5);
         if cells.is_empty() { return; }
         if k != NONE {
             let cap = self.capital_of(k);
@@ -760,10 +760,8 @@ impl State {
 
     fn gate(&mut self) {
         let settled: Vec<i32> = self.towns.iter().filter(|t| t.alive).map(|t| t.landmass).collect();
-        let terrain = self.map.terrain.clone();
-        let mana = self.map.mana.clone();
-        let lm = self.map.landmass.clone();
-        let cells: Vec<(usize, usize)> = self.remote_cells(&|y, x| terrain.at(y, x) != OCEAN && mana.at(y, x) > 0.4).into_iter().filter(|&(y, x)| settled.contains(&lm.at(y, x))).collect();
+        let (terrain, mana, lm) = (&self.map.terrain, &self.map.mana, &self.map.landmass);
+        let cells: Vec<(usize, usize)> = Self::remote_cells_in(self.map.h, self.map.w, &self.town_dist, &mut self.rng, &|y, x| terrain.at(y, x) != OCEAN && mana.at(y, x) > 0.4).into_iter().filter(|&(y, x)| settled.contains(&lm.at(y, x))).collect();
         if cells.is_empty() { return; }
         let pos = cells[self.rng.integers(0, cells.len() as i64) as usize];
         let t = self.roll_tier(&GATE_TIERS);
@@ -1147,9 +1145,8 @@ impl State {
             }
         }
         if self.rng.random() < 0.02 {
-            let terrain = self.map.terrain.clone();
-            let owner = self.owner.clone();
-            let cells = self.remote_cells(&|y, x| terrain.at(y, x) != OCEAN && owner.at(y, x) == -1);
+            let (terrain, owner) = (&self.map.terrain, &self.owner);
+            let cells = Self::remote_cells_in(self.map.h, self.map.w, &self.town_dist, &mut self.rng, &|y, x| terrain.at(y, x) != OCEAN && owner.at(y, x) == -1);
             if !cells.is_empty() {
                 let pos = cells[self.rng.integers(0, cells.len() as i64) as usize];
                 let name = format!("the {}", self.name(&["Deep", "Dark", "Howling", "Sunken", "Black", "Echo"], &["delve", "maw", "hollow", "warren", "pit", "gate"]));

@@ -432,7 +432,7 @@ impl State {
         }
         // the idle drift to towns that need hands
         for f in 0..self.realms.len() {
-            let towns: Vec<usize> = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].realm == f).collect();
+            let towns: Vec<usize> = self.alive_towns_of(f);
             if towns.len() < 2 { continue; }
             let fed: Vec<usize> = towns.iter().copied().filter(|&t| self.towns[t].food_prod > 1.1 * self.towns[t].pop).collect();
             let Some(&need) = fed.iter().max_by(|&&a, &&b| self.towns[a].labour_short.total_cmp(&self.towns[b].labour_short)) else { continue };

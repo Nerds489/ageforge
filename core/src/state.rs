@@ -128,12 +128,38 @@ pub struct State {
     pub doctrine_turns: Vec<(i64, usize, usize, String)>,
     /// Towns each realm has founded (world.founded): the first three and every twenty-fifth are told.
     pub founded_by: Vec<u32>,
+    /// The towns of each realm, by realm id, in id order: every town that is the realm's now, and perhaps some that
+    /// were (they are checked on reading and swept each year). `alive_towns_of` and `capital_of` read it instead of
+    /// walking every town ever founded. A town enters it in `add_town`; a town changes realm only by `set_town_realm`.
+    pub realm_towns: Vec<Vec<usize>>,
+    /// Set if a town was ever given a realm id the index cannot hold; the lookups then walk every town, as before.
+    pub realm_towns_partial: bool,
 }
 
 impl State {
     /// Add the time since `t` to a sub-phase's running total (`World.phase_times`).
     pub fn rebuild_living(&mut self) {
         self.living = (0..self.chars.len()).filter(|&i| self.chars[i].alive).collect();
+    }
+
+    /// Enter town `t` under realm `k` in the towns-by-realm index, keeping the realm's towns in id order.
+    fn note_town_realm(&mut self, t: usize, k: usize) {
+        if k > self.realms.len() + 4096 { self.realm_towns_partial = true; return; }
+        if self.realm_towns.len() <= k { self.realm_towns.resize(k + 1, vec![]); }
+        let v = &mut self.realm_towns[k];
+        if let Err(at) = v.binary_search(&t) { v.insert(at, t); }
+    }
+
+    /// Give a town to another realm. The only way a town's realm changes, so the towns-by-realm index stays whole.
+    pub fn set_town_realm(&mut self, t: usize, k: usize) {
+        self.towns[t].realm = k;
+        self.note_town_realm(t, k);
+    }
+
+    /// Drop from the towns-by-realm index the towns that fell or changed hands (each year; it changes no answer).
+    pub fn sweep_realm_towns(&mut self) {
+        let towns = &self.towns;
+        for (k, v) in self.realm_towns.iter_mut().enumerate() { v.retain(|&t| towns[t].alive && towns[t].realm == k); }
     }
 
     pub fn sub_tick(&mut self, name: &'static str, t: std::time::Instant) {
@@ -231,6 +257,7 @@ impl State {
             }
         }
         let id = self.towns.len();
+        self.note_town_realm(id, realm);
         self.towns.push(Town { id, name, realm, culture: cu, pos, pop, wealth: 30.0, walls: capital as u32,
                                alive: true, founded: self.year, capital, landmass: self.map.landmass.at(r, c), port,
                                cells: 0, magic: 0.0, soil: 1.0, granary: None, food: 0.0, food_prod: pop, famine: 0.0,

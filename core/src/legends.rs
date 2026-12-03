@@ -366,9 +366,8 @@ impl State {
 
     fn ret(&mut self, cy: usize) {
         let lid = self.cycles[cy].landmass;
-        let terrain = self.map.terrain.clone();
-        let lm = self.map.landmass.clone();
-        let cells = self.remote_cells(&|r, c| terrain.at(r, c) != OCEAN && lm.at(r, c) == lid);
+        let (terrain, lm) = (&self.map.terrain, &self.map.landmass);
+        let cells = Self::remote_cells_in(self.map.h, self.map.w, &self.town_dist, &mut self.rng, &|r, c| terrain.at(r, c) != OCEAN && lm.at(r, c) == lid);
         if cells.is_empty() { self.cycles[cy].next_return = self.year + 50; return; }
         let pos = cells[self.rng.integers(0, cells.len() as i64) as usize];
         let n = self.cycles[cy].ages.len() + 1;

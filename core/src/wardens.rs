@@ -384,9 +384,8 @@ impl State {
                 let t = q.target.1;
                 if self.towns[t].alive && self.rng.random() < 0.4 {
                     let lid = self.towns[t].landmass;
-                    let terrain = self.map.terrain.clone();
-                    let lm = self.map.landmass.clone();
-                    let cells = self.remote_cells(&|y, x| terrain.at(y, x) != OCEAN && lm.at(y, x) == lid);
+                    let (terrain, lm) = (&self.map.terrain, &self.map.landmass);
+                    let cells = Self::remote_cells_in(self.map.h, self.map.w, &self.town_dist, &mut self.rng, &|y, x| terrain.at(y, x) != OCEAN && lm.at(y, x) == lid);
                     if !cells.is_empty() {
                         let pos = cells[self.rng.integers(0, cells.len() as i64) as usize];
                         let found = if self.rng.random() < 0.5 {

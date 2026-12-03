@@ -103,6 +103,48 @@ struct Views {
     book: (usize, String),
     minds: String,
     last: Option<Instant>,
+    /// The chronicle tab: the filter last drawn, how many events it has weighed, the events it picked (their
+    /// places in the session's list) and their lines. A frame weighs only the events that came since the last one.
+    chron_key: Option<(String, bool, String)>,
+    chron_seen: usize,
+    chron_picked: std::collections::VecDeque<usize>,
+    chron_lines: Vec<Line<'static>>,
+}
+
+/// The most events the chronicle tab shows; older ones are in the files.
+const CHRON_SHOWN: usize = 1500;
+
+impl Views {
+    /// Bring the chronicle tab's lines up to date: the last `CHRON_SHOWN` events that pass the filter, oldest first.
+    /// Events are only ever added, so with the same filter only the new ones are weighed; a changed filter (or a
+    /// shorter list) is searched whole, from the end, as every frame used to be.
+    fn chronicle(&mut self, ev: &[crate::session::Event], cat: &str, major: bool, q: &str) {
+        let pass = |e: &crate::session::Event| (cat == "all" || e.cat == cat) && (!major || e.major) && (q.is_empty() || e.text.to_lowercase().contains(q));
+        let same = self.chron_key.as_ref().is_some_and(|k| k.0 == cat && k.1 == major && k.2 == q) && ev.len() >= self.chron_seen;
+        let mut changed = !same;
+        if same {
+            for (i, e) in ev.iter().enumerate().skip(self.chron_seen) {
+                if !pass(e) { continue; }
+                self.chron_picked.push_back(i);
+                if self.chron_picked.len() > CHRON_SHOWN { self.chron_picked.pop_front(); }
+                changed = true;
+            }
+        } else {
+            let mut last: Vec<usize> = ev.iter().enumerate().rev().filter(|(_, e)| pass(e)).take(CHRON_SHOWN).map(|(i, _)| i).collect();
+            last.reverse();
+            self.chron_picked = last.into();
+            self.chron_key = Some((cat.to_string(), major, q.to_string()));
+        }
+        self.chron_seen = ev.len();
+        if !changed { return; }
+        let mut lines: Vec<Line<'static>> = vec![];
+        if self.chron_picked.len() >= CHRON_SHOWN { lines.push(Line::from(Span::styled("... (older events are in chronicle.md and details.md)", Style::default().fg(MUTED)))); }
+        for e in self.chron_picked.iter().map(|&i| &ev[i]) {
+            lines.push(Line::from(vec![Span::styled(format!("{:>5}  ", e.year), Style::default().fg(MUTED)), Span::styled(format!("[{}] ", e.cat), Style::default().fg(cat_color(e.cat))),
+                Span::styled(e.text.replace("**", ""), if e.major { Style::default().fg(TEXT).add_modifier(Modifier::BOLD) } else { Style::default().fg(TEXT) })]));
+        }
+        self.chron_lines = lines;
+    }
 }
 
 pub fn run() -> std::io::Result<()> {
@@ -704,14 +746,9 @@ impl App {
                 let cat = self.ui.sel("chron-cat").and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "all".into());
                 let major = self.ui.sel("chron-level").and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "major".into()) == "major";
                 let q = self.ui.input("in:chron").to_lowercase();
-                let picked: Vec<&crate::session::Event> = ev.iter().rev().filter(|e| (cat == "all" || e.cat == cat) && (!major || e.major) && (q.is_empty() || e.text.to_lowercase().contains(&q))).take(1500).collect();
-                let mut lines: Vec<Line<'static>> = vec![];
-                if picked.len() >= 1500 { lines.push(Line::from(Span::styled("... (older events are in chronicle.md and details.md)", Style::default().fg(MUTED)))); }
-                for e in picked.iter().rev() {
-                    lines.push(Line::from(vec![Span::styled(format!("{:>5}  ", e.year), Style::default().fg(MUTED)), Span::styled(format!("[{}] ", e.cat), Style::default().fg(cat_color(e.cat))),
-                        Span::styled(e.text.replace("**", ""), if e.major { Style::default().fg(TEXT).add_modifier(Modifier::BOLD) } else { Style::default().fg(TEXT) })]));
-                }
+                self.views.chronicle(&ev, &cat, major, &q);
                 drop(ev);
+                let lines = self.views.chron_lines.clone();
                 self.ui.log(f, Rect { y: r.y + 3, height: r.height.saturating_sub(3), ..r }, "chron<", lines, true);
             }
             2 => {
@@ -1043,5 +1080,48 @@ mod tests {
     fn no_tab_parks_the_focus_on_a_time_button() {
         let mut app = App::new();
         for t in 0..TABS.len() { app.set_tab(t); assert!(!app.ui.focus.starts_with("fwd"), "tab {t} focuses {}", app.ui.focus); }
+    }
+
+    use crate::session::Event;
+
+    /// What the chronicle tab drew on every frame before it kept its pick: the last 1,500 that pass, found from the end.
+    fn whole(ev: &[Event], cat: &str, major: bool, q: &str) -> Vec<Line<'static>> {
+        let picked: Vec<&Event> = ev.iter().rev().filter(|e| (cat == "all" || e.cat == cat) && (!major || e.major) && (q.is_empty() || e.text.to_lowercase().contains(q))).take(1500).collect();
+        let mut lines: Vec<Line<'static>> = vec![];
+        if picked.len() >= 1500 { lines.push(Line::from(Span::styled("... (older events are in chronicle.md and details.md)", Style::default().fg(MUTED)))); }
+        for e in picked.iter().rev() {
+            lines.push(Line::from(vec![Span::styled(format!("{:>5}  ", e.year), Style::default().fg(MUTED)), Span::styled(format!("[{}] ", e.cat), Style::default().fg(cat_color(e.cat))),
+                Span::styled(e.text.replace("**", ""), if e.major { Style::default().fg(TEXT).add_modifier(Modifier::BOLD) } else { Style::default().fg(TEXT) })]));
+        }
+        lines
+    }
+
+    /// The kept pick shows what a search of the whole list would, as events arrive and as the filter changes.
+    #[test]
+    fn the_chronicle_tab_keeps_up_with_a_whole_search() {
+        let cats = ["war", "people", "magic", "god"];
+        let words = ["A Dragon wakes", "the **harvest** fails", "Peace of Ÿr", "a child is born", "DRAGON tribute"];
+        let mut ev: Vec<Event> = vec![];
+        let mut v = Views::default();
+        let filters = [("all", true, ""), ("all", false, ""), ("war", false, ""), ("all", false, "dragon"), ("magic", true, "peace of ÿ"), ("all", false, "zzz"), ("all", false, "dragon")];
+        let mut n = 0u64;
+        for round in 0..40 {
+            let (cat, major, q) = filters[round % filters.len()];
+            for step in 0..3 {
+                // none, a few, or a great many new events between two frames
+                let add = [0, 7, 900][(round + step) % 3];
+                for _ in 0..add {
+                    n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    let k = (n >> 33) as usize;
+                    ev.push(Event { year: (ev.len() / 9) as i64, cat: cats[k % 4], major: k.is_multiple_of(5), text: format!("{} ({k})", words[k % 5]) });
+                }
+                v.chronicle(&ev, cat, major, q);
+                assert_eq!(v.chron_lines, whole(&ev, cat, major, q), "round {round}, step {step}: {cat} {major} {q:?} over {} events", ev.len());
+            }
+        }
+        // a list that became shorter (another world's) is searched whole
+        ev.truncate(100);
+        v.chronicle(&ev, "all", false, "dragon");
+        assert_eq!(v.chron_lines, whole(&ev, "all", false, "dragon"));
     }
 }

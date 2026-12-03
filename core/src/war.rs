@@ -396,7 +396,7 @@ impl State {
             let mut what: String = if w.goal_duchy.is_none() && w.avenge != NONE { "forces its terms".into() } else if let Some(dk) = w.goal_duchy.filter(|d| self.duchies.contains_key(d)) {
                 let towns: Vec<usize> = self.alive_towns_of(b).into_iter().filter(|&t| self.towns[t].duchy == Some(dk)).collect();
                 if !towns.is_empty() {
-                    for &t in &towns { self.lose_lordship(t); self.towns[t].realm = a; self.towns[t].capital = false; }
+                    for &t in &towns { self.lose_lordship(t); self.set_town_realm(t, a); self.towns[t].capital = false; }
                     format!("takes {} ({})", self.duchies[&dk].name, crate::prose::count(towns.len() as i64, "town"))
                 } else {
                     let pay = self.indemnity(b);
@@ -825,7 +825,7 @@ impl State {
         self.realms[nid].parent = k;
         self.realms[nid].home_land = self.towns[town].landmass;
         self.realms[nid].known = self.realms[k].known.clone();
-        self.towns[town].realm = nid;
+        self.set_town_realm(town, nid);
         self.towns[town].capital = true;
         if leader != NONE && self.chars[leader].alive { self.chars[leader].realm = nid; self.crown(nid, leader, "raised up when the line failed"); }
         self.truce[k][nid] = self.year + 15; self.truce[nid][k] = self.year + 15;
@@ -882,13 +882,16 @@ impl State {
         let (h, w) = (self.map.h, self.map.w);
         let mut pf = vec![vec![0.0f64; n]; n];
         let mut pairs: std::collections::BTreeSet<(usize, usize)> = Default::default();
-        let realm_of = |o: i64| if o < 0 { NONE } else { self.towns[o as usize].realm };
+        // each town's realm, side by side: the map is walked cell by cell, and a town's record is a long way to go for it
+        let town_realm: Vec<usize> = self.towns.iter().map(|t| t.realm).collect();
+        let realm_of = |o: i64| if o < 0 { NONE } else { town_realm[o as usize] };
         for r in 0..h {
             for c in 0..w {
                 let a = self.owner.at(r, c);
                 for (rr, cc) in [(r, c + 1), (r + 1, c)] {
                     if rr >= h || cc >= w { continue; }
                     let b = self.owner.at(rr, cc);
+                    if a == b { continue; }   // one town's land, or no one's: no border runs here
                     let (fa, fb) = (realm_of(a), realm_of(b));
                     if fa != NONE && fb != NONE && fa != fb {
                         pf[fa][fb] += 1.0; pf[fb][fa] += 1.0;
@@ -897,8 +900,11 @@ impl State {
                 }
             }
         }
-        for i in 0..n {
-            for j in (i + 1)..n {
+        // A realm once extinct stays so, so only those living now are paired (in the same order); one that falls
+        // while the pairs are weighed is still passed over by the check below.
+        let live: Vec<usize> = (0..n).filter(|&k| !self.realms[k].extinct).collect();
+        for (at, &i) in live.iter().enumerate() {
+            for &j in &live[at + 1..] {
                 if self.realms[i].extinct || self.realms[j].extinct { continue; }
                 let (pi, pj) = (self.realms[i].people, self.realms[j].people);
                 let (ri, rj) = (self.realms[i].ruler, self.realms[j].ruler);
@@ -1015,8 +1021,9 @@ impl State {
                         let text = format!("{dn}{seat} falls to the {} of {an}.", self.pname(fa));
                         self.say("war", text, !was_cap);
                         self.lose_lordship(de);
+                        self.set_town_realm(de, fa);
                         let s = &mut self.towns[de];
-                        s.realm = fa; s.capital = false; s.pop *= 0.6; s.walls = s.walls.saturating_sub(1);
+                        s.capital = false; s.pop *= 0.6; s.walls = s.walls.saturating_sub(1);
                         self.realms[fd].lost += 1;
                     }
                     self.realms[fa].taken += 1;

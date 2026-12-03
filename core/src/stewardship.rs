@@ -58,8 +58,14 @@ impl State {
         if self.tx.len() > 20000 { self.tx.drain(..5000); }
     }
 
+    /// The living towns of a realm, in id order. Read from the towns-by-realm index (`State::realm_towns`), so it
+    /// costs the realm's own towns, not every town ever founded.
     pub fn alive_towns_of(&self, k: usize) -> Vec<usize> {
-        (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].realm == k).collect()
+        let walk = || (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].realm == k).collect::<Vec<usize>>();
+        if self.realm_towns_partial { return walk(); }
+        let out: Vec<usize> = self.realm_towns.get(k).map(|v| v.iter().copied().filter(|&t| self.towns[t].alive && self.towns[t].realm == k).collect()).unwrap_or_default();
+        debug_assert_eq!(out, walk(), "the towns-by-realm index missed a change of realm");
+        out
     }
 
     pub fn active(&self, k: usize) -> bool {
@@ -111,7 +117,8 @@ impl State {
     pub fn councils(&mut self) {
         let y = self.year;
         let mut by_realm: Vec<Vec<usize>> = vec![vec![]; self.realms.len()];
-        for c in &self.chars {
+        // the living, in id order (`State::living`): the dead need not be walked to be passed over
+        for c in self.living.iter().map(|&i| &self.chars[i]) {
             if c.alive && c.adult(y) && c.realm < self.realms.len() { by_realm[c.realm].push(c.id); }
         }
         for k in 0..self.realms.len() {
@@ -147,9 +154,14 @@ impl State {
                     let kin = (rh != NONE && c.house == rh) as u8 as f64 * 5.0;
                     cw[0] * skill + cw[1] * loyal + cw[2] * kin + cw[3] * c.renown / 200.0 + cw[4] * c.age(y) as f64 / 20.0
                 };
-                let mut order: Vec<usize> = cands.iter().copied().filter(|c| !taken.contains(c)).collect();
-                order.sort_by(|&a, &b| score(&self.chars[b]).total_cmp(&score(&self.chars[a])));
-                let pick = order.first().copied();
+                // Only the best is seated, and among equals the first in id order (as a stable sort left it). One pass
+                // finds it; sorting everyone weighed each candidate's opinion of the ruler at every comparison.
+                let mut pick: Option<usize> = None;
+                let mut best = 0.0;
+                for c in cands.iter().copied().filter(|c| !taken.contains(c)) {
+                    let s = score(&self.chars[c]);
+                    if pick.is_none() || s.total_cmp(&best) == std::cmp::Ordering::Greater { pick = Some(c); best = s; }
+                }
                 match pick {
                     Some(p) if seat != 3 => {
                         taken.push(p);
