@@ -145,7 +145,10 @@ fn found(meta: &Value) -> Result<State, String> {
     let (w, h) = (meta["width"].as_u64().unwrap_or(480), meta["height"].as_u64().unwrap_or(270));
     if !(16..=4096).contains(&w) || !(16..=4096).contains(&h) { return Err(format!("its size, {w} x {h}, is outside 16 to 4096 a side")); }
     let (s, i) = world::engine::seed_state(seed);
-    Ok(State::new_world(w as usize, h as usize, s, i))
+    let st = State::new_world(w as usize, h as usize, s, i);
+    // On the smallest maps a seed can leave no land where any people could settle; such a world cannot run a year.
+    if st.realms.is_empty() { return Err(format!("seed {seed} at {w} x {h} leaves no land for any people to settle; choose a larger world or another seed")); }
+    Ok(st)
 }
 
 impl Session {
@@ -167,10 +170,11 @@ impl Session {
 
     /// A new world in a folder of your choosing.
     pub fn create(dir: &Path, name: &str, seed: u64, width: usize, height: usize) -> std::io::Result<Arc<Session>> {
-        fs::create_dir_all(dir.join("maps"))?;
         let meta = json!({"name": name, "seed": seed, "width": width, "height": height, "created": now_text(), "year": 0, "ended": false,
                           "advances": [], "ops": [], "engine": "rust", "rules": RULES_VERSION, "tracked": []});
+        // founded before anything is written, so a world that cannot be founded leaves no half-made folder behind
         let st = found(&meta).map_err(std::io::Error::other)?;
+        fs::create_dir_all(dir.join("maps"))?;
         fs::write(dir.join("chronicle.md"), format!("# The Chronicle of {name} (seed {seed})\n\n"))?;
         fs::write(dir.join("details.md"), "")?;
         let s = Self::wrap(dir.to_path_buf(), meta, st);
@@ -418,6 +422,17 @@ mod tests {
 
     fn print(st: &State) -> (Vec<(i64, bool, String)>, Vec<u64>, usize) {
         (st.log.clone(), st.towns.iter().map(|t| t.pop.to_bits()).collect(), st.chars.len())
+    }
+
+    /// Seed 24 on a 16 x 16 map leaves no land for any people: founding it divided by zero and left a half-made
+    /// folder that the next run refused. It is now refused with a reason, before anything is written.
+    #[test]
+    fn a_world_with_no_land_to_settle_is_refused() {
+        let dir = std::env::temp_dir().join(format!("ageforge-nosettle-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let err = Session::create(&dir, "tiny", 24, 16, 16).err().expect("a world with no realm was founded");
+        assert!(err.to_string().contains("no land"), "{err}");
+        assert!(!dir.exists(), "a refused world left a folder behind");
     }
 
     /// A world with acts of the gods in its record, some of which fail, reopens as the same world.

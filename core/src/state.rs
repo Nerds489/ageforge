@@ -671,7 +671,10 @@ impl State {
             let j = self.rng.integers(0, i as i64 + 1) as usize;
             picks.swap(i, j);
         }
+        // (a map too small to seat anyone has no founders: the game refuses such a world, so this only keeps founding
+        // from dividing by zero before it can say so)
         for (i, (trait_, shown)) in [("dragonblood", true), ("starblood", true), ("titanblood", false), ("elderblood", false)].into_iter().enumerate() {
+            if founders.is_empty() { break; }
             let cid = founders[picks[i % founders.len()]];
             let g = gene(trait_);
             if shown {
