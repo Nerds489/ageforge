@@ -24,6 +24,11 @@ use crate::god;
 use crate::kit::*;
 use crate::session::{list_worlds, Session, PRESETS, SIZES};
 
+/// Under this the screens are not drawn at all: a notice says so (thirteen buttons need the width, the home screen and
+/// the dialogs the height).
+const MIN_COLS: u16 = 72;
+const MIN_ROWS: u16 = 20;
+
 const TABS: [&str; 11] = ["Realms", "Chronicle", "Transactions", "Economy", "Guild", "Wars", "People", "Tracked", "Map", "Books", "Minds"];
 const BOOKS: [&str; 16] = ["summary.md", "realms.md", "dynasties.md", "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md",
                            "society.md", "works.md", "dungeons.md", "bestiary.md", "calibration.md", "tracked.md", "minds.md"];
@@ -71,6 +76,9 @@ struct App {
     god_scroll: u16,
     dice: god::Dice,
     quit: bool,
+    /// The window is under the smallest size the screens are laid out for: only a notice is drawn, and no key but
+    /// quit is taken, so nothing can be pressed unseen.
+    small: bool,
 }
 
 #[derive(Default)]
@@ -99,6 +107,10 @@ struct Views {
 
 pub fn run() -> std::io::Result<()> {
     let mut term = ratatui::init();
+    // The terminal's own hook puts the screen back when the game panics. The mouse has to be handed back too, or
+    // every click in the shell afterwards prints escape codes.
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| { let _ = execute!(std::io::stdout(), DisableMouseCapture); prev(info); }));
     if let Err(e) = execute!(std::io::stdout(), EnableMouseCapture) { ratatui::restore(); return Err(e); }
     let res = main_loop(&mut term);
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
@@ -107,9 +119,7 @@ pub fn run() -> std::io::Result<()> {
 }
 
 fn main_loop(term: &mut DefaultTerminal) -> std::io::Result<()> {
-    let mut app = App { ui: Ui::default(), toasts: vec![], modal: Modal::None, mui: Ui::default(), worlds: list_worlds(), opening: None, s: None, tab: 0,
-                        acts: 0, views: Views { built: [-1; TABS.len()], ..Default::default() }, run_started: None, god_scroll: 0, dice: god::Dice::new(), quit: false };
-    app.ui.cursor.insert("worlds".into(), 0);
+    let mut app = App::new();
     while !app.quit {
         if app.opening.as_ref().is_some_and(|j| j.is_finished()) {
             match app.opening.take().unwrap().join() {
@@ -130,6 +140,14 @@ fn main_loop(term: &mut DefaultTerminal) -> std::io::Result<()> {
 }
 
 impl App {
+    fn new() -> App {
+        let mut app = App { ui: Ui::default(), toasts: vec![], modal: Modal::None, mui: Ui::default(), worlds: list_worlds(), opening: None, s: None, tab: 0,
+                            acts: 0, views: Views { built: [-1; TABS.len()], ..Default::default() }, run_started: None, god_scroll: 0, dice: god::Dice::new(), quit: false,
+                            small: false };
+        app.ui.cursor.insert("worlds".into(), 0);
+        app
+    }
+
     fn enter_world(&mut self, s: Arc<Session>) {
         self.s = Some(s);
         self.tab = 0;
@@ -139,7 +157,7 @@ impl App {
         for id in ["chron<", "tx<", "econ", "classes", "rich", "parties", "quests", "hall<", "wars", "sheet", "tracked<", "book", "ledger"] { self.ui.scroll.insert(id.into(), 0); }
         self.ui.selects.insert("chron-cat".into(), Select::new("all kinds", std::iter::once(("all kinds".to_string(), json!("all"), String::new())).chain(CATEGORIES.iter().map(|c| (c.to_string(), json!(c), String::new()))).collect()).first());
         self.ui.selects.insert("chron-level".into(), Select::new("major only", vec![("major only".into(), json!("major"), String::new()), ("everything".into(), json!("all"), String::new())]).first());
-        self.ui.focus = "fwd100".into();
+        self.ui.focus = "realms".into(); // not a time button: a stray Enter must not cost a century
     }
 
     fn leave_world(&mut self) {
@@ -158,6 +176,7 @@ impl App {
             if self.running() { notify(&mut self.toasts, "Wait for the years to finish, or press Stop.", false); } else { if self.s.is_some() { self.leave_world(); } self.quit = true; }
             return;
         }
+        if self.small { return; }
         if !matches!(self.modal, Modal::None) {
             if k.code == KeyCode::Esc && self.mui.open.is_none() { self.modal = Modal::None; return; }
             if let Modal::God = self.modal {
@@ -176,6 +195,16 @@ impl App {
             return;
         }
         // the world: bindings first, unless typing into a box or choosing from a list
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        if k.code == KeyCode::Esc && self.ui.open.is_none() && self.running() { self.press("stop"); return; }
+        if k.code == KeyCode::Char('g') && ctrl { self.press("god"); return; }
+        // On the two tabs with a search box, a letter typed anywhere goes into the box. A name begun while the list had
+        // the focus used to fire whatever its letters and digits were bound to (g opened god mode, 5 ran a century).
+        if self.ui.open.is_none() && !ctrl && !self.ui.focus.starts_with("in:") {
+            if let (Some(sid), KeyCode::Char(c)) = (match self.tab { 1 => Some("in:chron"), 6 => Some("in:people"), _ => None }, k.code) {
+                if c.is_alphabetic() || c == ':' || c == '#' { self.ui.focus = sid.to_string(); }
+            }
+        }
         let typing = self.ui.focus.starts_with("in:") || self.ui.open.is_some();
         if !typing {
             match k.code {
@@ -208,13 +237,16 @@ impl App {
 
     fn set_tab(&mut self, t: usize) {
         self.tab = t;
-        self.ui.focus = match t { 1 => "chron<", 6 => "people-list", 9 => "books", 0 => "realms", 5 => "wars", 7 => "tracked<", _ => "fwd100" }.to_string();
+        // Every tab hands the focus to its own first pane, never to a time button: Enter after an arrow key used to
+        // run a hundred years on five of the eleven tabs.
+        self.ui.focus = match t { 0 => "realms", 1 => "chron<", 2 => "tx<", 3 => "econ", 4 => "parties", 5 => "wars", 6 => "people-list", 7 => "tracked<", 8 => "map", 9 => "books", _ => "minds" }.to_string();
     }
 
     fn home_act(&mut self, act: Act) {
         if let Act::Pressed(id) = act {
             match id.as_str() {
                 "new" => {
+                    if self.opening.is_some() { notify(&mut self.toasts, "A world is being opened. Wait for it, then start another.", false); return; }
                     self.mui = Ui::default();
                     self.mui.set_input("in:name", "");
                     self.mui.set_input("in:seed", "1");
@@ -248,7 +280,7 @@ impl App {
                     if s.ended() { notify(&mut self.toasts, "This world has ended.", false); return; }
                     s.advance(n);
                     self.run_started = Some(Instant::now());
-                    notify(&mut self.toasts, format!("Moving the world forward {n} years..."), false);
+                    notify(&mut self.toasts, format!("Moving the world forward {n} year{}...", if n == 1 { "" } else { "s" }), false);
                     return;
                 }
                 let sel_char = self.views.people.get(self.ui.cursor_of("people-list")).map(|x| x.0);
@@ -283,7 +315,8 @@ impl App {
     fn god_act(&mut self, act: &str, args: serde_json::Map<String, Value>) -> bool {
         let s = self.s.clone().unwrap();
         match s.god(act, args) {
-            Ok(t) => { notify(&mut self.toasts, t, false); self.acts += 1; self.views.built = [-1; TABS.len()]; true }
+            // an act that answers with a bare number (a new person's id) has said nothing a player can read
+            Ok(t) => { if !t.chars().all(|c| c.is_ascii_digit()) { notify(&mut self.toasts, t, false); } self.acts += 1; self.views.built = [-1; TABS.len()]; true }
             Err(e) => { notify(&mut self.toasts, e, true); false }
         }
     }
@@ -527,6 +560,14 @@ impl App {
     fn draw(&mut self, f: &mut Frame) {
         let area = f.area();
         fill(f.buffer_mut(), area, BG);
+        self.small = area.width < MIN_COLS || area.height < MIN_ROWS;
+        if self.small {
+            self.ui.begin();
+            self.mui.begin();
+            let lines = [format!("Realm of Ages needs a window of {MIN_COLS} x {MIN_ROWS}; this one is {} x {}.", area.width, area.height), "Make it larger to go on. Ctrl+q quits.".to_string()];
+            for (i, l) in lines.iter().enumerate() { if (i as u16) < area.height { f.buffer_mut().set_stringn(area.x, area.y + i as u16, l, area.width as usize, Style::default().fg(TEXT).bg(BG)); } }
+            return;
+        }
         self.ui.begin();
         if self.s.is_none() { self.draw_home(f, area); } else { self.draw_world(f, area); }
         if matches!(self.modal, Modal::None) { self.ui.dropdown(f); } else { self.draw_modal(f, area); }
@@ -538,21 +579,26 @@ impl App {
         let w = 80.min(area.width);
         let x = area.x + (area.width - w) / 2;
         let col = |y: u16, h: u16| Rect { x, y, width: w, height: h };
-        let top = area.y + 1 + (area.height.saturating_sub(31)) / 2;
+        // The title, the list, one row of buttons: it fits the smallest window the game takes (it used to need 30 rows
+        // and ended the game on a default 80 x 24 terminal).
+        let list_h = area.height.saturating_sub(12).clamp(4, 14);
+        let top = area.y + 1 + area.height.saturating_sub(list_h + 11) / 2;
+        if self.worlds.is_empty() && (self.ui.focus.is_empty() || self.ui.focus == "worlds") { self.ui.focus = "new".into(); }
         let buf = f.buffer_mut();
-        center(buf, col(top, 1), top + 1, "REALM OF AGES", Style::default().fg(TEXT).add_modifier(Modifier::BOLD));
-        center(buf, col(top, 1), top + 2, "A world that runs a century at a time, for as long as you let it.", Style::default().fg(TEXT));
-        self.ui.button(f, Rect { x, y: top + 4, width: 19, height: 3 }, "new", "Start new world", Variant::Success);
-        self.ui.label(f, col(top + 8, 1), "Saved worlds:", Style::default().fg(TEXT));
+        center(buf, col(top, 1), top, "REALM OF AGES", Style::default().fg(TEXT).add_modifier(Modifier::BOLD));
+        center(buf, col(top, 1), top + 1, "A world that runs a century at a time, for as long as you let it.", Style::default().fg(TEXT));
+        self.ui.label(f, col(top + 3, 1), if self.worlds.is_empty() { "No worlds yet. Start one: it takes about a second." } else { "Saved worlds (Enter opens the one picked):" }, Style::default().fg(TEXT));
         let items: Vec<String> = self.worlds.iter().map(|(_, m)| {
             let state = if m["ended"].as_bool().unwrap_or(false) { "ended".to_string() } else { format!("year {}", m["year"].as_i64().unwrap_or(0)) };
             let old = if m["engine"].as_str() != Some("rust") { ", old engine: read its books on disk" }
                       else if m["rules"].as_i64().unwrap_or(1) != crate::session::RULES_VERSION { ", other rules: read its books on disk" } else { "" };
             format!("{}  ({state}, seed {}{old})", m["name"].as_str().unwrap_or("?"), m["seed"])
         }).collect();
-        self.ui.option_list(f, col(top + 9, 12), "worlds", &items);
-        self.ui.button(f, Rect { x, y: top + 22, width: 23, height: 3 }, "load", "Load selected world", Variant::Primary);
-        self.ui.button(f, Rect { x, y: top + 26, width: 10, height: 3 }, "quit", "Quit", Variant::Error);
+        self.ui.option_list(f, col(top + 4, list_h), "worlds", &items);
+        let by = top + 5 + list_h;
+        self.ui.button(f, Rect { x, y: by, width: 19, height: 3 }, "new", "Start new world", Variant::Success);
+        self.ui.button(f, Rect { x: x + 20, y: by, width: 23, height: 3 }, "load", "Load selected world", Variant::Primary);
+        self.ui.button(f, Rect { x: x + 44, y: by, width: 10, height: 3 }, "quit", "Quit", Variant::Error);
         footer(f, Rect { y: area.y + area.height - 1, height: 1, ..area }, &[("^q", "Quit"), ("tab", "next"), ("enter", "press")]);
     }
 
@@ -565,7 +611,10 @@ impl App {
         let map_resized = self.tab == 8 && self.views.map_size != (body.width, body.height);
         if self.views.built[self.tab] == stamp && !map_resized { return; }
         if self.running() && self.views.last.is_some_and(|t| t.elapsed() < Duration::from_millis(900)) { return; }
-        let Ok(st) = s.world.try_lock() else { return };
+        // The years thread takes the world back the moment it lets go, so a bare try_lock here almost never landed and
+        // a tab opened during a run stayed as it was, or blank, until the run ended. Ask, and it waits between years.
+        let Ok(st) = s.world.try_lock() else { if self.running() { s.want_view.store(true, Ordering::SeqCst); } return };
+        s.want_view.store(false, Ordering::SeqCst);
         self.views.last = Some(Instant::now());
         self.views.status = status_line(&st);
         match self.tab {
@@ -610,13 +659,12 @@ impl App {
         let ended = if s.ended() { " ENDED" } else { "" };
         let status = Rect { y: y0 + 1, height: 1, ..area };
         fill(f.buffer_mut(), status, BOOST);
-        let status_text = if self.running() { format!("{}   running... year {year}", s.name()) } else { String::new() };
-        f.buffer_mut().set_line(status.x + 1, status.y, &Line::from(if self.running() {
-            vec![Span::styled(status_text, Style::default().fg(TEXT).bg(BOOST).add_modifier(Modifier::BOLD))]
-        } else { vec![
+        // The vital signs stay up while years run (they are read between years); the year counts in amber beside them.
+        let running_now = self.running();
+        f.buffer_mut().set_line(status.x + 1, status.y, &Line::from(vec![
             Span::styled(format!("{}{ended}", s.name()), Style::default().fg(TEXT).bg(BOOST).add_modifier(Modifier::BOLD)),
-            Span::styled(format!("   Year {year}   "), Style::default().fg(TEXT).bg(BOOST).add_modifier(Modifier::BOLD)),
-            Span::styled(self.views.status.clone(), Style::default().fg(TEXT).bg(BOOST))] }), area.width.saturating_sub(2));
+            Span::styled(format!("   Year {year}   "), Style::default().fg(if running_now { ACCENT } else { TEXT }).bg(BOOST).add_modifier(Modifier::BOLD)),
+            Span::styled(self.views.status.clone(), Style::default().fg(TEXT).bg(BOOST))]), area.width.saturating_sub(2));
         // the controls
         let labels: Vec<String> = PRESETS.iter().map(|n| format!("+{n}y")).collect();
         let mut all: Vec<&str> = labels.iter().map(|x| x.as_str()).collect();
@@ -635,7 +683,10 @@ impl App {
         progress(f, Rect { y: y0 + 5, height: 1, ..area }, ratio, eta);
         tabs(f, Rect { y: y0 + 6, height: 2, ..area }, &TABS, self.tab, &mut self.ui);
         self.draw_tab(f, body);
-        footer(f, Rect { y: area.y + area.height - 1, height: 1, ..area }, &[("1", "+1y"), ("2", "+5y"), ("3", "+10y"), ("4", "+50y"), ("5", "+100y"), ("6", "+200y"), ("7", "+300y"), ("8", "+500y"), ("9", "+1000y"), ("g", "God mode"), ("^q", "Quit")]);
+        // The keys that work now, and few enough of them to fit 80 columns (eleven entries used to push quit off the end).
+        let keys: &[(&str, &str)] = if running_now { &[("esc", "Stop"), ("←→", "tabs"), ("tab", "pane"), ("^q", "Quit"), ("↑↓ Home End", "scroll")] }
+                                    else { &[("1-9", "advance"), ("←→", "tabs"), ("tab", "pane"), ("^g", "God mode"), ("^q", "Quit"), ("↑↓ Home End", "scroll")] };
+        footer(f, Rect { y: area.y + area.height - 1, height: 1, ..area }, keys);
     }
 
     fn draw_tab(&mut self, f: &mut Frame, r: Rect) {
@@ -713,8 +764,9 @@ impl App {
                 self.ui.log(f, r, "tracked<", lines, true);
             }
             8 => {
+                self.ui.pane(f, r, "map");
                 let mut lines = self.views.map.clone();
-                if let Some(s) = &self.s { lines.push(Line::from(Span::styled(format!("Full map: {}   ♛ seat  ⚔ host  ▲ dragon  ◆ demon  ✸ calamity", s.dir.join("maps").join("latest.png").display()), Style::default().fg(MUTED)))); }
+                if let Some(s) = &self.s { lines.push(Line::from(Span::styled(format!("♛ seat  ⚔ host  ▲ dragon  ◆ demon  ✸ calamity   Full map: {}", s.dir.join("maps").join("latest.png").display()), Style::default().fg(MUTED)))); }
                 for (i, l) in lines.iter().enumerate().take(r.height as usize) { f.buffer_mut().set_line(r.x + 1, r.y + i as u16, l, r.width.saturating_sub(2)); }
             }
             9 => {
@@ -822,13 +874,17 @@ impl App {
     }
 
     fn draw_edit(&mut self, f: &mut Frame, area: Rect, c: usize) {
-        let outer = Rect { x: area.x + area.width / 40, y: area.y + area.height / 20, width: area.width * 95 / 100, height: (area.height * 9 / 10).min(28) };
+        // Six bands of controls. A short window closes the gaps between them and takes the whole height, so all six
+        // are on screen from 24 rows up (it used to end the game under 27).
+        let tight = area.height < 30;
+        let outer = if tight { Rect { x: area.x + area.width / 40, y: area.y, width: area.width * 95 / 100, height: area.height.saturating_sub(1) } }
+                    else { Rect { x: area.x + area.width / 40, y: area.y + area.height / 20, width: area.width * 95 / 100, height: (area.height * 9 / 10).min(28) } };
         let inner = modal(f, outer, MAGENTA);
         let name = self.s.as_ref().and_then(|s| s.world.try_lock().ok().map(|st| crate::sheet::full_name(&st, c))).unwrap_or_default();
         let u = &mut self.mui;
         f.buffer_mut().set_stringn(inner.x, inner.y, format!("GOD MODE: {name} (#{c})"), inner.width as usize, Style::default().fg(MAGENTA).bg(SURFACE).add_modifier(Modifier::BOLD));
-        let mut y = inner.y + 2;
-        let mut row = |h: u16| { let r = Rect { x: inner.x, y, width: inner.width, height: h }; y += h + 1; r };
+        let mut y = inner.y + if tight { 1 } else { 2 };
+        let mut row = |h: u16| { let r = Rect { x: inner.x, y, width: inner.width, height: h }; y += h + if tight { 0 } else { 1 }; r };
         let r = row(3); let p = parts(r, 3);
         u.select(f, p[0], "stat"); u.text_input(f, p[1], "in:sval", "value"); u.button(f, Rect { width: 14.min(p[2].width), ..p[2] }, "setstat", "Set stat", Variant::Success);
         let r = row(3); let p = parts(r, 3);
@@ -912,4 +968,80 @@ fn map_lines(st: &State, cols: usize, rows: usize) -> Vec<Line<'static>> {
             None => Span::styled("▀", Style::default().fg(Color::Rgb(c.top[0], c.top[1], c.top[2])).bg(bg)),
         }
     }).collect::<Vec<_>>())).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
+
+    /// From no window at all to a large one, by way of the default 80 x 24 and the sizes either side of each limit.
+    const WINDOWS: [(u16, u16); 12] = [(0, 0), (1, 1), (20, 5), (52, 10), (71, 30), (72, 19), (72, 20), (80, 24), (80, 29), (100, 30), (160, 48), (200, 60)];
+
+    fn draw_at(app: &mut App, w: u16, h: u16) {
+        let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+        t.draw(|f| app.draw(f)).unwrap();
+    }
+
+    /// The home screen used to end the game in any window under 30 rows.
+    #[test]
+    fn the_home_screen_draws_at_any_size() {
+        let mut app = App::new();
+        for (w, h) in WINDOWS { draw_at(&mut app, w, h); }
+        app.modal = Modal::NewWorld;
+        for (w, h) in WINDOWS { draw_at(&mut app, w, h); }
+    }
+
+    /// Every tab, god mode and the editor, at every size: none may index outside the screen.
+    #[test]
+    fn every_world_screen_draws_at_any_size() {
+        let dir = std::env::temp_dir().join(format!("ageforge-draw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = Session::create(&dir, "draw", 3, 240, 135).unwrap();
+        let mut app = App::new();
+        app.enter_world(s);
+        for (w, h) in WINDOWS {
+            for t in 0..TABS.len() { app.set_tab(t); draw_at(&mut app, w, h); }
+            app.open_god();
+            draw_at(&mut app, w, h);
+            app.open_edit(0);
+            draw_at(&mut app, w, h);
+            app.modal = Modal::Confirm;
+            draw_at(&mut app, w, h);
+            app.modal = Modal::None;
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A tab opened while years run is filled in during the run, not after it. The years thread used to take the
+    /// world back the moment it let go, so the screen's try_lock never landed.
+    #[test]
+    fn a_tab_fills_in_while_years_run() {
+        let dir = std::env::temp_dir().join(format!("ageforge-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = Session::create(&dir, "live", 5, 240, 135).unwrap();
+        let mut app = App::new();
+        app.enter_world(s.clone());
+        app.set_tab(5);
+        s.advance(400);
+        let (t0, mut landed) = (Instant::now(), 0);
+        while s.running.load(Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(6) {
+            let before = app.views.built[5];
+            draw_at(&mut app, 100, 30);
+            if app.views.built[5] != before && s.running.load(Ordering::SeqCst) { landed += 1; }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        s.stop.store(true, Ordering::SeqCst);
+        while s.running.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(20)); }
+        assert!(landed >= 1, "the Wars tab was never rebuilt during a six-second run");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Arriving on a tab never leaves the focus on a time button.
+    #[test]
+    fn no_tab_parks_the_focus_on_a_time_button() {
+        let mut app = App::new();
+        for t in 0..TABS.len() { app.set_tab(t); assert!(!app.ui.focus.starts_with("fwd"), "tab {t} focuses {}", app.ui.focus); }
+    }
 }

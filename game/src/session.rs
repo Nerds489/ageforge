@@ -105,6 +105,9 @@ pub struct Session {
     pub message: Mutex<Option<String>>,
     /// Set when a year failed part-way: the world in memory is no longer trusted, so it takes no more years or acts.
     pub broken: AtomicBool,
+    /// Raised by a screen that wants to read the world while years run. The years thread then waits a moment
+    /// between years, because a plain mutex is not fair and it would otherwise take the world back at once.
+    pub want_view: AtomicBool,
 }
 
 /// Where worlds are kept: $AGEFORGE_WORLDS, else the repository's worlds/ (next to target/), else ./worlds.
@@ -150,7 +153,7 @@ impl Session {
         let year = st.year;
         Arc::new(Session { dir, meta: Mutex::new(meta), world: Mutex::new(st), events: Mutex::new(vec![]), ev_index: Mutex::new(0),
                            running: AtomicBool::new(false), stop: AtomicBool::new(false), done: AtomicI64::new(0), total: AtomicI64::new(0),
-                           year_now: AtomicI64::new(year), message: Mutex::new(None), broken: AtomicBool::new(false) })
+                           year_now: AtomicI64::new(year), message: Mutex::new(None), broken: AtomicBool::new(false), want_view: AtomicBool::new(false) })
     }
 
     /// A new world in the worlds folder, named after `name`.
@@ -318,6 +321,8 @@ impl Session {
                 if y % 100 == 0 { let _ = crate::map::write_png(&st, &s.dir.join("maps").join(format!("year-{y:05}.png")), s.seed()); }
                 drop(st);
                 s.done.store(n + 1, Ordering::SeqCst);
+                let asked = Instant::now();
+                while s.want_view.load(Ordering::SeqCst) && asked.elapsed() < std::time::Duration::from_millis(250) { thread::sleep(std::time::Duration::from_millis(2)); }
                 if saved.elapsed() >= SAVE_EVERY { s.save(); saved = Instant::now(); }
             }
             let end = s.year_now.load(Ordering::SeqCst);

@@ -104,6 +104,16 @@ pub enum Act { None, Pressed(String), Changed(String), Scrolled }
 
 impl Ui {
     pub fn begin(&mut self) { self.order.clear(); self.hits.clear(); }
+    /// The part of a control's rectangle that is on the screen, or None when none of it is. Every widget draws
+    /// through this, so a layout that runs past the terminal's edge loses rows instead of ending the game.
+    fn on_screen(f: &Frame, r: Rect) -> Option<Rect> {
+        let c = r.intersection(f.area());
+        if c.width == 0 || c.height == 0 { None } else { Some(c) }
+    }
+    /// The same for a control with a border: it needs its three rows, or it is left out.
+    fn boxed_on_screen(f: &Frame, r: Rect) -> Option<Rect> { Self::on_screen(f, r).filter(|c| c.height >= 3 && c.width >= 6) }
+    /// A region that takes the focus and the arrow keys without being one of the widgets below (the map).
+    pub fn pane(&mut self, f: &mut Frame, r: Rect, id: &str) { if let Some(r) = Self::on_screen(f, r) { self.reg(id, r, true); } }
     fn reg(&mut self, id: &str, r: Rect, focusable: bool) {
         self.hits.push((r, id.to_string()));
         if focusable { self.order.push(id.to_string()); }
@@ -119,6 +129,7 @@ impl Ui {
 
     // ---------------------------------------------------------------- drawing
     pub fn button(&mut self, f: &mut Frame, r: Rect, id: &str, label: &str, v: Variant) {
+        let Some(r) = Self::on_screen(f, r) else { return };
         self.reg(id, r, true);
         let (bg, fg) = variant_colors(v);
         let focus = self.focused(id);
@@ -136,6 +147,7 @@ impl Ui {
     }
 
     pub fn text_input(&mut self, f: &mut Frame, r: Rect, id: &str, placeholder: &str) {
+        let Some(r) = Self::boxed_on_screen(f, r) else { return };
         self.reg(id, r, true);
         let focus = self.focused(id);
         boxed(f.buffer_mut(), r, if focus { ACCENT } else { Color::Rgb(70, 70, 76) }, SURFACE);
@@ -154,6 +166,7 @@ impl Ui {
     }
 
     pub fn select(&mut self, f: &mut Frame, r: Rect, id: &str) {
+        let Some(r) = Self::boxed_on_screen(f, r) else { return };
         self.reg(id, r, true);
         let focus = self.focused(id);
         boxed(f.buffer_mut(), r, if focus { ACCENT } else { Color::Rgb(70, 70, 76) }, SURFACE);
@@ -178,7 +191,8 @@ impl Ui {
         let y = if below >= want.min(8) { anchor.y + anchor.height } else { anchor.y.saturating_sub(want) };
         let h = want.min(if below >= want.min(8) { below } else { anchor.y }).max(3);
         let w = anchor.width.max(36).min(area.width.saturating_sub(anchor.x));
-        let r = Rect { x: anchor.x, y, width: w, height: h };
+        let r = Rect { x: anchor.x, y, width: w, height: h }.intersection(area);
+        if r.height < 3 || r.width < 6 { return; }
         let buf = f.buffer_mut();
         boxed(buf, r, ACCENT, PANEL);
         let inner = inner1(r);
@@ -187,7 +201,7 @@ impl Ui {
             buf.set_stringn(inner.x, row, format!("search: {}▏", s.query), inner.width as usize, Style::default().fg(ACCENT).bg(PANEL));
             row += 1;
         }
-        let rows = (inner.y + inner.height).saturating_sub(row) as usize - if s.multi { 1 } else { 0 };
+        let rows = ((inner.y + inner.height).saturating_sub(row) as usize).saturating_sub(if s.multi { 1 } else { 0 });
         let start = s.hl.saturating_sub(rows.saturating_sub(1));
         for (n, &i) in vis.iter().enumerate().skip(start).take(rows) {
             let on = n == s.hl;
@@ -209,11 +223,13 @@ impl Ui {
 
     /// A list you can pick from (an OptionList).
     pub fn option_list(&mut self, f: &mut Frame, r: Rect, id: &str, items: &[String]) {
+        let Some(r) = Self::boxed_on_screen(f, r) else { return };
         self.reg(id, r, true);
         let focus = self.focused(id);
         boxed(f.buffer_mut(), r, if focus { ACCENT } else { Color::Rgb(70, 70, 76) }, SURFACE);
         let inner = inner1(r);
         let cur = self.cursor_of(id).min(items.len().saturating_sub(1));
+        self.cursor.insert(id.into(), cur); // kept in range, so End and a held Down do not run the cursor past the list
         let h = inner.height as usize;
         let start = cur.saturating_sub(h.saturating_sub(1));
         let buf = f.buffer_mut();
@@ -226,6 +242,7 @@ impl Ui {
 
     /// A table with a bold header, zebra stripes and (optionally) a row cursor.
     pub fn table(&mut self, f: &mut Frame, r: Rect, id: &str, header: &[&str], rows: &[Vec<String>], widths: &[u16], cursor: bool) {
+        let Some(r) = Self::on_screen(f, r) else { return };
         self.reg(id, r, true);
         let buf = f.buffer_mut();
         fill(buf, r, BG);
@@ -242,6 +259,7 @@ impl Ui {
         let h = r.height.saturating_sub(1) as usize;
         let cur = self.cursor_of(id).min(rows.len().saturating_sub(1));
         let start = if cursor { cur.saturating_sub(h.saturating_sub(1)) } else { self.scroll_of(id).min(rows.len().saturating_sub(h.min(rows.len()))) };
+        if cursor { if self.cursor.contains_key(id) { self.cursor.insert(id.into(), cur); } } else if self.scroll.contains_key(id) { self.scroll.insert(id.into(), start); }
         let focus = self.focused(id);
         for (n, row) in rows.iter().enumerate().skip(start).take(h) {
             let y = r.y + 1 + (n - start) as u16;
@@ -253,6 +271,7 @@ impl Ui {
 
     /// Lines of text that scroll (a RichLog); `from_bottom` keeps the newest in view.
     pub fn log(&mut self, f: &mut Frame, r: Rect, id: &str, lines: Vec<Line<'static>>, from_bottom: bool) {
+        let Some(r) = Self::on_screen(f, r) else { return };
         self.reg(id, r, true);
         let buf = f.buffer_mut();
         fill(buf, r, BG);
@@ -269,7 +288,9 @@ impl Ui {
         }
     }
 
-    pub fn label(&self, f: &mut Frame, r: Rect, text: &str, st: Style) { f.buffer_mut().set_stringn(r.x, r.y, text, r.width as usize, st); }
+    pub fn label(&self, f: &mut Frame, r: Rect, text: &str, st: Style) {
+        if let Some(r) = Self::on_screen(f, Rect { height: r.height.max(1), ..r }) { f.buffer_mut().set_stringn(r.x, r.y, text, r.width as usize, st); }
+    }
 
     // ---------------------------------------------------------------- input
     /// A key for the focused control. Returns what happened; Tab and Shift+Tab are handled here.
@@ -327,6 +348,8 @@ impl Ui {
             KeyCode::Down => { self.nudge(&id, 1); Act::Scrolled }
             KeyCode::PageUp => { self.nudge(&id, -15); Act::Scrolled }
             KeyCode::PageDown => { self.nudge(&id, 15); Act::Scrolled }
+            KeyCode::Home => { self.jump(&id, false); Act::Scrolled }
+            KeyCode::End => { self.jump(&id, true); Act::Scrolled }
             _ => Act::None,
         }
     }
@@ -334,8 +357,17 @@ impl Ui {
     /// Lists move their cursor; logs and tables move their scroll (logs that read from the bottom scroll back).
     fn nudge(&mut self, id: &str, d: i64) {
         if let Some(c) = self.cursor.get_mut(id) { *c = (*c as i64 + d).max(0) as usize; return; }
-        let s = self.scroll.entry(id.to_string()).or_insert(0);
+        // Only what scrolls has a scroll position. Giving one to whatever had the focus turned an arrowed-at button
+        // into something Space and the mouse no longer pressed.
+        let Some(s) = self.scroll.get_mut(id) else { return };
         *s = (*s as i64 + if id.ends_with("<") { -d } else { d }).max(0) as usize;
+    }
+
+    /// Home and End: the first or last row of a list, the top or bottom of anything that scrolls.
+    fn jump(&mut self, id: &str, end: bool) {
+        const FAR: usize = usize::MAX / 4; // brought back into range when the control is next drawn
+        if let Some(c) = self.cursor.get_mut(id) { *c = if end { FAR } else { 0 }; return; }
+        if let Some(s) = self.scroll.get_mut(id) { *s = if end != id.ends_with('<') { FAR } else { 0 }; }
     }
 
     pub fn move_focus(&mut self, d: i64) {
@@ -458,10 +490,18 @@ pub fn footer(f: &mut Frame, r: Rect, keys: &[(&str, &str)]) {
 
 /// Tabs, the active one underlined in amber. Returns where each tab was drawn, for clicks.
 pub fn tabs(f: &mut Frame, r: Rect, names: &[&str], active: usize, ui: &mut Ui) {
+    let r = r.intersection(f.area());
+    if r.width < 4 || r.height < 2 { return; }
     let buf = f.buffer_mut();
     fill(buf, r, BG);
+    // When the bar is too narrow for every tab it slides, so the open one is always on it (it used to drop the last
+    // ones, open or not), and a mark at either end says there are more.
+    let room = r.width.saturating_sub(2);
+    let mut first = 0;
+    while first < active.min(names.len().saturating_sub(1)) && (first..=active).map(|i| names[i].chars().count() as u16 + 3).sum::<u16>() > room { first += 1; }
     let mut x = r.x + 1;
-    for (i, n) in names.iter().enumerate() {
+    let mut shown = first;
+    for (i, n) in names.iter().enumerate().skip(first) {
         let w = n.chars().count() as u16 + 2;
         if x + w > r.x + r.width { break; }
         let on = i == active;
@@ -469,8 +509,12 @@ pub fn tabs(f: &mut Frame, r: Rect, names: &[&str], active: usize, ui: &mut Ui) 
         for xx in x..x + w { buf[(xx, r.y + 1)].set_symbol(if on { "━" } else { "─" }).set_style(Style::default().fg(if on { ACCENT } else { Color::Rgb(60, 60, 60) }).bg(BG)); }
         ui.hits.push((Rect { x, y: r.y, width: w, height: 2 }, format!("tab:{i}")));
         x += w + 1;
+        shown = i + 1;
     }
-    for xx in x..r.x + r.width { buf[(xx, r.y + 1)].set_symbol("─").set_style(Style::default().fg(Color::Rgb(60, 60, 60)).bg(BG)); }
+    for xx in x.min(r.x + r.width)..r.x + r.width { buf[(xx, r.y + 1)].set_symbol("─").set_style(Style::default().fg(Color::Rgb(60, 60, 60)).bg(BG)); }
+    let more = Style::default().fg(ACCENT).bg(BG).add_modifier(Modifier::BOLD);
+    if first > 0 { buf[(r.x, r.y)].set_symbol("‹").set_style(more); }
+    if shown < names.len() { buf[(r.x + r.width - 1, r.y)].set_symbol("›").set_style(more); }
 }
 
 pub fn progress(f: &mut Frame, r: Rect, ratio: Option<f64>, eta: Option<Duration>) {
@@ -497,7 +541,8 @@ pub fn toasts(f: &mut Frame, list: &mut Vec<Toast>) {
     // stacked up from the bottom right, above the footer, as Textual shows them
     let mut bottom = area.y + area.height.saturating_sub(2);
     for t in list.iter().rev().take(5) {
-        let w = 52u16.min(area.width);
+        let w = 52u16.min(area.width.saturating_sub(2));
+        if w < 12 { break; }
         let lines = wrap_lines(vec![Line::from(t.text.clone())], w - 4);
         let h = lines.len() as u16 + 2;
         if bottom < area.y + h { break; }
@@ -601,4 +646,38 @@ pub fn markdown(text: &str) -> Vec<Line<'static>> {
         i += 1;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::KeyModifiers;
+
+    fn key(c: KeyCode) -> KeyEvent { KeyEvent::new(c, KeyModifiers::NONE) }
+
+    /// An arrow key or the wheel on a button used to give it a scroll position, after which Space and the mouse no
+    /// longer pressed it for as long as the world stayed open.
+    #[test]
+    fn an_arrow_on_a_button_leaves_it_a_button() {
+        let mut ui = Ui { focus: "go".into(), order: vec!["go".into()], ..Default::default() };
+        ui.hits.push((Rect { x: 0, y: 0, width: 10, height: 3 }, "go".into()));
+        let click = MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: 2, row: 1, modifiers: KeyModifiers::NONE };
+        let wheel = MouseEvent { kind: MouseEventKind::ScrollDown, column: 2, row: 1, modifiers: KeyModifiers::NONE };
+        ui.key(key(KeyCode::Down));
+        assert!(matches!(ui.key(key(KeyCode::Char(' '))), Act::Pressed(id) if id == "go"));
+        assert!(matches!(ui.mouse(click), Act::Pressed(id) if id == "go"));
+        ui.mouse(wheel);
+        assert!(matches!(ui.mouse(click), Act::Pressed(id) if id == "go"));
+    }
+
+    /// Home shows the oldest line of a log that reads from the bottom, End the newest.
+    #[test]
+    fn home_and_end_reach_both_ends_of_a_log() {
+        let mut ui = Ui { focus: "log<".into(), order: vec!["log<".into()], ..Default::default() };
+        ui.scroll.insert("log<".into(), 3);
+        ui.key(key(KeyCode::Home));
+        assert!(ui.scroll_of("log<") > 1000);
+        ui.key(key(KeyCode::End));
+        assert_eq!(ui.scroll_of("log<"), 0);
+    }
 }
