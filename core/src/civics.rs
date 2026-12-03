@@ -162,7 +162,7 @@ impl State {
             self.books.push((k, "taxes", taxes, String::new(), NONE));
             // (hosts in the field are fed from here once warfare is ported)
             let levy = match realm.gov { "tribal" => 0.12, "clan" => 0.1, "feudal" => 0.08, "republic" => 0.05, "theocracy" => 0.07, _ => 0.06 };
-            realm.levy = pop * (levy + levy_b);
+            realm.levy = pop * (levy + levy_b) * crate::war::MUSTER;
             realm.garrison_bonus = garrison_b;
             let upkeep: f64 = realm.maa.iter().map(|&(m, n)| MAA[m].2 * n as f64).sum::<f64>() * 8.0;
             realm.gold -= upkeep;
@@ -197,7 +197,7 @@ impl State {
                 self.books.push((k, "regiments", -MAA[best.1].2 * 40.0, format!("raises a regiment of {}", MAA[best.1].0), NONE));
             }
             let realm = &mut self.realms[k];
-            let maa_power: f64 = realm.maa.iter().map(|&(m, n)| MAA[m].1 * n as f64 * 300.0).sum();
+            let maa_power: f64 = realm.maa.iter().map(|&(m, n)| MAA[m].1 * n as f64 * crate::war::REGIMENT).sum();
             realm.army_power = realm.levy + maa_power;
             realm.battle_mult *= 1.0 + (maa_power / realm.levy.max(1.0)).min(2.0);
             let gb = realm.garrison_bonus;

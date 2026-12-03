@@ -9,6 +9,15 @@ use crate::state::State;
 use crate::tables::*;
 
 const TICKS: usize = 4;
+/// The share of the old head count that takes the field. Levies, regiments, risings and the watch on a besieged wall
+/// were once counted at a tenth and more of all the people. The record gives a large kingdom's field host as 0.3 to
+/// 0.6 of one per cent of its people (England at Falkirk, 1298), with 1 per cent as a ceiling. Every count of men
+/// is scaled by this one number, so host against host and host against wall weigh what they did.
+pub const MUSTER: f64 = 1.0 / 30.0;
+/// The men of one regiment.
+pub const REGIMENT: f64 = 300.0 * MUSTER;
+/// A host with fewer men than this has ceased to be one.
+const BROKEN: f64 = 30.0 * MUSTER;
 /// The share of its men a crown army must lose in one battle for a rising to win.
 const REBEL_ROUT: f64 = 0.3;
 const SPEED: usize = 9;
@@ -611,11 +620,11 @@ impl State {
         let cap = self.capital_of(k);
         if cap == NONE { return None; }
         let realm = &self.realms[k];
-        let maa_men: f64 = realm.maa.iter().map(|&(_, n)| n as f64 * 300.0).sum();
-        let maa_q: f64 = realm.maa.iter().map(|&(m, n)| MAA[m].1 * n as f64 * 300.0).sum();
+        let maa_men: f64 = realm.maa.iter().map(|&(_, n)| n as f64 * REGIMENT).sum();
+        let maa_q: f64 = realm.maa.iter().map(|&(m, n)| MAA[m].1 * n as f64 * REGIMENT).sum();
         let levy = realm.levy * 0.6;
         let men = levy + maa_men;
-        if men < 50.0 { return None; }
+        if men < 50.0 * MUSTER { return None; }
         let r = realm.ruler;
         let mar = realm.council[0];
         let cmd = if r != NONE && self.chars[r].has_trait("brave") && self.chars[r].adult(self.year) { r } else if mar != NONE { mar } else { r };
@@ -623,7 +632,7 @@ impl State {
         self.next_army += 1;
         self.armies.push(Army { id, realm: k, pos: self.towns[cap].pos, men, quality: (levy + maa_q) / men.max(1.0), commander: cmd, morale: 1.0,
                                 siege: 0.0, rebel: false, rebel_of: NONE, home: NONE, name: format!("the host of {}", realm.name), why: "", done: false });
-        self.realms[k].gold -= men * 0.004;
+        self.realms[k].gold -= men * 0.004 / MUSTER;
         self.books.push((k, "muster", -men * 0.004, format!("musters {} men", crate::economy::thousands(men)), NONE));
         Some(id)
     }
@@ -639,7 +648,7 @@ impl State {
     pub fn raise_rebels(&mut self, k: usize, town: usize, leader: usize, why: &'static str) {
         let id = self.next_army;
         self.next_army += 1;
-        let men = self.towns[town].pop * 0.12 + self.towns[town].rallied;
+        let men = (self.towns[town].pop * 0.12 + self.towns[town].rallied) * MUSTER;
         self.towns[town].rallied = 0.0;
         self.armies.push(Army { id, realm: NONE, pos: self.towns[town].pos, men, quality: 0.8, commander: leader, morale: 1.0, siege: 0.0,
                                 rebel: true, rebel_of: k, home: town, name: format!("the {} rising", self.towns[town].name), why, done: false });
@@ -727,7 +736,7 @@ impl State {
         let (wm0, lm0) = ((self.armies[win].men + lost_w) as i64, (self.armies[lose].men + lost_l) as i64);
         self.battles_fought.push((self.year, where_.clone(), wn0, ln0, wm0, lm0, total as i64));
         self.battle_sides.push((self.armies[win].realm, self.armies[lose].realm));
-        let big = total > 3000.0;
+        let big = total > 3000.0 * MUSTER;
         let (wn, ln) = (self.armies[win].name.clone(), self.armies[lose].name.clone());
         let (cl, cw) = (self.armies[lose].commander, self.armies[win].commander);
         // the same facts three ways: plainly, led by the victor's commander, or naming the commander who lost.
@@ -744,7 +753,7 @@ impl State {
         let text = format!("{}The Battle of {where_}{} {lead} ({wmen}) breaks {ln} ({lmen}){under}; {fall}.", if big { "**" } else { "" }, if big { ".**" } else { "." });
         self.say("war", text, !big);
         if cl != NONE && self.chars[cl].alive && self.rng.random() < 0.08 { self.kill_by(cl, format!("fell at the Battle of {where_}"), false, cw); }
-        if cw != NONE && self.chars[cw].alive { self.honour(cw, 20.0 + total / 400.0, "war"); }
+        if cw != NONE && self.chars[cw].alive { self.honour(cw, 20.0 + total / (400.0 * MUSTER), "war"); }
         for (side, lost) in [(lose, lost_l), (win, lost_w)] {
             let r = self.armies[side].realm;
             if r == NONE { continue; }
@@ -768,7 +777,8 @@ impl State {
     fn siege(&mut self, ai: usize, t: usize) {
         let k = self.armies[ai].realm;
         let mages = if k != NONE { self.realms[k].maa.iter().filter(|x| MAA[x.0].0 == "War Mages").map(|x| x.1).sum::<u32>() as f64 } else { 0.0 };
-        let hold = self.towns[t].garrison * (1.0 + 0.4 * self.towns[t].walls as f64) + 30.0;
+        // the watch on the wall is counted on the host's scale
+        let hold = (self.towns[t].garrison * (1.0 + 0.4 * self.towns[t].walls as f64) + 30.0) * MUSTER;
         let p = self.army_power(&self.armies[ai]);
         self.armies[ai].siege += 25.0 * p / (hold * 10.0) * (1.0 + 0.5 * mages);
         if self.armies[ai].siege < 100.0 { return; }
@@ -838,7 +848,7 @@ impl State {
     pub fn armies_year(&mut self) {
         for _ in 0..TICKS {
             for ai in 0..self.armies.len() {
-                if self.armies[ai].men < 30.0 { continue; }
+                if self.armies[ai].men < BROKEN { continue; }
                 let a = &self.armies[ai];
                 if !a.rebel && (a.realm == NONE || !self.at_war(a.realm)) && !self.armies.iter().any(|b| b.rebel && b.rebel_of == a.realm && b.men > 0.0) {
                     self.armies[ai].men = 0.0;
@@ -852,7 +862,7 @@ impl State {
                 let o = self.owner.at(pos.0, pos.1);
                 let hostile = o >= 0 && self.armies[ai].realm != NONE && self.war[self.armies[ai].realm][self.towns[o as usize].realm];
                 let harvest = self.climate.at(&self.climate.harvest, pos);
-                let att = 0.006 + 0.01 * hostile as u8 as f64 + 0.01 * (1.0 - harvest).max(0.0) + 0.004 * (self.armies[ai].men / 20000.0 - 1.0).max(0.0);
+                let att = 0.006 + 0.01 * hostile as u8 as f64 + 0.01 * (1.0 - harvest).max(0.0) + 0.004 * (self.armies[ai].men / (20000.0 * MUSTER) - 1.0).max(0.0);
                 self.armies[ai].men *= 1.0 - att;
                 if kind == 0 && self.armies[obj].men > 0.0 && dist(self.armies[obj].pos, pos) <= 3.0 { self.field_battle(ai, obj); }
                 else if kind == 1 && dist(dest, pos) <= 2.0 && self.towns[obj].alive { self.siege(ai, obj); }
@@ -860,7 +870,7 @@ impl State {
         }
         for ai in 0..self.armies.len() {
             let a = &self.armies[ai];
-            if a.rebel && a.men < 30.0 && !a.done {
+            if a.rebel && a.men < BROKEN && !a.done {
                 let (k, home, c) = (a.rebel_of, a.home, a.commander);
                 self.armies[ai].done = true;
                 if home != NONE { self.towns[home].rising = None; }
@@ -871,7 +881,7 @@ impl State {
                 }
             }
         }
-        self.armies.retain(|a| a.men >= 30.0);
+        self.armies.retain(|a| a.men >= BROKEN);
     }
 
     // ------------------------------------------------------------ borders, diplomacy, frontier battles

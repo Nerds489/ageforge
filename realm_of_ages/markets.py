@@ -170,7 +170,7 @@ def _labour_loop(realm, alive, terr_wealth, masters):
             "craft": s.pop * (0.03 + 0.04 * guild + 0.02 * (st >= 1) + 0.015 * b.get("Workshops", 0)) + 25.0 * mats,
             "trade": 12.0 * getattr(s, "trade", 0.0) + 40.0 * s.port * sea_reach(cu) + 0.02 * s.pop * st
             + 0.01 * s.pop * b.get("Market Hall", 0) + 40.0 * b.get("Harbour", 0),
-            "clergy": 0.035 * s.pop,
+            "clergy": 0.022 * s.pop,
             "service": s.pop * 0.05 * st,
             "arcane": s.pop * 0.004 * MAGIC[s.culture] * (1 + min(2.0, s.magic)) * (1 + 0.5 * b.get("Arcane College", 0)),
         }
@@ -698,7 +698,7 @@ def labour_vec(realm, alive, terr_wealth, masters):
     J[:, 1] = 25.0 * mins + np.where(mins > 0, 30.0 * b[:, 1], 0.0)
     J[:, 2] = pop * (0.03 + 0.04 * guild + 0.02 * (st >= 1) + 0.015 * b[:, 2]) + 25.0 * mats
     J[:, 3] = 12.0 * trade + 40.0 * port * reach + 0.02 * pop * st + 0.01 * pop * b[:, 3] + 40.0 * b[:, 4]
-    J[:, 4] = 0.035 * pop
+    J[:, 4] = 0.022 * pop
     J[:, 5] = pop * 0.05 * st
     J[:, 6] = pop * 0.004 * magicc * (1 + np.minimum(2.0, magic)) * (1 + 0.5 * b[:, 5])
     bound = bound_sh * working

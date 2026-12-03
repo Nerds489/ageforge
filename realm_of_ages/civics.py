@@ -336,10 +336,11 @@ def armies_year(realm):
         k.gold += taxes
         book(realm, k.id, "taxes", taxes)
         # hosts in the field must be fed and paid
-        field = sum(a.men for a in getattr(realm, "armies", ()) if a.realm == k.id) * 0.008
+        from .warfare import MUSTER, REGIMENT
+        field = sum(a.men for a in getattr(realm, "armies", ()) if a.realm == k.id) * 0.008 / MUSTER
         k.gold -= field
         book(realm, k.id, "field armies", -field)
-        k.levy = sum(t.pop for t in towns) * (LEVY[k.gov] + cu.total("levy"))
+        k.levy = sum(t.pop for t in towns) * (LEVY[k.gov] + cu.total("levy")) * MUSTER
         k.garrison_bonus = cu.total("garrison")
         for t in towns:
             t.garrison = t.pop * (0.02 + k.garrison_bonus) * (1 + 0.2 * t.walls)
@@ -368,7 +369,7 @@ def armies_year(realm):
             k.maa[m] = k.maa.get(m, 0) + 1
             k.gold -= MAA[m][1] * 40
             book(realm, k.id, "regiments", -MAA[m][1] * 40, f"raises a regiment of {m}")
-        maa_power = sum(MAA[m][0] * n * 300 for m, n in k.maa.items())
+        maa_power = sum(MAA[m][0] * n * REGIMENT for m, n in k.maa.items())
         k.army_power = k.levy + maa_power
         k.battle_mult *= 1 + min(2.0, maa_power / max(1.0, k.levy))
         for t in towns:                                                    # walls are only as high as the craft allows

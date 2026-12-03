@@ -6,6 +6,13 @@ use crate::state::State;
 
 const DISEASE_A: [&str; 10] = ["Grey", "Red", "Black", "Sweating", "Pale", "Weeping", "Burning", "Spotted", "Bone", "Blue"];
 const DISEASE_B: [&str; 9] = ["Death", "Fever", "Cough", "Pox", "Rot", "Flux", "Wasting", "Sickness", "Plague"];
+/// What a great pestilence carries when it comes back. Set against the immunity its last passage left, about half
+/// of a town sickens (`RETURN_SICK`).
+const RETURN_LOAD: f64 = 0.2;
+const RETURN_SICK: f64 = 0.5;
+/// The share of the people it reaches that a return kills: its first, its second and its later returns (England:
+/// 10-20 in a hundred in 1361-62, 10-15 in 1369, 5-10 after).
+const RETURN_DEATHS: [(f64, f64); 3] = [(0.10, 0.20), (0.10, 0.15), (0.05, 0.10)];
 
 fn cap(s: &str) -> String {
     let mut c = s.chars();
@@ -82,14 +89,33 @@ impl State {
         let towns: Vec<usize> = (0..self.towns.len()).filter(|&t| self.towns[t].alive).collect();
         if towns.is_empty() { return; }
         for &t in &towns { let s = &mut self.towns[t]; s.immune *= 0.96; s.sick_now = 0.0; }
+        // a great pestilence comes back: every six to thirteen years for a century and a half after its first
+        // coming, and weaker each time (England after 1348: 1361, 1369, 1375 and on to the 1480s)
+        let due: Vec<usize> = (0..self.epidemics.len()).filter(|&e| self.epidemics[e].again == y).collect();
+        for e in due {
+            let src = towns[self.rng.integers(0, towns.len() as i64) as usize];
+            let gap = self.rng.integers(6, 14);
+            let wave = self.epidemics[e].wave + 1;
+            let (lo, hi) = RETURN_DEATHS[(wave as usize - 1).min(2)];
+            let fatality = self.rng.uniform(lo, hi) / RETURN_SICK;
+            let ep = &mut self.epidemics[e];
+            ep.again = 0;
+            let (name, spread, first) = (ep.name.clone(), ep.spread, ep.first);
+            let again = if y + gap - first <= 150 { y + gap } else { 0 };
+            self.epidemics.push(Epidemic { name: name.clone(), start: y, fatality, spread, great: false, deaths: 0.0, at_risk: 0.0, wave, first, again,
+                towns: Default::default(), front: vec![(src, RETURN_LOAD)], end: None });
+            let text = format!("{} comes again, {} after it first came: it breaks out in {}.", cap(&name), crate::prose::count(y - first, "year"), self.towns[src].name);
+            self.say("people", text, wave > 1);
+            self.last_plague = y;
+        }
         let great = self.rng.random() < 0.004 && y - self.last_pandemic > 300;
         if great || self.rng.random() < 0.025 {
             let src = towns[self.rng.integers(0, towns.len() as i64) as usize];
             let name = format!("the {} {}", DISEASE_A[self.rng.integers(0, 10) as usize], DISEASE_B[self.rng.integers(0, 9) as usize]);
-            let fatality = if great { self.rng.uniform(0.35, 0.6) } else { self.rng.uniform(0.05, 0.2) };
+            let fatality = if great { self.rng.uniform(0.42, 0.6) } else { self.rng.uniform(0.05, 0.2) };
             let spread = if great { self.rng.uniform(0.5, 0.8) } else { self.rng.uniform(0.2, 0.45) };
-            self.epidemics.push(Epidemic { name: name.clone(), start: y, fatality, spread, great, deaths: 0.0,
-                towns: Default::default(), front: vec![(src, if great { 0.25 } else { 0.1 })], end: None });
+            self.epidemics.push(Epidemic { name: name.clone(), start: y, fatality, spread, great, deaths: 0.0, at_risk: 0.0, wave: 0, first: y, again: 0,
+                towns: Default::default(), front: vec![(src, if great { 0.3 } else { 0.1 })], end: None });
             if great {
                 self.last_pandemic = y;
                 let land = self.towns[src].landmass;
@@ -110,6 +136,9 @@ impl State {
         for e in live {
             let front = std::mem::take(&mut self.epidemics[e].front);
             let (fat, spread) = (self.epidemics[e].fatality, self.epidemics[e].spread);
+            // a small outbreak weakens as it travels; a great pestilence and its returns do not (a third to a half
+            // died wherever the Black Death reached)
+            let carry = if self.epidemics[e].great || self.epidemics[e].wave > 0 { 1.0 } else { 0.8 };
             let mut new: Vec<(usize, f64)> = vec![];
             for (tid, load) in front {
                 if !self.towns[tid].alive { continue; }
@@ -118,6 +147,7 @@ impl State {
                 let mend = (20.0 * s.arcane).min(0.3);
                 let dead = s.pop * attack * fat * (1.0 - (heal[s.realm] + mend + 0.05 * learning[tid][0]).min(0.7));
                 let (pos, port, realm) = (s.pos, s.port, s.realm);
+                if !self.epidemics[e].towns.contains(&tid) { self.epidemics[e].at_risk += self.towns[tid].pop; }
                 let s = &mut self.towns[tid];
                 s.pop -= dead;
                 s.immune = (s.immune + attack).min(0.95);
@@ -133,7 +163,7 @@ impl State {
                     if !(road || sea) { continue; }
                     if self.rng.random() < spread * attack * if sea { 1.6 } else { 1.0 }
                         && (!self.epidemics[e].towns.contains(&o) || self.rng.random() < 0.1) {
-                        match new.iter_mut().find(|x| x.0 == o) { Some(x) => x.1 = x.1.max(load * 0.8), None => new.push((o, load * 0.8)) }
+                        match new.iter_mut().find(|x| x.0 == o) { Some(x) => x.1 = x.1.max(load * carry), None => new.push((o, load * carry)) }
                     }
                 }
                 if dead > 50.0 && self.rng.random() < 0.3 {
@@ -145,8 +175,10 @@ impl State {
             let ended = new.is_empty();
             self.epidemics[e].front = new;
             if ended {
+                let gap = if self.epidemics[e].great { self.rng.integers(6, 14) } else { 0 };
                 let ep = &mut self.epidemics[e];
                 ep.end = Some(y);
+                if ep.great { ep.again = y + gap; }
                 if ep.deaths > 2000.0 || ep.great {
                     let b = if ep.great { "**" } else { "" };
                     let text = format!("{b}{} burns out after {}: {}, some {} dead.{b}", cap(&ep.name), crate::prose::count(y - ep.start + 1, "year"),

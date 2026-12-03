@@ -277,7 +277,7 @@ impl State {
                 let towns = self.alive_towns_of(kid);
                 let Some(&src) = towns.iter().max_by(|&&x, &&z| self.towns[x].pop.total_cmp(&self.towns[z].pop)) else { return Ok("No towns there.".into()) };
                 self.epidemics.push(Epidemic { name: format!("the Gods' {}", if great { "Scourge" } else { "Fever" }), start: y, fatality: if great { 0.5 } else { 0.15 },
-                    spread: if great { 0.75 } else { 0.4 }, great, deaths: 0.0, towns: Default::default(), front: vec![(src, 0.3)], end: None });
+                    spread: if great { 0.75 } else { 0.4 }, great, deaths: 0.0, at_risk: 0.0, wave: 0, first: y, again: 0, towns: Default::default(), front: vec![(src, 0.3)], end: None });
                 let t = format!("A plague is sent upon {}, starting in {}.", self.realms[kid].name, self.towns[src].name);
                 self.god_say(t)
             }

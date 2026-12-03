@@ -324,7 +324,7 @@ impl State {
                 25.0 * mins + if mins > 0.0 { 30.0 * bl(B_MINE) } else { 0.0 },
                 s.pop * (0.03 + 0.04 * guild + 0.02 * (st >= 1.0) as u8 as f64 + 0.015 * bl(B_WORKSHOPS)) + 25.0 * mats,
                 40.0 * s.port as u8 as f64 * sea + 0.02 * s.pop * st + 0.01 * s.pop * bl(B_MARKET) + 40.0 * bl(B_HARBOUR),
-                0.035 * s.pop,
+                0.022 * s.pop,
                 s.pop * 0.05 * st,
                 s.pop * 0.004 * MAGIC[culture] * (1.0 + s.magic.min(2.0)) * (1.0 + 0.5 * bl(B_COLLEGE)),
             ];

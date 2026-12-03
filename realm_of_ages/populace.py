@@ -19,12 +19,21 @@ from .geography import land_name
 ESTATES = {"peasants": 0.84, "burghers": 0.08, "clergy": 0.04, "nobles": 0.04}
 DISEASE_A = ["Grey", "Red", "Black", "Sweating", "Pale", "Weeping", "Burning", "Spotted", "Bone", "Blue"]
 DISEASE_B = ["Death", "Fever", "Cough", "Pox", "Rot", "Flux", "Wasting", "Sickness", "Plague"]
+# What a great pestilence carries when it comes back. Set against the immunity its last passage left, about half of
+# a town sickens (RETURN_SICK).
+RETURN_LOAD, RETURN_SICK = 0.2, 0.5
+# The share of the people it reaches that a return kills: its first, its second and its later returns (England:
+# 10-20 in a hundred in 1361-62, 10-15 in 1369, 5-10 after).
+RETURN_DEATHS = [(0.10, 0.20), (0.10, 0.15), (0.05, 0.10)]
 
 
 class Epidemic:
-    def __init__(self, name, start, fatality, spread, great):
+    def __init__(self, name, start, fatality, spread, great, wave=0, first=None):
         self.name, self.start, self.fatality, self.spread, self.great = name, start, fatality, spread, great
         self.deaths, self.towns, self.end = 0.0, set(), None
+        # wave: 0 for a first coming, n for the nth return of a great pestilence; first: the year it first came;
+        # again: the year it is due to come back, or 0 when it will not
+        self.wave, self.first, self.again = wave, start if first is None else first, 0
 
 
 # ---------------------------------------------------------------- moods
@@ -95,14 +104,29 @@ def plague_year(realm):
         t.immune = getattr(t, "immune", 0.0) * 0.96                   # survivors die, children are born
         t.sick_now = 0.0
     live = [e for e in realm.epidemics if e.end is None]
+    # a great pestilence comes back: every six to thirteen years for a century and a half after its first coming,
+    # and weaker each time (England after 1348: 1361, 1369, 1375 and on to the 1480s)
+    for e in [e for e in realm.epidemics if e.again == y]:
+        src = towns[int(rng.integers(len(towns)))]
+        gap = int(rng.integers(6, 14))
+        e.again = 0
+        lo, hi = RETURN_DEATHS[min(2, e.wave)]
+        back = Epidemic(e.name, y, rng.uniform(lo, hi) / RETURN_SICK, e.spread, False, e.wave + 1, e.first)
+        back.again = y + gap if y + gap - e.first <= 150 else 0
+        back.front = {src.id: RETURN_LOAD}
+        realm.epidemics.append(back)
+        live.append(back)
+        realm.say(f"{e.name[0].upper() + e.name[1:]} comes again, {y - e.first} years after it first came: it breaks out "
+                  f"in {src.name}.", minor=back.wave > 1)
+        realm.last_plague = y
     # new outbreaks
     great = rng.random() < 0.004 and y - realm.last_pandemic > 300
     if great or rng.random() < 0.025:
         src = towns[int(rng.integers(len(towns)))]
         name = f"the {rng.choice(DISEASE_A)} {rng.choice(DISEASE_B)}"
-        e = Epidemic(name, y, rng.uniform(0.35, 0.6) if great else rng.uniform(0.05, 0.2),
+        e = Epidemic(name, y, rng.uniform(0.42, 0.6) if great else rng.uniform(0.05, 0.2),
                      rng.uniform(0.5, 0.8) if great else rng.uniform(0.2, 0.45), great)
-        e.front = {src.id: 0.25 if great else 0.1}
+        e.front = {src.id: 0.3 if great else 0.1}
         realm.epidemics.append(e)
         live.append(e)
         if great:
@@ -124,6 +148,8 @@ def plague_year(realm):
                          + 0.01 * getattr(k, "potions", 0))
     for e in live:
         new = {}
+        # a small outbreak weakens as it travels; a great pestilence and its returns do not
+        carry = 1.0 if e.great or e.wave > 0 else 0.8
         for tid, load in e.front.items():
             i = by_id.get(tid)
             if i is None:
@@ -148,7 +174,7 @@ def plague_year(realm):
                 if rng.random() < e.spread * attack * (1.6 if sea[j] else 1.0):
                     o = towns[int(j)]
                     if o.id not in e.towns or rng.random() < 0.1:
-                        new[o.id] = max(new.get(o.id, 0), load * 0.8)
+                        new[o.id] = max(new.get(o.id, 0), load * carry)
             # the great of the town die like anyone else, if a little less often
             if dead > 50 and rng.random() < 0.3:
                 for c in [c for c in realm.members(t.faction) if c.home == t.id and not c.undead]:
@@ -157,6 +183,8 @@ def plague_year(realm):
         e.front = new
         if not new:
             e.end = y
+            if e.great:
+                e.again = y + int(rng.integers(6, 14))
             if e.deaths > 2000 or e.great:
                 realm.say(f"{'**' if e.great else ''}{e.name[0].upper() + e.name[1:]} burns out after {y - e.start + 1} years: "
                           f"{len(e.towns)} towns, some {e.deaths:,.0f} dead.{'**' if e.great else ''}",

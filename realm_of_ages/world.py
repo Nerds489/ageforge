@@ -157,7 +157,7 @@ class Realm:
         self.wars, self.war_log = {}, []
         self.op_mods = {}
         self.love_log = []
-        self.armies, self.next_army, self.epidemics, self.last_pandemic = [], 0, [], -999
+        self.armies, self.next_army, self.epidemics, self.last_pandemic = [], 0, [], -150
         self.famines, self.risings, self.battles_fought, self.bankruptcies = [], [], [], []
         self.sieges_won, self.migrants = 0, 0.0
         self.piracy, self.sea_terror, self.havens, self.pirates = {}, {}, [], []

@@ -272,6 +272,14 @@ pub struct Epidemic {
     pub spread: f64,
     pub great: bool,
     pub deaths: f64,
+    /// The people living in the towns it reached, each town counted as it was first struck.
+    pub at_risk: f64,
+    /// 0 for a sickness in its first coming; n for the nth return of a great pestilence.
+    pub wave: u32,
+    /// The year the sickness first came (its own start, unless it is a return).
+    pub first: i64,
+    /// The year it is due to come back, or 0 when it will not.
+    pub again: i64,
     pub towns: std::collections::HashSet<usize>,
     pub front: Vec<(usize, f64)>,
     pub end: Option<i64>,

@@ -67,10 +67,10 @@ impl State {
                          watch: vec![], corrupted: Grid::new(h, w, false), books: vec![], ledger: Default::default(), tx: vec![], tribes: vec![], concord: NONE, concord_next: 0, concord_waiting_child: false,
                          concord_line: vec![], clans: vec![], clan_rivalry: vec![], clan_war: vec![], clan_truce: vec![], first_clan: NONE, havens: vec![],
                          pirates: vec![], pirate_king: NONE, pirate_kings: vec![], piracy: vec![], sea_terror: vec![], naval_battles: vec![], dragon_riders: vec![], merges: vec![], item_names: Default::default(), greatest: vec![], stats_defaults: vec![], stats_forced: vec![], mined: 0.0,
-                         bankruptcies: vec![], risings: vec![], epidemics: vec![], last_pandemic: -999, last_plague: -999, log: vec![], log_kind: vec![],
+                         bankruptcies: vec![], risings: vec![], epidemics: vec![], last_pandemic: -150, last_plague: -999, log: vec![], log_kind: vec![],
                          climate: crate::climate::Climate::setup(&Grid::new(1, 1, 0i8), &mut Pcg64::from_state(0, 1)), blight: 0,
                          cultures: (0..4).map(crate::people::Culture::new).collect(),
-                         famines: vec![], migrants: 0.0, grain_moved: 0.0, policy: vec![],
+                         famines: vec![], migrants: 0.0, pop_log: vec![], grain_moved: 0.0, policy: vec![],
                          ambition_minds: (0..4).map(|_| crate::minds::AmbitionMind::new(&mut mind_rng)).collect(), doctrine_turns: vec![], founded_by: vec![], realm_towns: vec![], realm_towns_partial: false, mind_rng };
         let mut st = st;
         st.place_resources();
@@ -149,6 +149,8 @@ impl State {
             { let t = Instant::now(); st.works_year(); tick(&mut st.phase_times, "works_year", t); }
             { let t = Instant::now(); st.lives_year(); tick(&mut st.phase_times, "lives_year", t); }
             { let t = Instant::now(); st.settle_books(); tick(&mut st.phase_times, "settle_books", t); }
+            let people: f64 = st.towns.iter().filter(|t| t.alive).map(|t| t.pop).sum();
+            st.pop_log.push(people);
         }
     }
 

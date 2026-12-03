@@ -64,7 +64,7 @@ impl State {
     /// A year's chance of death, calibrated on the medieval elite and scaled to a lifespan.
     fn mortality(&self, c: &Character, a: i64) -> f64 {
         let h = a as f64 * 75.0 / c.life.max(1.0);
-        let mut q = if h < 5.0 { 0.03 } else if h < 15.0 { 0.008 } else { 0.004 + 0.0025 * (0.085 * (h - 30.0)).exp() };
+        let mut q = if h < 5.0 { 0.045 } else if h < 15.0 { 0.011 } else { 0.008 + 0.004 * (0.085 * (h - 30.0)).exp() };
         q *= 1.0 + (5.0 - c.health).max(0.0) / 3.0;
         let k = &self.realms[c.realm.min(self.realms.len() - 1)];
         if k.physician && c.house != NONE && c.house == k.house { q *= 0.7; }
@@ -196,7 +196,8 @@ impl State {
                 fec *= 0.85;
             }
             let older = if a as f64 > adult as f64 + (end - adult) as f64 * 0.7 { 0.5 } else { 1.0 };
-            let p = FERTILITY[mum.people] * fec * older * 0.9f64.powi(mum.children.len() as i32);
+            // (0.92 a child, not 0.9: more marriages are now cut short by a death, and no one remarries)
+            let p = FERTILITY[mum.people] * fec * older * 0.92f64.powi(mum.children.len() as i32);
             if self.rng.random() >= p { continue; }
             let hs: Vec<(f64, usize)> = [dad, m].iter().filter(|&&p| self.chars[p].house != NONE)
                 .map(|&p| (self.houses[self.chars[p].house].prestige, self.chars[p].house)).collect();
@@ -211,7 +212,7 @@ impl State {
             self.born_speaker(kid);
             self.legends_on_birth(kid);
             if !self.chars[m].undead && self.rng.random() < 0.012 { self.kill(m, "died in childbirth".into()); }
-            if self.rng.random() < 0.16 { self.kill(kid, "died in infancy".into()); }
+            if self.rng.random() < 0.27 { self.kill(kid, "died in infancy".into()); }
             if pid < self.realms.len() {
                 let r = self.realms[pid].ruler;
                 if r != NONE && (dad == r || m == r) {
@@ -364,11 +365,13 @@ impl State {
         let plotters: Vec<usize> = self.adults_of(k, NONE).into_iter().filter(|&c| {
             let cc = &self.chars[c];
             let vend = cc.vendettas.iter().any(|v| v.0 == r);
-            c != r && ((cc.has_trait("ambitious") && (cc.has_trait("deceitful") || cc.has_trait("cruel"))) || vend)
-                && (cc.house == house || cc.renown > 150.0 || c == regent)
-        }).filter(|&c| self.chars[c].vendettas.iter().any(|v| v.0 == r) || self.opinion(c, r) < -20.0).collect();
+            c != r && (cc.house == house || cc.renown > 150.0 || c == regent) && (cc.has_trait("ambitious") || vend || self.opinion(c, r) < 0.0)
+        }).collect();
         for p in plotters {
-            let chance = (0.001 * (self.chars[p].attr(3, y) - 0.6 * guard - 4.0).max(0.0)).min(0.01) * self.ambition_bias(p, "plot");
+            // about one ruler in a hundred is murdered each year (Eisner 2011, European monarchs 600-1800), most by
+            // kin and the great of their own court: ambition, a grudge or plain dislike is motive enough, and the
+            // least of them has some chance
+            let chance = (0.015 * (self.chars[p].attr(3, y) - 0.6 * guard - 2.0).max(1.0)).min(0.08) * self.ambition_bias(p, "plot");
             if self.rng.random() < chance {
                 let text = format!("{} is murdered. The court whispers the name of {}.", self.who(r), self.who(p));
                 self.say("crime", text, false);

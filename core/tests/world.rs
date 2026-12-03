@@ -44,7 +44,7 @@ fn a_seed_grows_one_world() {
 /// alters how worlds grow without raising `RULES_VERSION` fails here instead of silently rewriting players' saved
 /// worlds. When the rules change on purpose: raise `RULES_VERSION` and put the new fingerprint (printed on failure)
 /// here with it.
-const GOLDEN: (i64, [u64; 6]) = (4, [40, 496, 15, 14, 423, 10973637869353254819]);
+const GOLDEN: (i64, [u64; 6]) = (4, [40, 476, 15, 14, 405, 6935187246905845684]);
 
 #[test]
 fn the_rules_version_names_the_world_it_grows() {

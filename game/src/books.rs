@@ -843,12 +843,15 @@ fn realms_book(st: &State) -> Vec<String> {
 
 // ---------------------------------------------------------------- calibration
 
-/// One measured number of the calibration book with the band the historical record allows.
-pub struct Band { pub name: &'static str, pub value: f64, pub lo: f64, pub hi: f64, pub sample: usize }
+/// One measured number of the calibration book with the band the historical record allows. `need` is the smallest
+/// sample a verdict is given on, and `places` the decimals it is printed and judged to.
+pub struct Band { pub name: &'static str, pub value: f64, pub lo: f64, pub hi: f64, pub sample: usize, pub need: usize, pub places: usize }
 
 impl Band {
-    pub fn inside(&self) -> bool { let v = (self.value * 10.0).round() / 10.0; v >= self.lo && v <= self.hi }
-    fn verdict(&self) -> &'static str { if self.sample < 30 || !self.value.is_finite() { "too few to judge" } else if self.inside() { "inside" } else { "OUTSIDE" } }
+    /// Judged as printed, so a value shown inside its band is never called outside it.
+    pub fn inside(&self) -> bool { let m = 10f64.powi(self.places as i32); let v = (self.value * m).round() / m; v >= self.lo && v <= self.hi }
+    fn verdict(&self) -> &'static str { if self.sample < self.need || !self.value.is_finite() { "too few to judge" } else if self.inside() { "inside" } else { "OUTSIDE" } }
+    fn shown(&self) -> String { if self.sample == 0 || !self.value.is_finite() { "-".to_string() } else { format!("{:.*}", self.places, nz(self.value, self.places as i32)) } }
 }
 
 /// The calibration rows that have a numeric band, measured on the human notables born to parents in the world
@@ -861,18 +864,77 @@ pub fn calibration_bands(st: &State) -> Vec<Band> {
     let born = human.len();
     let span = |c: &Character| c.died.unwrap_or(year) - c.born;
     let share = |n: usize| if born > 0 { 100.0 * n as f64 / born as f64 } else { f64::NAN };
-    let ages: Vec<i64> = human.iter().filter(|c| !c.alive && span(c) >= 15).map(|c| span(c)).collect();
+    let ages: Vec<i64> = human.iter().filter(|c| !c.alive && span(c) >= 20).map(|c| span(c)).collect();
     let mothers: Vec<usize> = human.iter().filter(|c| c.female && c.spouse != NONE && !c.alive && span(c) > 44).map(|c| c.children.len()).collect();
     let mean = |v: &[f64]| if v.is_empty() { f64::NAN } else { v.iter().sum::<f64>() / v.len() as f64 };
     let towns: Vec<&world::people::Town> = st.towns.iter().filter(|t| t.alive && t.jobs.iter().sum::<f64>() > 0.0).collect();
+    // a death in childbirth is set against the births it happened among: every child born to a human mother after
+    // year 50, and every mother such a birth killed (not against the cohort, which counts men and infants as well)
+    let births = st.chars.iter().filter(|c| c.born > 50 && c.mother != NONE && st.chars[c.mother].people == 0).count();
+    let childbed = st.chars.iter().filter(|c| c.people == 0 && c.died.is_some_and(|d| d > 50) && c.cause.as_deref() == Some("died in childbirth")).count();
+    let b = |name, value, lo, hi, sample| Band { name, value, lo, hi, sample, need: 30, places: 1 };
     let land = 100.0 * towns.iter().map(|t| t.jobs[0]).sum::<f64>() / towns.iter().map(|t| t.jobs.iter().sum::<f64>()).sum::<f64>().max(1.0);
     vec![
-        Band { name: "Infant deaths (first year), %", value: share(human.iter().filter(|c| !c.alive && span(c) < 1).count()), lo: 15.0, hi: 30.0, sample: born },
-        Band { name: "Deaths before 15, %", value: share(human.iter().filter(|c| !c.alive && span(c) < 15).count()), lo: 30.0, hi: 50.0, sample: born },
-        Band { name: "Mean age at death, for those reaching 15", value: mean(&ages.iter().map(|&a| a as f64).collect::<Vec<_>>()), lo: 50.0, hi: 65.0, sample: ages.len() },
-        Band { name: "Children per married woman (completed)", value: mean(&mothers.iter().map(|&n| n as f64).collect::<Vec<_>>()), lo: 4.5, hi: 7.0, sample: mothers.len() },
-        Band { name: "Deaths in childbirth, % of births", value: share(human.iter().filter(|c| c.cause.as_deref() == Some("died in childbirth")).count()), lo: 0.3, hi: 2.0, sample: born },
-        Band { name: "Share of workers on the land, %", value: land, lo: 55.0, hi: 90.0, sample: towns.len() },
+        b("Infant deaths (first year), %", share(human.iter().filter(|c| !c.alive && span(c) < 1).count()), 22.0, 32.0, born),
+        b("Deaths before 15, %", share(human.iter().filter(|c| !c.alive && span(c) < 15).count()), 38.0, 55.0, born),
+        b("Mean age at death, for those reaching 20", mean(&ages.iter().map(|&a| a as f64).collect::<Vec<_>>()), 44.0, 52.0, ages.len()),
+        b("Children per married woman (completed)", mean(&mothers.iter().map(|&n| n as f64).collect::<Vec<_>>()), 4.5, 7.0, mothers.len()),
+        b("Deaths in childbirth, % of births", if births > 0 { 100.0 * childbed as f64 / births as f64 } else { f64::NAN }, 1.0, 1.7, births),
+        b("Share of workers on the land, %", land, 55.0, 90.0, towns.len()),
+    ]
+}
+
+/// Whether a ruler's end was murder: killed by a plotter, a regent, a hired knife or a shinobi, or deposed and not
+/// left alive.
+fn murdered(cause: &str) -> bool {
+    cause.starts_with("was murdered") || cause.starts_with("was killed by a shinobi") || cause == "died in mysterious circumstances" || cause.contains("did not survive it")
+}
+
+/// The world's own numbers that have a band: hosts, pestilence, food, clergy, great towns, growth and the murder of
+/// rulers. They are read off one world as it stands (or over its whole history) and a single world swings widely,
+/// so the book prints them with a verdict and the test suite does not hold worlds to them.
+pub fn world_bands(st: &State) -> Vec<Band> {
+    let year = st.year;
+    let towns: Vec<&world::people::Town> = st.towns.iter().filter(|t| t.alive).collect();
+    let people = towns.iter().map(|t| t.pop).sum::<f64>().max(1.0);
+
+    // the host a realm could put in the field this year: six tenths of its levy and every regiment it keeps
+    let hosts: Vec<(f64, f64)> = (0..st.realms.len()).filter(|&k| st.active(k)).map(|k| {
+        let r = &st.realms[k];
+        (0.6 * r.levy + r.maa.iter().map(|x| x.1 as f64).sum::<f64>() * world::war::REGIMENT, pop_of(st, k))
+    }).filter(|x| x.1 > 0.0).collect();
+    let host = 100.0 * hosts.iter().map(|x| x.0).sum::<f64>() / hosts.iter().map(|x| x.1).sum::<f64>().max(1.0);
+    let large: Vec<f64> = hosts.iter().filter(|x| x.1 >= 5000.0).map(|x| 100.0 * x.0 / x.1).collect();
+    let great: Vec<&world::people::Epidemic> = st.epidemics.iter().filter(|e| e.great && e.at_risk > 0.0).collect();
+    let plague = 100.0 * great.iter().map(|e| e.deaths).sum::<f64>() / great.iter().map(|e| e.at_risk).sum::<f64>().max(1.0);
+    // the returns of a great pestilence, pooled by which return it was
+    let wave = |lo: u32, hi: u32| {
+        let w: Vec<&world::people::Epidemic> = st.epidemics.iter().filter(|e| e.wave >= lo && e.wave <= hi && e.at_risk > 0.0).collect();
+        (if w.is_empty() { f64::NAN } else { 100.0 * w.iter().map(|e| e.deaths).sum::<f64>() / w.iter().map(|e| e.at_risk).sum::<f64>().max(1.0) }, w.len())
+    };
+    let reigns: Vec<&world::people::Reign> = st.realms.iter().flat_map(|k| k.reigns.iter()).collect();
+    let ruler_years: i64 = reigns.iter().map(|r| r.end.unwrap_or(year) - r.start).sum();
+    let killed = st.chars.iter().filter(|c| c.cause.as_deref().is_some_and(murdered)
+        // the reign ended with the death (the succession may be told the year after), not years before it
+        && c.ruled.is_some_and(|r| r.2.is_none_or(|end| c.died.is_some_and(|d| end >= d)))).count();
+    let growth = match (st.pop_log.first(), st.pop_log.last()) {
+        (Some(&a), Some(&z)) if st.pop_log.len() > 1 && a > 0.0 && z > 0.0 => 100.0 * (z / a).ln() / (st.pop_log.len() - 1) as f64,
+        _ => f64::NAN,
+    };
+    let b = |name, value, lo, hi, sample, need, places| Band { name, value, lo, hi, sample, need, places };
+    vec![
+        b("Field hosts the realms can raise, % of all their people", host, 0.3, 0.6, hosts.len(), 1, 2),
+        b("Largest such host among realms of 5,000 or more, % of its people", large.iter().copied().fold(f64::NAN, f64::max), 0.3, 1.0, large.len(), 1, 2),
+        b("Great pestilence: deaths, % of the people in the towns it reached", if great.is_empty() { f64::NAN } else { plague }, 35.0, 55.0, great.len(), 1, 1),
+        b("Its first return: deaths, % of the people reached", wave(1, 1).0, 10.0, 20.0, wave(1, 1).1, 1, 1),
+        b("Its second return: deaths, % of the people reached", wave(2, 2).0, 10.0, 15.0, wave(2, 2).1, 1, 1),
+        b("Its later returns: deaths, % of the people reached", wave(3, u32::MAX).0, 5.0, 10.0, wave(3, u32::MAX).1, 1, 1),
+        b("Food grown per head (after seed, beasts and losses), in years of need", towns.iter().map(|t| t.food_prod).sum::<f64>() / people, 0.9, 1.05, towns.len(), 30, 2),
+
+        b("Clergy, % of the people", 100.0 * towns.iter().map(|t| t.jobs[4]).sum::<f64>() / people, 1.2, 1.5, towns.len(), 30, 2),
+        b("People living in towns of over 10,000, %", 100.0 * towns.iter().filter(|t| t.pop > 10000.0).map(|t| t.pop).sum::<f64>() / people, 3.0, 6.0, towns.len(), 30, 1),
+        b("Growth of the world's people, % a year since the first year", growth, 0.3, 0.7, st.pop_log.len(), 100, 2),
+        b("Rulers murdered, per 100 years of rule", if ruler_years > 0 { 100.0 * killed as f64 / ruler_years as f64 } else { f64::NAN }, 0.5, 1.5, ruler_years.max(0) as usize, 300, 2),
     ]
 }
 
@@ -888,17 +950,24 @@ fn calibration(st: &State) -> Vec<String> {
         "mostly are. Counted events are also given per century of this world.".into(), "".into(),
         "| Measure | Band (medieval Europe, approximate) | This run | Verdict |".into(), "|---|---|---|---|".into()];
     for b in calibration_bands(st) {
-        // one decimal everywhere, so a value printed inside its band is never judged outside it
-        let v = if b.sample == 0 || !b.value.is_finite() { "-".to_string() } else { format!("{:.1}", b.value) };
-        l.push(format!("| {} | {}-{} | {v} (of {}) | {} |", b.name, b.lo, b.hi, b.sample, b.verdict()));
+        l.push(format!("| {} | {}-{} | {} (of {}) | {} |", b.name, b.lo, b.hi, b.shown(), b.sample, b.verdict()));
+    }
+    l.extend(["".into(), "The next rows are read off the whole world: as it stands this year, or over all its years.".into(), "".into(),
+        "| Measure | Band (medieval Europe, approximate) | This run | Verdict |".into(), "|---|---|---|---|".into()]);
+    for b in world_bands(st) {
+        l.push(format!("| {} | {}-{} | {} (of {}) | {} |", b.name, b.lo, b.hi, b.shown(), b.sample, b.verdict()));
     }
     l.extend(["".into(), "| Event | Reference | This run (per century) |".into(), "|---|---|---|".into()]);
     let great: Vec<&world::people::Epidemic> = st.epidemics.iter().filter(|e| e.great).collect();
     l.push(format!("| Great pandemics (Black Death scale) | about one in 500-800 years in a region (Justinian's plague, the Black Death); 30-60% mortality where it reaches | {} ({:.2}); {} |", great.len(), per_century(great.len()),
-                   if great.is_empty() { "none".to_string() } else { great.iter().take(4).map(|e| format!("{} ({}, {} dead)", e.name, e.start, nf(e.deaths))).collect::<Vec<_>>().join(", ") }));
-    l.push(format!("| Small epidemics | local outbreaks every few years somewhere | {} ({:.1}) |", st.epidemics.len() - great.len(), per_century(st.epidemics.len() - great.len())));
+                   if great.is_empty() { "none".to_string() } else { great.iter().take(4).map(|e| format!("{} ({}, {} dead, {} of the people it reached)", e.name, e.start, nf(e.deaths), pct(e.deaths / e.at_risk.max(1.0)))).collect::<Vec<_>>().join(", ") }));
+    let returns: Vec<&world::people::Epidemic> = st.epidemics.iter().filter(|e| e.wave > 0).collect();
+    l.push(format!("| Returns of a great pestilence | every 6-13 years for a century and a half (England after 1348: 1361, 1369, 1375 and on) | {} ({:.1}){} |", returns.len(), per_century(returns.len()),
+                   if returns.is_empty() { String::new() } else { format!("; in the years {}", returns.iter().take(16).map(|e| e.start.to_string()).collect::<Vec<_>>().join(", ")) }));
+    let small = st.epidemics.len() - great.len() - returns.len();
+    l.push(format!("| Small epidemics | local outbreaks every few years somewhere | {small} ({:.1}) |", per_century(small)));
     l.push(format!("| Famines (killing over 1,000) | great famines a few per century (1315-17 across northern Europe) | {} ({:.1}) |", st.famines.len(), per_century(st.famines.len())));
-    l.push(format!("| Peasant risings | hundreds per century across Europe (Cohn counts 1,112 in Flanders, France and Italy, 1200-1425); a world this size, tens | {} ({:.1}) |", st.risings.len(), per_century(st.risings.len())));
+    l.push(format!("| Peasant risings | hundreds per century across Europe (Cohn counts 1,112 in Flanders, France and Italy, 1200-1425); at that rate a world this size, two to five | {} ({:.1}) |", st.risings.len(), per_century(st.risings.len())));
     l.push(format!("| Bankrupt crowns | a handful per century (Edward III's default in the 1340s broke the Bardi and Peruzzi) | {} ({:.1}) |", st.bankruptcies.len(), per_century(st.bankruptcies.len())));
     l.push(format!("| Forced loans (seizing merchants' gold) | common in crises (Edward III's wool seizures, Philip IV's levies on the Lombards) | {} ({:.1}) |", st.stats_forced.len(), per_century(st.stats_forced.len())));
     // the realms' economy by class, from the towns
@@ -930,10 +999,8 @@ fn calibration(st: &State) -> Vec<String> {
         }
         let pop = pop.max(1.0);
         let tp = towns.iter().map(|t| t.pop).sum::<f64>().max(1.0);
-        let eaten = towns.iter().map(|t| t.food_prod).sum::<f64>() / tp;
         let packed = towns.iter().filter(|t| t.crowded > 0.1).map(|t| t.pop).sum::<f64>() / tp;
         l.extend(["".into(), "| Economy | Reference | This run |".into(), "|---|---|---|".into()]);
-        l.push(format!("| Food eaten per head (after seed, beasts and losses) | most households near subsistence | {eaten:.2} |"));
         l.push(format!("| Townsfolk in overcrowded housing | common in growing towns | {} |", pct(packed)));
         l.push(format!("| Poor (below subsistence) | about 30-50% near or below the line in hard times | {} now |", pct(poor / pop)));
         l.push(format!("| Classes (lower / middle / upper) | about 80 / 15 / 5 | {} / {} / {} |", pct(people[0] / pop), pct(people[1] / pop), pct(people[2] / pop)));
@@ -941,18 +1008,25 @@ fn calibration(st: &State) -> Vec<String> {
     }
     l.extend(["".into(), "## The parameters".into(), "".into(),
         "- Crude birth and death rates (humans): 40 and 35 per thousand a year in a fed town, higher births on open land.".into(),
-        "- Child mortality: 16% in the first year, 3% a year to five, 0.8% a year to fifteen.".into(),
-        "- Adult mortality: 0.4% a year plus 0.25% growing about 8.5% a year past thirty (doubling every eight years).".into(),
-        "- Marital fertility: 50% a year for a married woman, halving in her last fertile years and falling a tenth with each child.".into(),
+        "- Child mortality: 27% in the first year, 4.5% a year to five, 1.1% a year to fifteen.".into(),
+        "- Adult mortality: 0.8% a year plus 0.4% growing about 8.5% a year past thirty (doubling every eight years).".into(),
+        "- Marital fertility: 50% a year for a married woman, halving in her last fertile years and falling 8% with each child.".into(),
         "- Childbirth: 1.2% of births kill the mother.".into(),
         "- Harvests: a smooth regional field with 13% spread; an eruption that takes summers away about one year in fifty somewhere.".into(),
         "- Famine: half of any food shortfall left after the granary dies; the hungry migrate.".into(),
-        "- Plague: small outbreaks about one year in forty; a great pandemic has a 0.4% chance a year once 300 years have passed since the last, so about one in 550 years (35-60% fatality).".into(),
+        "- Plague: small outbreaks about one year in forty; a great pestilence has a 0.4% chance a year from year 150, and once 300 years have passed since the last (nine in ten sicken wherever it reaches, and 42-60% of the sick die).".into(),
+        "- Its returns: every 6 to 13 years for a century and a half after its first coming, killing 10-20% of the people they reach, then 10-15%, then 5-10%.".into(),
+        "- Hosts: a levy of 5-12% of a realm's people by its government and regiments of 300, all counted at one man in thirty, so a field host is about half of one per cent of the people.".into(),
+        "- Clergy: the church wants 2.2% of the people; with hands short, rather fewer serve.".into(),
+        "- Plots: each of the great of a court who is ambitious, holds a grudge or dislikes the ruler has a 1.5-8% chance a year of murdering them, by cunning against the spymaster's.".into(),
         "- Technology: four eras (Tribal to Late Medieval), each taking two to four centuries, like 500-1500 in Europe.".into(), "".into(),
-        format!("Population now: {} in {} towns; {} have migrated from hunger and war since the beginning.",
-                nf(towns.iter().map(|t| t.pop).sum::<f64>()), towns.len(), nf(st.migrants))]);
+        format!("Population now: {} in {} towns, the largest of {}; {} have migrated from hunger and war since the beginning.",
+                nf(towns.iter().map(|t| t.pop).sum::<f64>()), towns.len(), nf(towns.iter().map(|t| t.pop).fold(0.0, f64::max)), nf(st.migrants)),
+        format!("Over its {} years the world has seen {} wars end, {} battles and {} towns taken by siege; {} people of note have lived in it.",
+                year, st.war_log.len(), st.battles_fought.len(), st.sieges_won, st.chars.len())]);
     l
 }
+
 
 // ---------------------------------------------------------------- minds
 
@@ -1064,8 +1138,11 @@ mod tests {
             }
             assert!(!minds_book(&st).is_empty());
         }
-        let out: Vec<String> = pooled.iter().map(|&(n, sum, lo, hi, k)| (n, sum / k as f64, lo, hi))
-            .filter(|&(_, v, lo, hi)| !(lo..=hi).contains(&v)).map(|(n, v, lo, hi)| format!("{n} is {v:.2} over seeds 1, 4 and 7, outside {lo}-{hi}")).collect();
+        // A share counted on k cases carries the error of the draw (a rare one most of all: some sixty mothers in
+        // five thousand births), so a band's edge is given two standard errors of slack; a mean is held to the band.
+        let slack = |n: &str, v: f64, k: usize| if n.contains('%') { 2.0 * (v * (100.0 - v) / k.max(1) as f64).max(0.0).sqrt() } else { 0.0 };
+        let out: Vec<String> = pooled.iter().map(|&(n, sum, lo, hi, k)| (n, sum / k as f64, lo, hi, slack(n, sum / k as f64, k)))
+            .filter(|&(_, v, lo, hi, s)| !(lo - s..=hi + s).contains(&v)).map(|(n, v, lo, hi, s)| format!("{n} is {v:.2} over seeds 1, 4 and 7, outside {lo}-{hi} by more than its sampling error ({s:.2})")).collect();
         assert!(out.is_empty(), "{}", out.join("\n"));
     }
 }

@@ -117,6 +117,8 @@ pub struct State {
     pub cultures: Vec<crate::people::Culture>,
     pub famines: Vec<(i64, usize, f64)>,
     pub migrants: f64,
+    /// The world's people at the end of each year (index 0 is year 1): the calibration book reads growth off it.
+    pub pop_log: Vec<f64>,
     pub grain_moved: f64,
     /// The minds' own generator (`mind`): network weights, mutation and exploration draw from it, never from `rng`.
     pub mind_rng: Pcg64,
