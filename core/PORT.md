@@ -124,6 +124,17 @@ Systems added after the port live only in the Rust world; the Python engine has 
   (yields of three to four and a half to one, by field rotation) and the share eaten by beasts, rats and mould before
   anyone eats, and fertility follows what is eaten. Over 300 to 400 years on 3 seeds the world ends a third to a half as populous,
   with famines in their historical range (8-11 killing over 1,000).
+- Settlement (rules 5, `economy.rs`): a town harvests no more than 1.15 times what its people eat (`Town.land_food`
+  keeps the whole harvest its land could give), and births and deaths follow what is eaten, granary included. A seat
+  takes 15% of its realm's grain on its landmass into its own store (`Town.seat_grain`). The greatest town of each
+  landmass, once it holds 3,000, is its grain market and buys up to half the other towns' spare grain, as much as it
+  needs. Past 2,000 people a town's deaths rise by 30% for each e-fold of its size (the urban graveyard), so great towns
+  grow by people coming in: each year the young leave lean towns
+  for better-fed ones in reach, for their seat while it has bread, and for the market. New towns hive off where land is
+  short, at least five tiles from another, and before the first year each seat sends its people out to villages about it
+  until no town of it is large. On 12 seeds over 300 years
+  every median sits in its historical range: growth 0.37-0.57% a year, food per head 0.985, 4.9% of people in towns of
+  over 10,000. The Python twin keeps the old rules, so the reference check reports these measures as changed.
 
 ## Python bugs found while porting
 
