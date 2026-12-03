@@ -165,6 +165,7 @@ pub struct Opening {
 pub const CANCELLED: &str = "the opening was cancelled";
 
 /// Where worlds are kept: $AGEFORGE_WORLDS, else the repository's worlds/ (next to target/), else ./worlds.
+#[cfg(not(test))]
 pub fn worlds_root() -> PathBuf {
     if let Ok(p) = std::env::var("AGEFORGE_WORLDS").or_else(|_| std::env::var("REALM_WORLDS")) { return PathBuf::from(p); }
     if let Ok(exe) = std::env::current_exe() {
@@ -172,6 +173,12 @@ pub fn worlds_root() -> PathBuf {
     }
     PathBuf::from("worlds")
 }
+
+/// Under test the worlds folder is an empty one of the tests' own. The home screen lists every world it finds, so
+/// with the player's folder a test would draw whatever the player has saved, and would make a `worlds` folder in the
+/// source tree where there was none.
+#[cfg(test)]
+pub fn worlds_root() -> PathBuf { std::env::temp_dir().join("ageforge-test-worlds") }
 
 pub fn slug(name: &str) -> String {
     let s: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();

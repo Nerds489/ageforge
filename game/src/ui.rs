@@ -1376,26 +1376,45 @@ mod tests {
 
     /// A tab opened while years run is filled in during the run, not after it. The years thread used to take the
     /// world back the moment it let go, so the screen's try_lock never landed.
+    ///
+    /// The hand-over is measured in years of the run, not in seconds, so the speed of the machine does not enter into
+    /// it: once a screen has asked for the world (`want_view`), the tab must be rebuilt within `YEARS_TO_WAIT` years,
+    /// and that must happen twice. With the hand-over working it takes one or two years. With it broken the tab is
+    /// rebuilt only when a draw happens to fall on a save, hundreds of years after it asked. A rebuild that lands
+    /// before the years thread has first taken the world shows year 0 and is not counted. The run is far longer than
+    /// the test needs and is stopped at the second hand-over, so a slow or busy machine makes this test slower, never
+    /// red; `LIMIT` is there only so that a world that is never handed over fails here instead of hanging.
     #[test]
     fn a_tab_fills_in_while_years_run() {
+        const LIMIT: Duration = Duration::from_secs(60);
+        const YEARS_TO_WAIT: i64 = 25;
+        const HAND_OVERS: usize = 2;
         let dir = std::env::temp_dir().join(format!("ageforge-live-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let s = Session::create(&dir, "live", 5, 240, 135).unwrap();
         let mut app = App::new();
         app.enter_world(s.clone());
         app.set_tab(5);
-        s.advance(400, false);
-        let (t0, mut landed) = (Instant::now(), 0);
-        while s.running.load(Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(6) {
+        s.advance(100_000, false);
+        let t0 = Instant::now();
+        let (mut asked, mut waits): (Option<i64>, Vec<i64>) = (None, vec![]);
+        while waits.len() < HAND_OVERS && s.running.load(Ordering::SeqCst) && t0.elapsed() < LIMIT {
             let before = app.views.built[5];
             draw_at(&mut app, 100, 30);
-            if app.views.built[5] != before && s.running.load(Ordering::SeqCst) { landed += 1; }
-            std::thread::sleep(Duration::from_millis(50));
+            let now = s.year_now.load(Ordering::SeqCst);
+            // the stamp of a built tab is its year times a million, plus the acts of the gods so far
+            if app.views.built[5] != before && app.views.built[5] >= 1_000_000 { waits.push(now - asked.take().unwrap_or(now)); }
+            else if asked.is_none() && s.want_view.load(Ordering::SeqCst) { asked = Some(now); }
+            std::thread::sleep(Duration::from_millis(5));
         }
+        let ran_out = !s.running.load(Ordering::SeqCst);
         s.stop.store(true, Ordering::SeqCst);
         while s.running.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(20)); }
-        assert!(landed >= 1, "the Wars tab was never rebuilt during a six-second run");
+        let reached = s.year_now.load(Ordering::SeqCst);
         let _ = std::fs::remove_dir_all(&dir);
+        assert!(!ran_out, "the run ended at year {reached} before the Wars tab was handed the world {HAND_OVERS} times");
+        assert_eq!(waits.len(), HAND_OVERS, "the Wars tab was rebuilt {} time(s) during {reached} years of a run ({:.0} s)", waits.len(), t0.elapsed().as_secs_f64());
+        assert!(waits.iter().all(|&w| w <= YEARS_TO_WAIT), "the Wars tab waited {waits:?} years for the world after asking; the years thread is to hand it over within {YEARS_TO_WAIT}");
     }
 
     /// The People list gives the dead the year they died, not an age that kept counting after it.

@@ -1,11 +1,17 @@
 name: ci
 
+# What runs here is what tools/ci-local.sh runs: check there before pushing, and a push needs one round.
+#
+# A change to documentation alone starts nothing: the paths below leave out every Markdown file, core/PORT.md
+# included. A change to the Python engine alone starts the `tables` and `scripts` jobs and skips the Rust build
+# (the `changes` job decides, and builds whenever it cannot tell).
+
 on:
   push:
     branches: [main]
-    paths: ["core/**", "game/**", "Cargo.toml", "Cargo.lock", "realm_of_ages/**", "tools/**", "requirements.txt", ".github/workflows/**"]
+    paths: ["core/**", "game/**", "Cargo.toml", "Cargo.lock", "realm_of_ages/**", "tools/**", "bin/**", "requirements.txt", ".github/workflows/**", "!**/*.md"]
   pull_request:
-    paths: ["core/**", "game/**", "Cargo.toml", "Cargo.lock", "realm_of_ages/**", "tools/**", "requirements.txt", ".github/workflows/**"]
+    paths: ["core/**", "game/**", "Cargo.toml", "Cargo.lock", "realm_of_ages/**", "tools/**", "bin/**", "requirements.txt", ".github/workflows/**", "!**/*.md"]
   workflow_dispatch:
     inputs:
       reference:
@@ -13,60 +19,115 @@ on:
         type: boolean
         default: false
 
+# A new push to a pull request replaces the run of the push before it, and a new merge to main replaces the run of
+# the merge before it. The event is part of the group so that a run started by hand (the reference check) and a
+# push to the same branch do not cancel each other.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  rust:
+  changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.what.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Does this change touch anything the Rust build reads?
+        id: what
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A pull request is checked out as its merge into the base, so the base is the first parent. A push names
+          # the commit it moved from. Anything else, or a base that cannot be found, builds.
+          base=""
+          case "$EVENT" in
+            pull_request) base="$(git rev-parse --verify --quiet 'HEAD^1' || true)" ;;
+            push) base="$BEFORE" ;;
+          esac
+          rust=true
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "$base" HEAD)"
+            printf '%s\n' "$changed"
+            # read from a here-string, not a pipe: under pipefail a grep that stops at its first match can fail the pipe
+            if ! grep -qE '^(core/|game/|Cargo\.toml$|Cargo\.lock$|rust-toolchain|tools/ci-local\.sh$|\.github/workflows/)' <<< "$changed"; then rust=false; fi
+          fi
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "Rust build: $rust" >> "$GITHUB_STEP_SUMMARY"
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    # A cold build and the tests take about a quarter of this. The limit is for a test that waits on a years thread
+    # that never finishes: without it such a run holds a runner for six hours.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+      # Pull requests read the cache main wrote and write none of their own, so the cache is never pushed out by
+      # branches that are about to be deleted.
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy
         run: cargo clippy --workspace --release --all-targets -- -D warnings
+      # Run even when Clippy failed, so one round shows every failure. The tests include the game run without its
+      # interface (game/tests/cli.rs): the books on record, a resumed run against a single one, and the exit codes.
       - name: Tests
+        if: ${{ !cancelled() }}
         run: cargo test --workspace --release
-      - name: A short world, twice, must write the same books
-        shell: bash
-        run: |
-          cargo build --release -p ageforge
-          ./target/release/ageforge run --years 40 --seed 11 --width 160 --height 90 --dir "$RUNNER_TEMP/a"
-          ./target/release/ageforge run --years 40 --seed 11 --width 160 --height 90 --dir "$RUNNER_TEMP/b"
-          for f in summary.md realms.md calibration.md minds.md; do cmp "$RUNNER_TEMP/a/$f" "$RUNNER_TEMP/b/$f"; done
-          cmp <(tail -n +2 "$RUNNER_TEMP/a/chronicle.md") <(tail -n +2 "$RUNNER_TEMP/b/chronicle.md")
 
   tables:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
       - run: pip install -r requirements.txt
       - name: core/src/tables.rs is exactly what gen_tables.py makes from the Python data
         run: |
           cd core && python gen_tables.py
           git diff --exit-code src/tables.rs
       - name: The Python reference engine compiles
+        if: ${{ !cancelled() }}
         run: python -m compileall -q realm_of_ages tools core/gen_tables.py
+
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: The shell scripts pass shellcheck
+        run: shellcheck bin/build-core bin/realm-tui tools/ci-local.sh
 
   reference:
     if: github.event_name == 'workflow_dispatch' && inputs.reference
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
       - run: pip install -r requirements.txt
       - run: cargo build --release -p ageforge
       - name: Python reference against the Rust world

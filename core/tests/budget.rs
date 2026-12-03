@@ -1,0 +1,65 @@
+//! The work budget of a small world: what two centuries may cost in processor time and in things kept.
+//!
+//! Nothing here reads a wall clock, so a busy machine cannot fail it. Time is the processor time this thread was
+//! given (Linux's `/proc/thread-self/schedstat`), and it is weighed against a fixed piece of arithmetic done on the
+//! same thread a moment before, so a slow machine is slow at both and the ratio stays put. The limits are about three
+//! times what the world costs today: this is a guard against a year becoming several times dearer, not a benchmark.
+//! Smaller drifts belong to the measured runs, not to a pass or a fail.
+
+use _core::engine::seed_state;
+use _core::rng::Pcg64;
+use _core::state::State;
+
+/// Processor time this thread has used, in nanoseconds; `None` where the kernel does not say (not Linux).
+fn cpu_ns() -> Option<u64> {
+    std::fs::read_to_string("/proc/thread-self/schedstat").ok()?.split_whitespace().next()?.parse().ok()
+}
+
+/// Twenty million draws from the world's own generator: the yardstick a century is weighed against. The least of
+/// three, since the first is the one most likely to be measured cold.
+fn yardstick() -> Option<u64> {
+    let mut least = u64::MAX;
+    for _ in 0..3 {
+        let t = cpu_ns()?;
+        let mut g = Pcg64::from_state(7, 11);
+        let mut x = 0.0;
+        for _ in 0..20_000_000 { x += g.random(); }
+        std::hint::black_box(x);
+        least = least.min(cpu_ns()?.saturating_sub(t));
+    }
+    (least > 0).then_some(least)
+}
+
+/// Seed 3 at 120 x 68. Measured on the rules of version 4: the first century costs 5.3 yardsticks and the second 7.3,
+/// and at year 200 the world keeps 2,175 people living and dead, 2,414 chronicle entries, 2,177 items and 197 monsters.
+const FIRST_CENTURY: f64 = 16.0;
+/// How much dearer the second century may be than the first (1.4 today). A world whose years slow down as its dead
+/// and its records pile up fails here long before a player waits minutes for a late century.
+const SECOND_OVER_FIRST: f64 = 2.5;
+/// The most a world of this seed and size may keep at year 200: about twice what it keeps today.
+const KEPT: [(&str, usize); 4] = [("people, living and dead", 4400), ("chronicle entries", 4800), ("items", 4400), ("monsters", 400)];
+
+#[test]
+fn two_centuries_stay_inside_their_budget() {
+    let (s, i) = seed_state(3);
+    let mut st = State::new_world(120, 68, s, i);
+    let unit = yardstick();
+    let mut spent = vec![];
+    for _ in 0..2 {
+        let t = cpu_ns();
+        st.run_years(100);
+        spent.push(cpu_ns().zip(t).map(|(b, a)| b.saturating_sub(a)));
+    }
+    // what is kept is a function of the seed alone, so this half is checked on every machine
+    let kept = [st.chars.len(), st.log.len(), st.items.len(), st.monsters.len()];
+    let over: Vec<String> = KEPT.iter().zip(kept).filter(|((_, most), n)| n > most).map(|((what, most), n)| format!("{n} {what} (budget {most})")).collect();
+    assert!(over.is_empty(), "seed 3 at year {} keeps {}", st.year, over.join(", "));
+    let (Some(unit), Some(first), Some(second)) = (unit, spent[0], spent[1]) else {
+        println!("no processor time to read on this system: only the counts were checked");
+        return;
+    };
+    let (a, b) = (first as f64 / unit as f64, second as f64 / unit as f64);
+    println!("first century {a:.1} yardsticks, second {b:.1} (a yardstick is {:.1} ms here); kept {kept:?}", unit as f64 / 1e6);
+    assert!(a <= FIRST_CENTURY, "the first century cost {a:.1} yardsticks of processor time; the budget is {FIRST_CENTURY}");
+    assert!(b <= a * SECOND_OVER_FIRST, "the second century cost {b:.1} yardsticks against {a:.1} for the first: more than {SECOND_OVER_FIRST} times dearer");
+}
