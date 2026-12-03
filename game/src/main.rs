@@ -88,5 +88,10 @@ fn batch(args: &[String]) -> std::io::Result<()> {
         }
     }
     say!("stopped at year {}; outputs in {}", s.year_now.load(Ordering::SeqCst), dir.display());
+    // A world that broke mid-run is a failure, not a finished run: scripts and CI must see it.
+    if s.broken.load(Ordering::SeqCst) {
+        let why = s.message.lock().map(|m| m.clone()).unwrap_or(None).unwrap_or_else(|| "the world broke".into());
+        return Err(std::io::Error::other(why));
+    }
     Ok(())
 }
