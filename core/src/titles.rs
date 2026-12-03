@@ -352,7 +352,6 @@ impl State {
         let towns: Vec<usize> = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].duchy.is_some_and(|d| dks.contains(&d))).collect();
         if towns.is_empty() { return; }
         let cap = *towns.iter().max_by(|&&a, &&b| self.towns[a].pop.total_cmp(&self.towns[b].pop)).unwrap();
-        let nid = self.realms.len();
         let mut by_culture = [0.0; 4];
         for &t in &towns { by_culture[self.towns[t].culture] += self.towns[t].pop; }
         let culture = (0..4).max_by(|&a, &b| by_culture[a].total_cmp(&by_culture[b])).unwrap();
@@ -362,7 +361,7 @@ impl State {
         let gov = self.realms[k].gov;
         let rank = if towns.len() >= 12 { "duchy" } else { "chiefdom" };
         let name = style_for(culture, gov, rank, &place);
-        self.new_realm(culture, name, format!("{} of {place}", PEOPLES[culture]), rank, gov, color, place.clone());
+        let nid = self.new_realm(culture, name, format!("{} of {place}", PEOPLES[culture]), rank, gov, color, place.clone());
         let law = self.realms[k].law;
         let crown_law = self.realms[k].crown_law;
         let (hl, known) = (self.towns[cap].landmass, self.realms[k].known.clone());
@@ -405,6 +404,12 @@ impl State {
 
     #[allow(clippy::too_many_arguments)]
     pub fn new_realm(&mut self, people: usize, name: String, short: String, rank: &'static str, gov: &'static str, color: [u8; 3], place: String) -> usize {
+        // a new realm takes the place on the roll of one long gone, if there is one (`memory.rs`)
+        if let Some(id) = self.free_realm() {
+            self.realms[id] = Realm::new(id, people, name, short, rank, gov, color, place, self.year);
+            self.clear_realm_place(id);
+            return id;
+        }
         let id = self.realms.len();
         self.realms.push(Realm::new(id, people, name, short, rank, gov, color, place, self.year));
         self.grow_tables();

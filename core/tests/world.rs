@@ -27,7 +27,7 @@ fn fingerprint(st: &State) -> Vec<u64> {
     for house in &st.houses { if let Some(m) = &house.mind { for w in &m.policy.w { eat(&w.to_bits().to_le_bytes()); } } }
     for m in &st.ambition_minds { for w in m.lin.w.iter().chain(m.deep.w.iter()) { eat(&w.to_bits().to_le_bytes()); } }
     for k in &st.realms { eat(&k.gold.to_bits().to_le_bytes()); eat(&[k.extinct as u8]); }
-    for c in &st.chars { eat(&[c.alive as u8]); eat(&c.level.to_le_bytes()); eat(&c.realm.to_le_bytes()); }
+    for c in st.chars.iter() { eat(&[c.alive as u8]); eat(&c.level.to_le_bytes()); eat(&c.realm.to_le_bytes()); }
     f.push(h);
     f
 }
@@ -44,7 +44,7 @@ fn a_seed_grows_one_world() {
 /// alters how worlds grow without raising `RULES_VERSION` fails here instead of silently rewriting players' saved
 /// worlds. When the rules change on purpose: raise `RULES_VERSION` and put the new fingerprint (printed on failure)
 /// here with it.
-const GOLDEN: (i64, [u64; 6]) = (5, [40, 570, 66, 16, 757, 220488862286435692]);
+const GOLDEN: (i64, [u64; 6]) = (6, [40, 558, 65, 15, 707, 8884742020107619710]);
 
 #[test]
 fn the_rules_version_names_the_world_it_grows() {

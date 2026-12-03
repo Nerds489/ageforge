@@ -9,7 +9,7 @@
 /// under other rules, because the replay would grow a different history. Anything that changes how a seed grows
 /// (a rule, a number, the order or count of random draws) changes the world, so it must raise this number;
 /// `tests/world.rs` holds the fingerprint of a world for this version and fails when the two disagree.
-pub const RULES_VERSION: i64 = 5;
+pub const RULES_VERSION: i64 = 6;
 
 #[cfg(feature = "python")]
 use numpy::{PyArray2, PyReadonlyArray1, PyReadonlyArray2, IntoPyArray};
@@ -51,6 +51,8 @@ pub mod stewardship;
 pub mod titles;
 pub mod war;
 pub mod rng;
+pub mod roll;
+pub mod memory;
 pub mod tables;
 pub mod works;
 pub mod lives;

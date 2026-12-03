@@ -135,7 +135,7 @@ the keyboard.
 
 | Key | Does |
 |---|---|
-| `1` to `9` | run 1, 5, 10, 50, 100, 200, 300, 500 or 1,000 years |
+| `1` to `9` | run 1, 10, 100, 500, 1,000, 5,000, 10,000, 50,000 or 100,000 years |
 | `Space` | run with no end set, until something you have chosen to stop for happens; `Space` again stops it |
 | `Esc` | stop a run at the end of the current year |
 | `n` | choose what stops a watched run |
@@ -247,7 +247,7 @@ folder holds:
 | `meta.json` | the record: the seed, the size, every run of years and every act of the gods |
 | `world.snap` | the whole world at its last save, so it reopens in a fraction of a second |
 | `chronicle.md` and the other books | what the world has written about itself |
-| `maps/` | a map of the world every century, and the latest |
+| `maps/` | a map of the world every century for the last thousand years, one a millennium before that, and the latest |
 | `metrics.json` | the world's numbers, for comparing worlds |
 
 **A world is deterministic.** The same seed and the same record always grow the same world, bit for bit.
@@ -268,7 +268,7 @@ Every world writes eighteen books:
 
 | Book | Tells |
 |---|---|
-| `chronicle.md` | the year-by-year history |
+| `chronicle.md` | the year-by-year history, as far back as the world remembers |
 | `details.md` | the lesser events behind the chronicle |
 | `summary.md` | the world at a glance |
 | `world.md` | the land, the climate and the peoples |
@@ -286,6 +286,13 @@ Every world writes eighteen books:
 | `pirates.md` | the pirates and their careers |
 | `minds.md` | what the minds have learnt |
 | `calibration.md` | the world's numbers beside the historical record |
+
+**A world remembers a thousand years.** A world can run for many thousands of years, and it cannot keep everyone
+who ever lived in it. People dead more than a thousand years, things made that long ago that no one holds, and chronicle
+entries that old pass out of its memory; realms and towns gone that long give up their place on the rolls. The
+living, their forebears to the third generation, the rulers of every realm that still stands and everything
+anyone still holds are kept whatever their age. The books say how much came before them, and the totals in
+`summary.md` and `metrics.json` still count it all. Forgetting is part of the rules, so a world replays exactly.
 
 ---
 

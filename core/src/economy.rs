@@ -4,7 +4,7 @@
 //! Systems that later slices bring (culture innovations, buildings, masters, trade, garrisons, monsters' threat,
 //! the bound dead, occupation) enter here at their year-0 values: none yet.
 
-use crate::people::NONE;
+use crate::people::{Town, NONE};
 use crate::state::State;
 use crate::tables::*;
 
@@ -337,12 +337,15 @@ impl State {
     /// The overcrowded leave for nearby towns with room to spare, or for the land.
     fn crowd_flight(&mut self, live: &[usize]) {
         let room: Vec<usize> = live.iter().copied().filter(|&t| self.towns[t].alive && self.towns[t].housing.unwrap_or(0.0) > self.towns[t].pop * 1.05).collect();
+        let about = Near::new(&self.towns, &room, 25.0);
+        let mut reach: Vec<usize> = vec![];
         for &s in live {
             let c = self.towns[s].crowded;
             if c < 0.2 || !self.towns[s].alive { continue; }
             let (pos, land) = (self.towns[s].pos, self.towns[s].landmass);
             let n = self.towns[s].pop * 0.03 * c.min(1.0);
-            let near: Vec<usize> = room.iter().copied().filter(|&t| t != s && self.towns[t].landmass == land
+            about.of(pos, &room, &mut reach);
+            let near: Vec<usize> = reach.iter().copied().filter(|&t| t != s && self.towns[t].landmass == land
                 && (self.towns[t].pos.0 as f64 - pos.0 as f64).hypot(self.towns[t].pos.1 as f64 - pos.1 as f64) < 25.0).take(3).collect();
             self.towns[s].pop -= n;
             if near.is_empty() { continue; } // no room anywhere near: they go to the land, and are lost to the towns
@@ -393,6 +396,8 @@ impl State {
             let more = on_offer / SEAT_STORE;
             if more > 0.0 { room[m] = room[m].max(0.0) + more; fed[m] = fed[m].max(SEAT_STORE + FLIGHT_GAP + 0.1); }
         }
+        let about = Near::new(&self.towns, live, FLIGHT_REACH);
+        let mut reach: Vec<usize> = vec![];
         for &s in live {
             if !self.towns[s].alive { continue; }
             let (pos, land, realm) = (self.towns[s].pos, self.towns[s].landmass, self.towns[s].realm);
@@ -405,7 +410,8 @@ impl State {
                 room[home] -= go;
                 self.migrants += go;
             }
-            let to: Vec<usize> = live.iter().copied().filter(|&t| t != s && room[t] > 0.0 && fed[t] > fed[s] + FLIGHT_GAP && self.towns[t].landmass == land
+            about.of(pos, live, &mut reach);
+            let to: Vec<usize> = reach.iter().copied().filter(|&t| t != s && room[t] > 0.0 && fed[t] > fed[s] + FLIGHT_GAP && self.towns[t].landmass == land
                 && (self.towns[t].pos.0 as f64 - pos.0 as f64).hypot(self.towns[t].pos.1 as f64 - pos.1 as f64) < FLIGHT_REACH).collect();
             let open: f64 = to.iter().map(|&t| room[t]).sum();
             if open <= 0.0 { continue; }
@@ -688,6 +694,35 @@ impl State {
                 else if n.is_multiple_of(25) { Some((format!("With the founding of {}, the {} now hold {n} towns.", self.towns[t].name, self.pname(f)), false)) } else { None };
             if let Some((text, minor)) = text { self.say("people", text, minor); }
         }
+    }
+}
+
+/// Towns by square of the map, so that a town looking for the towns within `reach` of it asks the nine squares
+/// about it and not every town in the world. `of` gives them in the order of the list they were entered from, so
+/// what is done with them is done as it was when every town was asked.
+struct Near { side: f64, across: usize, squares: Vec<Vec<u32>> }
+
+impl Near {
+    fn new(towns: &[Town], list: &[usize], reach: f64) -> Near {
+        let far = list.iter().map(|&t| towns[t].pos.0.max(towns[t].pos.1)).max().unwrap_or(0);
+        let across = (far as f64 / reach) as usize + 1;
+        let mut squares = vec![vec![]; across * across];
+        for (i, &t) in list.iter().enumerate() {
+            let (r, c) = ((towns[t].pos.0 as f64 / reach) as usize, (towns[t].pos.1 as f64 / reach) as usize);
+            squares[r * across + c].push(i as u32);
+        }
+        Near { side: reach, across, squares }
+    }
+
+    /// The towns of `list` in the nine squares about `pos`, into `out`: every town within reach is among them.
+    fn of(&self, pos: (usize, usize), list: &[usize], out: &mut Vec<usize>) {
+        out.clear();
+        let (r, c) = ((pos.0 as f64 / self.side) as usize, (pos.1 as f64 / self.side) as usize);
+        for rr in r.saturating_sub(1)..(r + 2).min(self.across) {
+            for cc in c.saturating_sub(1)..(c + 2).min(self.across) { out.extend(self.squares[rr * self.across + cc].iter().map(|&i| i as usize)); }
+        }
+        out.sort_unstable();
+        for i in out.iter_mut() { *i = list[*i]; }
     }
 }
 

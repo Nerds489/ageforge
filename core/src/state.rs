@@ -14,7 +14,7 @@ pub struct State {
     pub rng: Pcg64,
     pub map: Map,
     pub res_grid: Grid<i16>,
-    pub chars: Vec<Character>,
+    pub chars: crate::roll::Roll<Character>,
     pub houses: Vec<House>,
     pub towns: Vec<Town>,
     pub realms: Vec<Realm>,
@@ -40,7 +40,7 @@ pub struct State {
     pub people_peak: [usize; 4],
     pub recent_decl: Vec<((usize, String), i64)>,
     pub avenge_goal: (usize, usize, usize),
-    pub items: Vec<crate::people::Item>,
+    pub items: crate::roll::Roll<crate::people::Item>,
     pub monsters: Vec<crate::people::Monster>,
     pub guilds_soc: Vec<crate::people::SocGuild>,
     pub eco: crate::ecology::Ecology,
@@ -66,6 +66,8 @@ pub struct State {
     pub materials: Vec<crate::legends::Material>,
     pub watch: Vec<usize>,
     pub corrupted: Grid<bool>,
+    /// What the land was before a dominion turned it to swamp or desert (-1 where it never did), so it can mend.
+    pub scar: Grid<i8>,
     pub books: Vec<(usize, &'static str, f64, String, usize)>,               // pending: (realm, category, amount, note, who)
     pub ledger: std::collections::BTreeMap<(i64, usize), Vec<(&'static str, f64)>>,
     pub tx: Vec<(i64, usize, &'static str, f64, String, usize)>,
@@ -136,12 +138,20 @@ pub struct State {
     pub realm_towns: Vec<Vec<usize>>,
     /// Set if a town was ever given a realm id the index cannot hold; the lookups then walk every town, as before.
     pub realm_towns_partial: bool,
+    /// How long the dead and the lost are remembered, in years (`memory.rs`); 0 for a world that forgets nothing.
+    pub memory_years: i64,
+    /// How much has been forgotten, so the totals of a long world still count it.
+    pub forgotten: crate::memory::Forgotten,
 }
 
 impl State {
     /// Add the time since `t` to a sub-phase's running total (`World.phase_times`).
     pub fn rebuild_living(&mut self) {
-        self.living = (0..self.chars.len()).filter(|&i| self.chars[i].alive).collect();
+        // the living are the kept who live: the old living and those entered since, never the whole roll
+        let from = self.living.last().map_or(0, |&l| l + 1);
+        let mut living: Vec<usize> = self.living.iter().copied().filter(|&i| self.chars[i].alive).collect();
+        living.extend((from..self.chars.len()).filter(|&i| self.chars[i].alive));
+        self.living = living;
     }
 
     /// Enter town `t` under realm `k` in the towns-by-realm index, keeping the realm's towns in id order.
@@ -239,6 +249,29 @@ impl State {
         }
     }
 
+    /// Nothing is founded within 3.5 cells of a town: it holds that ground.
+    fn hold_ground(&mut self, (r, c): (usize, usize)) {
+        let (h, w) = (self.map.h, self.map.w);
+        for rr in r.saturating_sub(3)..(r + 4).min(h) {
+            for cc in c.saturating_sub(3)..(c + 4).min(w) {
+                if ((rr as f64 - r as f64).hypot(cc as f64 - c as f64)) <= 3.5 { self.blocked.set(rr, cc, true); }
+            }
+        }
+    }
+
+    /// A fallen town gives its ground back, less what its living neighbours hold. Until rules 6 a town held its
+    /// ground for ever, fallen or not: by year 3,000 the ruins of two thousand towns held 95% of the land, almost
+    /// nothing could be founded, and every town lost was lost for good.
+    pub fn reopen_ground(&mut self, s: usize) {
+        let (r, c) = self.towns[s].pos;
+        let (h, w) = (self.map.h, self.map.w);
+        for rr in r.saturating_sub(3)..(r + 4).min(h) { for cc in c.saturating_sub(3)..(c + 4).min(w) { self.blocked.set(rr, cc, false); } }
+        for t in 0..self.towns.len() {
+            let (tr, tc) = self.towns[t].pos;
+            if t != s && self.towns[t].alive && tr.abs_diff(r) <= 7 && tc.abs_diff(c) <= 7 { self.hold_ground((tr, tc)); }
+        }
+    }
+
     pub fn add_town(&mut self, realm: usize, pos: (usize, usize), pop: f64, capital: bool) -> usize {
         let cu = self.realms[realm].people;
         let [a, b] = TOWN_SYL[cu];
@@ -251,16 +284,13 @@ impl State {
                 port |= self.map.coast.at(rr, cc);
             }
         }
-        for rr in r.saturating_sub(3)..(r + 4).min(h) {
-            for cc in c.saturating_sub(3)..(c + 4).min(w) {
-                if ((rr as f64 - r as f64).hypot(cc as f64 - c as f64)) <= 3.5 {
-                    self.blocked.set(rr, cc, true);
-                }
-            }
-        }
-        let id = self.towns.len();
+        self.hold_ground(pos);
+        // a new town takes the place on the roll of one long fallen, if there is one (`memory.rs`)
+        let free = self.free_town();
+        let id = free.unwrap_or(self.towns.len());
+        if free.is_some() { self.clear_town_place(id); }
         self.note_town_realm(id, realm);
-        self.towns.push(Town { id, name, realm, culture: cu, pos, pop, wealth: 30.0, walls: capital as u32,
+        let town = Town { id, name, realm, culture: cu, pos, pop, wealth: 30.0, walls: capital as u32,
                                alive: true, founded: self.year, capital, landmass: self.map.landmass.at(r, c), port,
                                cells: 0, magic: 0.0, soil: 1.0, granary: None, food: 0.0, food_prod: pop, famine: 0.0,
                                hunger_dead: 0.0, lord_mod: 1.0, res_food: 0.0, res_wealth: 0.0, jobs: [0.0; 7],
@@ -268,7 +298,8 @@ impl State {
                                labour_value: 0.0, income: 0.0, housing: None, crowded: 0.0, stock: [0.0; 3],
                                cls: [(0.0, 0.0, 0.0); 3], poverty: 0.0, econ_mood: 0.0, bld: [0; 8], relief: 0,
                                coin: None, garrison: 0.0, trade_gain: 0.0, real_income: 0.0, bullion: 0.0, burghers: 0.08,
-                               mood_p: None, mood_b: 10.0, rising: None, rallied: 0.0, immune: 0.0, sick_now: 0.0, crime: 0.1, duchy: None, faith: vec![(cu, 1.0)], lord: NONE, occupied_by: NONE, trade: 0.0, guard: 0.0, threat: 0.0, raided: None, raided_by: NONE, raided_year: -99, game: 0.0, curse_mult: 1.0, colony: false, metropole: NONE, land_value: 0.0, seat_grain: 0.0, land_food: pop });
+                               mood_p: None, mood_b: 10.0, rising: None, rallied: 0.0, immune: 0.0, sick_now: 0.0, crime: 0.1, duchy: None, faith: vec![(cu, 1.0)], lord: NONE, occupied_by: NONE, trade: 0.0, guard: 0.0, threat: 0.0, raided: None, raided_by: NONE, raided_year: -99, game: 0.0, curse_mult: 1.0, colony: false, metropole: NONE, land_value: 0.0, seat_grain: 0.0, land_food: pop , fell: 0 };
+        if free.is_some() { self.towns[id] = town; } else { self.towns.push(town); }
         id
     }
 

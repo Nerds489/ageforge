@@ -84,6 +84,101 @@ A world grows: seed 4 reaches 1,700 towns by year 400 and 230,000 characters (li
 On seed 4: years 450-500 took 31 s and take 10 s; the mirror at year 700 took 13 s and 8.4 GB and takes 5 s and
 2.3 GB; the dynasties book took 26 s and takes 0.5 s.
 
+### Worlds of ten thousand years and more (rules 6, 0.6.0)
+
+Until rules 6 a world could not be run far, for three reasons that had nothing to do with each other.
+
+**It died.** Seed 1 fell from 446,000 people in 826 towns at year 1,750 to 133,000 in 235 at year 6,000, and to
+22,592 at year 10,000. Two things only ever accumulated:
+
+- *Ground held by the dead.* `add_town` marks a disc of 3.5 cells that nothing may be founded on, and `destroy`
+  never gave it back: 37% of the land at year 250, 95.5% at 3,000. No town could be founded, so every town lost was
+  lost for good. `State::reopen_ground` gives a fallen town's ground back, less what its living neighbours hold.
+- *The dark that never lifted.* A curse of return that took a throne stayed until a marked hero won with the sworn
+  blade, and came back x1.25 stronger every time, so heroes won less and less; while it stood it killed 1.5% of
+  every town within 40 cells each year and turned the land to swamp and desert for good; and a world gained a new
+  curse every 85 years and kept them all. By year 2,500, 9 of 21 stood triumphant and 44.7% of the land was dead.
+  Now a dominion breaks when its lord is dead or off the throne and is spent after one age; the power stops
+  growing at the fifth return; the seventh sealing breaks a curse for good; a land bears two at once; and dead
+  land mends 3% a year once the dark has drawn back (`State.scar` keeps what the terrain was).
+
+Each was proved by switching it off in a copy (seed 1, people at year 4,000): neither off, 188,671; ground only,
+87,542 (more towns for the dark to kill); the dark only, 743,556 but with founding stopped and the towns falling
+from 1,051 to 732; both, 0.6 to 0.95 million in 1,300 towns, level from year 1,000. Garrisons, soil, climate, land
+curses and monster threat were each switched off too, and none of them was it.
+
+**It kept everyone.** `core/src/memory.rs`: a world remembers `State.memory_years` (1,000). Every 25 years it lets
+go of people dead longer than that (the forebears of the living to the third generation and the rulers of
+standing realms are kept), of things made longer ago that nothing holds, and of the front of the chronicle and 20
+other records; `Forgotten` counts what went, and `metrics()` adds it back, so the totals are the totals of the
+whole history. `State.chars` and `State.items` are `Roll`s (`roll.rs`): read and written like the lists they
+replace, with a forgotten id reading as a shade ("one long forgotten"), so nothing that still names one can fail.
+A realm ended or a town fallen that long ago, and named by nothing kept, gives its place on the roll to the next
+realm or town (`free_realm`, `free_town`), which is what keeps the realm x realm tables and every pass over the
+realms and towns from growing with the world's age. Forgetting is part of the rules and is decided by the world
+alone, so a world replays exactly and `ageforge verify` passes; snapshot format 3 writes the rolls as kept
+entries with their ids, and formats 1 and 2 still open (everyone kept, then forgotten on the usual schedule).
+The game's `chronicle.md` and `details.md` are written afresh from what the world remembers once as much of them
+is out of memory as in it, headed by the count of entries that came before.
+
+**A year got slower without end.** `land_flight` and `crowd_flight` asked every town about every other; they now
+ask the nine 25-cell squares about a town (`Near` in `economy.rs`), in the same order, so the world is unchanged.
+`fade` (opinions) and `rebuild_living` walked everyone ever born and walk the living.
+
+Measured on 480 x 270, the machine shared with three or four other runs (so the times are high, and comparable
+with each other only):
+
+| Year | Seed 1: people, towns alive | Seed 2: people, towns alive | Seed 1 under rules 5 |
+|---|---|---|---|
+| 1,000 | 616,038 in 1,230 | 556,793 in 1,178 | 283,088 in 632 |
+| 2,000 | 571,653 in 1,245 | 669,454 in 1,268 | 415,835 in 818 |
+| 4,000 | 506,246 in 1,238 | 887,404 in 1,271 | 188,671 in 382 |
+| 6,000 | 594,889 in 1,221 | 687,756 in 1,284 | 132,567 in 235 |
+| 8,000 | 668,965 in 1,242 | 556,240 in 1,311 | |
+| 9,000 / 10,000 | 744,819 in 1,235 (9,000) | 750,756 in 1,266 (10,000) | 22,592 (10,000) |
+
+At 300 years the medians of seeds 1 to 12 are where rules 5 had them (growth 0.463 -> 0.439, towns 548 -> 552,
+food 0.985 -> 1.025); the spread of growth is wider (0.33 to 0.63 against 0.37 to 0.57).
+
+What a world of 10,000 years holds (seed 2): 57,323 people kept of 550,601 born; 88,442 things of 931,062 made; a
+chronicle of 154,052 entries, its last thousand years; 3,633 places on the towns' roll for 16,264 towns ever
+founded (12,631 places retaken); 710 on the realms' for 4,472 realms (3,762 retaken).
+
+`ageforge run --years 10000 --seed 1` (the machine shared for the first half of the run):
+
+| | Rules 5, 0.2.0 | Rules 6, 0.6.0 |
+|---|---|---|
+| People at year 10,000 | 22,592 | 953,860 in 1,253 towns |
+| Time | 11 min 18 s | 25 min 6 s |
+| Peak memory | 1.9 GB | 793 MB |
+| On disk | 565 MB | 215 MB |
+| `world.snap` | about 590 MB | 172 MB |
+| `chronicle.md`, `details.md` | 16 MB, 49 MB | 6.6 MB, 20.9 MB |
+| Maps | 100 | 19 and the latest |
+
+The run is slower because the world is alive: 1,250 towns and most of a million people to the end, where the old
+world was a remnant from year 6,000 on. `metrics.json` still counts the whole history: 538,109 people born,
+25,616 towns founded, 4,952 realms, 1,498,419 chronicle entries.
+`ageforge verify` on that world: "the snapshot and the record are the same world, in all 172010199 bytes of it"
+(replayed in 22 min 9 s on the machine alone, 133 ms a year on average; peak memory 1.2 GB with both worlds held).
+
+**A year still gets slower, more slowly.** Under one load, seed 2 took 39 ms a year over its first 500 years, 133
+to year 1,000, 138 at 4,000, 228 at 8,000 and 282 at 10,000. What is left is the rolls that are not bounded yet:
+at year 10,000, houses 52,705 (5.3 a year), ruins 28,099 (2.8), monsters 21,062 (2.1), works 12,596 (1.3). The
+phases that grew are the ones that ask every monster or every ruin there ever was, once per town or per hero:
+over the 10,000 years, `heroes_act` 185 s, `heroes_resolve` 181 s, `land_year` 180 s, `arcana_year` 165 s,
+`bounties_year` 148 s, `ecology_year` 110 s, `expand` 105 s, `armies_year` 94 s. The sites: `nearest_monster` and
+`nearest_ruin` (`heroes.rs`), the monsters near a town (`wardens.rs`, `bounties_year`), the spilled monsters per
+grand ruin (`monsters.rs`, `dungeons_year`). The towns' roll finds its level (seed 1: 5,032 places from
+year 6,500 to 10,000, some 460 of them free at the end; seed 2: 3,633 from 6,500 on); the realms' still creeps
+(seed 2: 622 at year 1,500, 710 at 10,000), held by the long-dead rulers of realms that still stand and by the
+towns and realms that name them. Giving houses, ruins and monsters the treatment realms and
+towns have (a year of ending, `free_*`, `clear_*_place`) is the next step, and until it is done a world of
+100,000 years is not a practical run: the year at 50,000 would cost well over a second.
+
+Also still growing, slowly: cycles (43 at 10,000), religions, epidemics, names in use other than towns', and
+`pop_log` (one number a year).
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.

@@ -106,14 +106,18 @@ impl State {
             t_succ += t.elapsed().as_secs_f64();
             let t = std::time::Instant::now();
             self.regency(k);
+            // a regent who takes the throne from the cradle may already wear another crown: the two realms are then
+            // one (`unite_crowns`), and this one is no more and has no ruler to plot against
+            if self.realms[k].extinct || self.realms[k].ruler == NONE { continue; }
             self.plots(k);
             t_plot += t.elapsed().as_secs_f64();
             let r = self.realms[k].ruler;
             if r != NONE && !self.chars[r].alive {
                 let how = self.chars[r].cause.clone().unwrap_or_default();
                 self.succeed(k, &how);
-                if self.realms[k].extinct || self.realms[k].ruler == NONE { continue; }
             }
+            // the same after a plot: the plotter crowned may rule elsewhere, or the line may have ended
+            if self.realms[k].extinct || self.realms[k].ruler == NONE { continue; }
             let t = std::time::Instant::now();
             self.marriages(k);
             self.princes_errant(k);

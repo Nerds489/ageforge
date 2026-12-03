@@ -2,6 +2,7 @@
 //! return); a returning one comes back in every age for a relic, and an Oath-Scar, an Unblinking Sight and a sworn
 //! blade answer it; legendary matter makes legendary weapons; if the hero fails, the Fall, and the land withers.
 
+use crate::grid::Grid;
 use crate::monsters::mdist;
 use crate::people::*;
 use crate::power::skill_ix;
@@ -18,6 +19,13 @@ pub struct Cycle {
 }
 
 pub struct Material { pub kind: &'static str, pub name: String, pub land: i32, pub year: i64, pub cycle: usize, pub used: bool }
+
+/// How many curses of return one land bears at once.
+const CYCLES_A_LAND: usize = 2;
+/// The sealing that ends a curse of return for good.
+const CYCLE_AGES: usize = 7;
+/// The share of dead land outside every dominion that mends in a year.
+const MEND: f64 = 0.03;
 
 fn ordinal(n: usize) -> String { match n { 1 => "first".into(), 2 => "second".into(), 3 => "third".into(), 4 => "fourth".into(), 5 => "fifth".into(), 6 => "sixth".into(), _ => format!("{n}th") } }
 fn mat_name(kind: &str, x: &str) -> String { LEGEND_MATERIALS.iter().find(|m| m.0 == kind).unwrap().1.replace("{}", x) }
@@ -46,7 +54,7 @@ impl State {
             let home = self.capital_of(k);
             if home != NONE {
                 let lid = self.towns[home].landmass;
-                self.make_cycle(full.clone(), lid, 9000.0 + 3000.0 * spirit, NONE, &format!("the tyrant {full}, dying, swears to return"));
+                if self.cycle_room(lid) { self.make_cycle(full.clone(), lid, 9000.0 + 3000.0 * spirit, NONE, &format!("the tyrant {full}, dying, swears to return")); }
                 return;
             }
         }
@@ -121,6 +129,10 @@ impl State {
         self.say("magic", format!("{old} is sworn against {villain}; it is called {name} now."), false);
     }
 
+    /// A land bears two curses of return at once and no more: an oath sworn where two already stand comes to
+    /// nothing. Without the limit a world gained one every eighty years and kept them all.
+    fn cycle_room(&self, lid: i32) -> bool { self.cycles.iter().filter(|c| c.landmass == lid && c.state != "broken").count() < CYCLES_A_LAND }
+
     pub fn make_cycle(&mut self, villain: String, lid: i32, power: f64, sworn: usize, how: &str) -> usize {
         let title = CYCLE_TITLES[self.rng.integers(0, CYCLE_TITLES.len() as i64) as usize];
         let period = self.rng.integers(150, 350);
@@ -142,7 +154,7 @@ impl State {
 
     /// A calamity that goes back into the deep unbeaten may swear to return in every age.
     pub fn on_slumber(&mut self, m: usize) {
-        if self.rng.random() > 0.5 || self.monsters[m].cycle != NONE { return; }
+        if self.rng.random() > 0.5 || self.monsters[m].cycle != NONE || !self.cycle_room(self.monsters[m].landmass) { return; }
         let name = self.monsters[m].name.split(',').next().unwrap().to_string();
         let how = format!("{}, sinking unbeaten into the deep, swears to come back for what it was denied", self.monsters[m].name);
         let (lid, base) = (self.monsters[m].landmass, self.monsters[m].base);
@@ -164,7 +176,7 @@ impl State {
                 self.materials.push(Material { kind: "heartstone", name: mat_name("heartstone", &mname), land: lid, year: y, cycle: NONE, used: false });
                 if self.rng.random() < 0.75 {
                     let roll = self.rng.random();
-                    if roll < 0.5 {
+                    if roll < 0.5 && self.cycle_room(lid) {
                         let sworn = if slayer != NONE && !self.chars[slayer].items.is_empty() { *self.chars[slayer].items.iter().max_by_key(|&&i| self.items[i].rarity).unwrap() } else { NONE };
                         let cy = self.make_cycle(mname.split(',').next().unwrap().to_string(), lid, base * 0.8, sworn, &format!("{mname}, dying, swears an oath on its own heart"));
                         self.materials.last_mut().unwrap().cycle = cy;
@@ -188,6 +200,7 @@ impl State {
         self.forge_legends();
         self.curse_effects();
         for cy in 0..self.cycles.len() { self.cycle_turn(cy); }
+        self.mend_land();
     }
 
     fn forge_legends(&mut self) {
@@ -304,7 +317,7 @@ impl State {
     /// In the years before a return, the hero and the seer are born again.
     pub fn legends_on_birth(&mut self, kid: usize) {
         for cy in 0..self.cycles.len() {
-            if self.year < self.cycles[cy].next_return - 45 && self.cycles[cy].state == "sealed" { continue; }
+            if self.cycles[cy].state == "broken" || (self.year < self.cycles[cy].next_return - 45 && self.cycles[cy].state == "sealed") { continue; }
             let k = self.chars[kid].realm;
             if !self.alive_towns_of(k).iter().any(|&t| self.towns[t].landmass == self.cycles[cy].landmass) { continue; }
             let ln = self.land_name(self.cycles[cy].landmass);
@@ -359,7 +372,14 @@ impl State {
                 }
                 self.hero_strikes(cy);
             }
-            "triumphant" => { self.spread_dark(cy); self.hero_strikes(cy); }
+            "triumphant" => {
+                // no dominion lasts: it breaks when its lord is dead or off the throne, and is spent after one age
+                let lord = self.cycles[cy].ruler;
+                let throned = lord != NONE && self.chars[lord].alive && self.realms.iter().any(|k| !k.extinct && k.ruler == lord);
+                if !throned || y >= self.cycles[cy].next_return { self.dominion_ends(cy, throned); return; }
+                self.spread_dark(cy);
+                self.hero_strikes(cy);
+            }
             _ => {}
         }
     }
@@ -371,7 +391,8 @@ impl State {
         if cells.is_empty() { self.cycles[cy].next_return = self.year + 50; return; }
         let pos = cells[self.rng.integers(0, cells.len() as i64) as usize];
         let n = self.cycles[cy].ages.len() + 1;
-        self.cycles[cy].power *= 1.25;
+        // it comes back stronger each time until its fifth coming, and is then as strong as it will ever be
+        if n <= 5 { self.cycles[cy].power *= 1.25; }
         let (v, t, p) = (self.cycles[cy].villain.clone(), self.cycles[cy].title, self.cycles[cy].power);
         let m = self.new_monster("calamity", pos, p, Some(format!("{v}, {t}")), &[], true, false);
         self.monsters[m].cycle = cy;
@@ -457,6 +478,53 @@ impl State {
         self.myth(format!("The sealing of {v}, age {n}"), format!("{hn} {deed} {v} with {bn} in year {y}."));
         self.cycles[cy].hero = NONE;
         self.cycles[cy].seer = NONE;
+        if n >= CYCLE_AGES {
+            self.cycles[cy].state = "broken";
+            for cu in self.curses.iter_mut() { if cu.kind == "cycle" && cu.cycle == cy && cu.lifted.is_none() { cu.lifted = Some(y); } }
+            self.say("magic", format!("**The curse of {v} is broken** with the end of its {} age. It will not come again.", ordinal(n)), false);
+            self.myth(format!("The breaking of the curse of {v}"), format!("In year {y}, at the end of its {} age, the curse of {v} was broken for good.", ordinal(n)));
+        }
+    }
+
+    /// A dominion ends without the sworn blade: `spent` when it has stood a full age and its lord crumbles on the
+    /// throne, broken when its lord is dead or has lost the throne. The curse sleeps again, sooner if it was only
+    /// broken, and the land it killed begins to mend (`mend_land`).
+    fn dominion_ends(&mut self, cy: usize, spent: bool) {
+        let y = self.year;
+        let (v, period, old_name) = (self.cycles[cy].villain.clone(), self.cycles[cy].period, self.cycles[cy].old_name.clone());
+        if spent {
+            self.say("magic", format!("**The dominion of {v} is spent.** An age of the dark has run its length: its lord crumbles on the throne of {old_name}, and the land begins to mend. The sages say the curse will return in year {}.", y + period), false);
+            self.restore(cy, NONE);
+            self.cycles[cy].next_return = y + period;
+            self.cycles[cy].ages.push(format!("ended {y}: its dominion spent after an age"));
+        } else {
+            let half = period / 2;
+            let lord = self.cycles[cy].ruler;
+            if lord != NONE && self.chars[lord].alive { self.kill_by(lord, "faded when the dominion broke".into(), true, NONE); }
+            let dominion = format!("the Dominion of {v}");
+            if let Some(k) = (0..self.realms.len()).find(|&k| !self.realms[k].extinct && self.realms[k].name == dominion) { self.realms[k].name = old_name.clone(); }
+            self.say("magic", format!("**The dominion of {v} breaks.** Its lord is gone from the throne of {old_name}, though not by the sworn blade; the dark draws back, and the sages say it will return within {half} years."), false);
+            self.cycles[cy].next_return = y + half;
+            self.cycles[cy].ages.push(format!("ended {y}: its dominion broke, unsealed; it will be back sooner"));
+        }
+        self.cycles[cy].ruler = NONE;
+        self.cycles[cy].state = "sealed";
+        self.cycles[cy].dark_radius = 0.0;
+    }
+
+    /// Land a dominion killed mends once the dark has drawn back from it: each year about one cell in thirty comes
+    /// clean, and what was turned to swamp or desert is what it was again. Until rules 6 nothing mended.
+    fn mend_land(&mut self) {
+        if !self.corrupted.v.iter().any(|&x| x) { return; }
+        let w = self.map.w;
+        let dark: Vec<((usize, usize), f64)> = self.cycles.iter().filter(|c| c.state == "triumphant").map(|c| (c.dark_center, c.dark_radius)).collect();
+        for i in 0..self.corrupted.v.len() {
+            if !self.corrupted.v[i] || dark.iter().any(|d| mdist((i / w, i % w), d.0) <= d.1) { continue; }
+            if self.rng.random() < MEND {
+                self.corrupted.v[i] = false;
+                if self.scar.v.get(i).is_some_and(|&was| was >= 0) { self.map.terrain.v[i] = self.scar.v[i]; self.scar.v[i] = -1; }
+            }
+        }
     }
 
     fn fall(&mut self, cy: usize, town: usize) {
@@ -484,6 +552,8 @@ impl State {
         self.cycles[cy].ruler = villain;
         self.cycles[cy].ruler_power = self.monsters[m].power;
         self.cycles[cy].state = "triumphant";
+        // while it rules, this is the year its dominion is spent
+        self.cycles[cy].next_return = y + self.cycles[cy].period;
         self.cycles[cy].dark_center = self.towns[town].pos;
         self.cycles[cy].dark_radius = 4.0;
         let (rn, tn, kn) = (self.items[relic].name.clone(), self.towns[town].name.clone(), self.realms[f].name.clone());
@@ -500,7 +570,10 @@ impl State {
                 let (yy, xx) = (y as usize, x as usize);
                 if mdist((yy, xx), c0) > rad || self.map.terrain.at(yy, xx) == OCEAN { continue; }
                 if self.rng.random() < 0.08 { self.corrupted.set(yy, xx, true); }
-                if self.corrupted.at(yy, xx) && self.rng.random() < 0.02 { let t = if self.rng.random() < 0.5 { SWAMP } else { DESERT }; self.map.terrain.set(yy, xx, t); }
+                if self.corrupted.at(yy, xx) && self.rng.random() < 0.02 { let t = if self.rng.random() < 0.5 { SWAMP } else { DESERT };
+                    if self.scar.v.len() != self.map.h * self.map.w { self.scar = Grid::new(self.map.h, self.map.w, -1); }
+                    if self.scar.at(yy, xx) < 0 { let was = self.map.terrain.at(yy, xx); self.scar.set(yy, xx, was); }
+                    self.map.terrain.set(yy, xx, t); }
             }
         }
         for t in self.towns.iter_mut() { if t.alive && mdist(t.pos, c0) <= rad { t.curse_mult = t.curse_mult.min(0.5); t.pop *= 0.985; } }

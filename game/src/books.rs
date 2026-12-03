@@ -238,7 +238,7 @@ fn summary(st: &State, seed: u64) -> Vec<String> {
     l.extend(["".into(), "## Worldforged relics".into(), "".into()]);
     for (name, _, note) in WORLDFORGED.iter() {
         let mut holder = "never found".to_string();
-        if let Some(ix) = st.items.iter().position(|it| it.name == *name) {
+        if let Some(ix) = st.items.ids().find(|&i| st.items[i].name == *name) {
             holder = "lost".to_string();
             for c in st.chars.iter().filter(|c| c.alive && c.items.contains(&ix)) { holder = format!("borne by {}", who(st, c.id)); }
             for k in &st.realms { if k.treasury.contains(&ix) { holder = format!("in the treasury of {}", k.name); } }
@@ -513,7 +513,7 @@ fn myths_book(st: &State) -> Vec<String> {
                           if cy.blade != NONE { item(cy.blade) } else { "none yet".into() }, cy.state,
                           if sealed { format!(", next return year {}", cy.next_return) } else { String::new() }), "".into()]);
         for (n, a) in cy.ages.iter().enumerate() { l.push(format!("- Age {}: {a}", n + 1)); }
-        if !sealed {
+        if !sealed && cy.state != "broken" {
             let ruling = if cy.state == "triumphant" && cy.ruler != NONE && cy.ruler < st.chars.len() {
                 format!("it rules as {} from the stolen throne", nm(st, cy.ruler))
             } else { "it walks the land".to_string() };
