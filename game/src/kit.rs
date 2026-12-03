@@ -98,6 +98,54 @@ pub struct Ui {
     drop_rect: Option<Rect>,
     pub scroll: HashMap<String, usize>,
     pub cursor: HashMap<String, usize>,
+    /// For each reader, the first of its lines on screen; a control that has one is a reader.
+    pub tops: HashMap<String, usize>,
+    /// How many lines each reader had when last drawn, so one read from the bottom stays with the newest.
+    seen: HashMap<String, usize>,
+    /// The first row each list and table drew, so a click lands on the row under the pointer.
+    starts: HashMap<String, usize>,
+}
+
+/// A run of text in a reader's line. One with a `link` is a door: a click on any part of it presses `door:<link>`.
+#[derive(Clone)]
+pub struct Seg { pub text: String, pub style: Style, pub link: Option<usize> }
+
+impl Seg {
+    pub fn new(text: impl Into<String>, style: Style) -> Seg { Seg { text: text.into(), style, link: None } }
+    pub fn plain(text: impl Into<String>) -> Seg { Seg::new(text, Style::default().fg(TEXT)) }
+    pub fn dim(text: impl Into<String>) -> Seg { Seg::new(text, Style::default().fg(MUTED)) }
+    pub fn door(text: impl Into<String>, style: Style, link: usize) -> Seg { Seg { text: text.into(), style, link: Some(link) } }
+}
+
+/// A line of runs folded to a width, broken between words; a door that folds is a door on both rows.
+pub fn flow(segs: Vec<Seg>, width: usize) -> Vec<Vec<Seg>> {
+    let w = width.max(10);
+    let mut rows: Vec<Vec<Seg>> = vec![vec![]];
+    let mut n = 0;
+    let mut put = |text: String, style: Style, link: Option<usize>, rows: &mut Vec<Vec<Seg>>| {
+        let mut text = text;
+        loop {
+            let len = text.chars().count();
+            if n + len <= w { if len > 0 { n += len; rows.last_mut().unwrap().push(Seg { text, style, link }); } return; }
+            if n > 0 { rows.push(vec![]); n = 0; continue; }
+            // longer than a whole row: cut it
+            let head: String = text.chars().take(w).collect();
+            let rest: String = text.chars().skip(w).collect();
+            rows.last_mut().unwrap().push(Seg { text: head, style, link });
+            rows.push(vec![]);
+            text = rest;
+        }
+    };
+    for s in segs {
+        let mut word = String::new();
+        for ch in s.text.chars() {
+            word.push(ch);
+            if ch == ' ' { put(std::mem::take(&mut word), s.style, s.link, &mut rows); }
+        }
+        if !word.is_empty() { put(word, s.style, s.link, &mut rows); }
+    }
+    if rows.len() > 1 && rows.last().is_some_and(|r| r.is_empty()) { rows.pop(); }
+    rows
 }
 
 pub enum Act { None, Pressed(String), Changed(String), Scrolled }
@@ -232,6 +280,7 @@ impl Ui {
         self.cursor.insert(id.into(), cur); // kept in range, so End and a held Down do not run the cursor past the list
         let h = inner.height as usize;
         let start = cur.saturating_sub(h.saturating_sub(1));
+        self.starts.insert(id.into(), start);
         let buf = f.buffer_mut();
         for (n, it) in items.iter().enumerate().skip(start).take(h) {
             let y = inner.y + (n - start) as u16;
@@ -260,6 +309,7 @@ impl Ui {
         let cur = self.cursor_of(id).min(rows.len().saturating_sub(1));
         let start = if cursor { cur.saturating_sub(h.saturating_sub(1)) } else { self.scroll_of(id).min(rows.len().saturating_sub(h.min(rows.len()))) };
         if cursor { if self.cursor.contains_key(id) { self.cursor.insert(id.into(), cur); } } else if self.scroll.contains_key(id) { self.scroll.insert(id.into(), start); }
+        self.starts.insert(id.into(), start);
         let focus = self.focused(id);
         for (n, row) in rows.iter().enumerate().skip(start).take(h) {
             let y = r.y + 1 + (n - start) as u16;
@@ -269,23 +319,75 @@ impl Ui {
         }
     }
 
-    /// Lines of text that scroll (a RichLog); `from_bottom` keeps the newest in view.
-    pub fn log(&mut self, f: &mut Frame, r: Rect, id: &str, lines: Vec<Line<'static>>, from_bottom: bool) {
-        let Some(r) = Self::on_screen(f, r) else { return };
+    /// Lines you can walk: a cursor line, and names in the lines that are doors. Only the lines on screen are asked
+    /// for, so it reads a list of any length. `from_bottom` starts at the newest line and stays with it as more
+    /// arrive. Returns the doors on the cursor's line.
+    pub fn reader(&mut self, f: &mut Frame, r: Rect, id: &str, n: usize, from_bottom: bool, line: &mut dyn FnMut(usize) -> Vec<Seg>) -> Vec<usize> {
+        let Some(r) = Self::on_screen(f, r) else { return vec![] };
         self.reg(id, r, true);
-        let buf = f.buffer_mut();
-        fill(buf, r, BG);
-        let wrapped = wrap_lines(lines, r.width.saturating_sub(1));
-        let h = r.height as usize;
-        let max_scroll = wrapped.len().saturating_sub(h);
-        let s = self.scroll_of(id).min(max_scroll);
-        self.scroll.insert(id.into(), s);
-        let start = if from_bottom { max_scroll - s } else { s };
-        for (n, l) in wrapped.iter().skip(start).take(h).enumerate() { buf.set_line(r.x, r.y + n as u16, l, r.width.saturating_sub(1)); }
-        if wrapped.len() > h {
-            let pos = (start as f64 / max_scroll.max(1) as f64 * (h - 1) as f64) as u16;
-            for y in 0..h as u16 { buf[(r.x + r.width - 1, r.y + y)].set_symbol(if y == pos { "█" } else { "│" }).set_style(Style::default().fg(if y == pos { ACCENT } else { Color::Rgb(60, 60, 60) })); }
+        fill(f.buffer_mut(), r, BG);
+        let before = self.seen.insert(id.to_string(), n);
+        if n == 0 { self.cursor.insert(id.into(), 0); self.tops.insert(id.into(), 0); return vec![]; }
+        let last = n - 1;
+        let fresh = !self.tops.contains_key(id);
+        let mut cur = match self.cursor.get(id) { Some(&c) if !fresh || !from_bottom => c.min(last), _ => if from_bottom { last } else { 0 } };
+        if from_bottom && before.is_some_and(|b| b > 0 && b < n && cur == b - 1) { cur = last; }
+        self.cursor.insert(id.into(), cur);
+        let (w, h) = (r.width.saturating_sub(1) as usize, r.height as usize);
+        let mut top = if fresh { cur } else { self.tops[id].min(cur) };
+        let mut shown: std::collections::VecDeque<(usize, Vec<Vec<Seg>>)> = Default::default();
+        let (mut used, mut next) = (0, top);
+        let mut fill_down = |shown: &mut std::collections::VecDeque<(usize, Vec<Vec<Seg>>)>, used: &mut usize, next: &mut usize| {
+            while *next < n && *used < h { let fl = flow(line(*next), w); *used += fl.len(); shown.push_back((*next, fl)); *next += 1; }
+        };
+        fill_down(&mut shown, &mut used, &mut next);
+        if cur >= next { shown.clear(); top = cur; used = 0; next = cur; fill_down(&mut shown, &mut used, &mut next); }
+        // the cursor's line is shown whole: lines leave the top until it is
+        while shown.front().is_some_and(|x| x.0 < cur) && shown.iter().take_while(|x| x.0 <= cur).map(|x| x.1.len()).sum::<usize>() > h {
+            used -= shown.pop_front().unwrap().1.len();
+            top += 1;
+            fill_down(&mut shown, &mut used, &mut next);
         }
+        // rows to spare (the end of the list, or a first look): earlier lines come back in
+        while used < h && top > 0 {
+            let fl = flow(line(top - 1), w);
+            if used + fl.len() > h { break; }
+            used += fl.len();
+            top -= 1;
+            shown.push_front((top, fl));
+        }
+        self.tops.insert(id.into(), top);
+        let focus = self.focused(id);
+        let buf = f.buffer_mut();
+        let mut here = vec![];
+        let mut y = r.y;
+        'draw: for (li, rows) in shown {
+            for row in rows {
+                if y >= r.y + r.height { break 'draw; }
+                let on = li == cur;
+                let bg = if on { if focus { Color::Rgb(40, 52, 78) } else { BOOST } } else { BG };
+                if on { fill(buf, Rect { x: r.x, y, width: r.width.saturating_sub(1), height: 1 }, bg); }
+                self.hits.push((Rect { x: r.x, y, width: r.width.saturating_sub(1), height: 1 }, format!("{id}@{li}")));
+                let mut x = r.x;
+                for s in row {
+                    let len = s.text.chars().count() as u16;
+                    let room = (r.x + r.width.saturating_sub(1)).saturating_sub(x);
+                    if room == 0 { break; }
+                    buf.set_stringn(x, y, &s.text, room as usize, s.style.bg(bg));
+                    if let Some(k) = s.link {
+                        self.hits.push((Rect { x, y, width: len.min(room), height: 1 }, format!("door:{k}")));
+                        if on && !here.contains(&k) { here.push(k); }
+                    }
+                    x += len.min(room);
+                }
+                y += 1;
+            }
+        }
+        if n > 1 && r.width > 1 && (top > 0 || next < n) {
+            let pos = (cur as f64 / last as f64 * (h - 1) as f64) as u16;
+            for yy in 0..h as u16 { buf[(r.x + r.width - 1, r.y + yy)].set_symbol(if yy == pos { "█" } else { "│" }).set_style(Style::default().fg(if yy == pos { ACCENT } else { Color::Rgb(60, 60, 60) })); }
+        }
+        here
     }
 
     pub fn label(&self, f: &mut Frame, r: Rect, text: &str, st: Style) {
@@ -378,12 +480,15 @@ impl Ui {
     }
 
     pub fn mouse(&mut self, m: MouseEvent) -> Act {
-        let hit = self.hits.iter().rev().find(|(r, _)| m.column >= r.x && m.column < r.x + r.width && m.row >= r.y && m.row < r.y + r.height).map(|(r, id)| (*r, id.clone()));
+        let inside = |r: &Rect| m.column >= r.x && m.column < r.x + r.width && m.row >= r.y && m.row < r.y + r.height;
+        let hit = self.hits.iter().rev().find(|(r, _)| inside(r)).map(|(r, id)| (*r, id.clone()));
         match m.kind {
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let d = if matches!(m.kind, MouseEventKind::ScrollUp) { -3 } else { 3 };
                 if let Some(id) = self.open.clone() { let s = self.selects.get_mut(&id).unwrap(); s.hl = (s.hl as i64 + d).max(0) as usize; return Act::None; }
-                if let Some((_, id)) = hit { self.nudge(&id, d); return Act::Scrolled; }
+                // over a reader the wheel moves its cursor, whether the pointer is on a door, a line or the space under them
+                let under = self.hits.iter().rev().find(|(r, id)| inside(r) && !id.starts_with("door:")).map(|(_, id)| id.split('@').next().unwrap_or("").to_string());
+                if let Some(id) = under { self.nudge(&id, d); return Act::Scrolled; }
                 Act::None
             }
             MouseEventKind::Down(MouseButton::Left) => {
@@ -400,7 +505,16 @@ impl Ui {
                     return Act::Changed(sid.to_string());
                 }
                 if self.open.is_some() { self.open = None; }
+                // a door is pressed where it stands; the focus stays with the reader it is in
+                if id.starts_with("door:") { return Act::Pressed(id); }
+                // a reader's line: the first click moves the cursor to it, a click on the cursor's line opens it
+                if let Some((base, n)) = id.split_once('@') {
+                    let n: usize = n.parse().unwrap_or(0);
+                    self.focus = base.to_string();
+                    return if self.cursor.insert(base.to_string(), n) == Some(n) { Act::Pressed(base.to_string()) } else { Act::Changed(base.to_string()) };
+                }
                 self.focus = id.clone();
+                if self.tops.contains_key(&id) { return Act::None; }
                 if self.selects.contains_key(&id) {
                     let s = self.selects.get_mut(&id).unwrap();
                     s.query.clear();
@@ -409,10 +523,11 @@ impl Ui {
                     return Act::None;
                 }
                 if self.cursor.contains_key(&id) {
-                    let start = self.cursor_of(&id).saturating_sub((r.height as usize).saturating_sub(3));
+                    // (a table that had scrolled used to pick the row under the one clicked: its first row was guessed)
+                    let start = self.starts.get(&id).copied().unwrap_or(0);
                     let row = (m.row.saturating_sub(r.y + 1)) as usize + start;
-                    self.cursor.insert(id.clone(), row);
-                    return Act::Changed(id);
+                    // the first click picks a row; a click on the row already picked opens it, as Enter does
+                    return if self.cursor.insert(id.clone(), row) == Some(row) { Act::Pressed(id) } else { Act::Changed(id) };
                 }
                 if self.inputs.contains_key(&id) || self.scroll.contains_key(&id) { return Act::None; }
                 Act::Pressed(id)

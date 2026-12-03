@@ -11,6 +11,8 @@ mod events;
 mod kit;
 mod god;
 mod map;
+mod news;
+mod pages;
 mod session;
 mod sheet;
 mod stats;
@@ -95,7 +97,7 @@ fn batch(args: &[String]) -> std::io::Result<()> {
         session::Session::create(&dir, &name, seed, width, height)?
     };
     let t0 = std::time::Instant::now();
-    s.advance(years);
+    s.advance(years, false);
     let mut last = -1;
     while s.running.load(Ordering::SeqCst) {
         std::thread::sleep(std::time::Duration::from_millis(200));

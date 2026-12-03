@@ -1,0 +1,521 @@
+//! Pages: anything named in the world can be opened, and the names on its page open in turn.
+//!
+//! A realm, a house, a town and a person each have a page, built from what the world already holds: rulers and
+//! reigns, members, towns, wars, and the chronicle lines that name them. The chronicle is prose with no ids in it, so
+//! the names in a line are found with an index of every name the world has given out (`Names`): whole words only, and
+//! the longest name first.
+
+use std::collections::{HashMap, HashSet};
+
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::Line;
+use world::people::NONE;
+use world::state::State;
+use world::tables::PEOPLES;
+
+use crate::kit::{Seg, ACCENT, MAGENTA, SUCCESS, TEXT};
+use crate::session::Event;
+
+/// Something with a page of its own.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Ref { Person(usize), Realm(usize), House(usize), Town(usize) }
+
+/// How a door is drawn: underlined, in the colour of its kind (people blue, realms amber, houses magenta, towns green).
+pub fn door_style(to: Ref) -> Style {
+    let c = match to { Ref::Person(_) => Color::Rgb(110, 170, 255), Ref::Realm(_) => ACCENT, Ref::House(_) => MAGENTA, Ref::Town(_) => SUCCESS };
+    Style::default().fg(c).add_modifier(Modifier::UNDERLINED)
+}
+
+/// True when the world still holds what the door leads to.
+pub fn exists(st: &State, to: Ref) -> bool {
+    match to { Ref::Person(c) => c < st.chars.len(), Ref::Realm(k) => k < st.realms.len(), Ref::House(h) => h < st.houses.len(), Ref::Town(t) => t < st.towns.len() }
+}
+
+/// The name on a door.
+pub fn title(st: &State, to: Ref) -> String {
+    if !exists(st, to) { return "-".into(); }
+    match to {
+        Ref::Person(c) => crate::sheet::full_name(st, c),
+        Ref::Realm(k) => st.realms[k].name.clone(),
+        Ref::House(h) => st.houses[h].name.clone(),
+        Ref::Town(t) => st.towns[t].name.clone(),
+    }
+}
+
+/// The name with enough beside it to tell two of the same name apart, for the list shown when a name could be several.
+pub fn label(st: &State, to: Ref) -> String {
+    if !exists(st, to) { return "-".into(); }
+    let realm = |k: usize| st.realms.get(k).map(|r| r.short.clone()).unwrap_or_else(|| "no realm".into());
+    match to {
+        Ref::Person(c) => {
+            let ch = &st.chars[c];
+            let life = match ch.died { Some(d) if !ch.alive => format!("{} to {d}", ch.born), _ => format!("born {}", ch.born) };
+            format!("{}  (person: {}, {life}, of {})", title(st, to), PEOPLES[ch.people], realm(ch.realm))
+        }
+        Ref::Realm(k) => {
+            let r = &st.realms[k];
+            match r.ended { Some(e) => format!("{}  (realm, {} to {e})", r.name, r.founded_year), None => format!("{}  (realm, since {})", r.name, r.founded_year) }
+        }
+        Ref::House(h) => format!("{}  (house of the {}, founded {})", st.houses[h].name, PEOPLES[st.houses[h].people], st.houses[h].founded),
+        Ref::Town(t) => format!("{}  (town of {}{})", st.towns[t].name, realm(st.towns[t].realm), if st.towns[t].alive { "" } else { ", fallen" }),
+    }
+}
+
+fn commas(x: f64) -> String {
+    let s = (x.round() as i64).abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() { if i > 0 && (s.len() - i).is_multiple_of(3) { out.push(','); } out.push(ch); }
+    if x < -0.5 { format!("-{out}") } else { out }
+}
+
+fn bare(name: &str) -> &str { name.strip_prefix("the ").unwrap_or(name) }
+
+// ---------------------------------------------------------------- the name index
+
+/// The words a realm's rank puts in front of its place ("the Chiefdom of Muggul") or after it ("the Karhold Clans").
+/// A realm that changed rank is still found by its place under any of them. "Duchy" is left out on purpose: the
+/// chronicle's duchies are nearly always lands inside a realm.
+const TITLES_BEFORE: [&str; 17] = ["Empire", "Court", "Horde", "Kingdom", "March", "Hold", "Warband", "Republic", "See", "Chiefdom", "Kin", "Dominion",
+                                   "Hegemony", "Commune", "Under-Throne", "Throne", "Realm"];
+const TITLES_AFTER: [&str; 3] = ["Tribe", "Clans", "Warband"];
+
+/// Every name that opens a page, by its exact text.
+#[derive(Default)]
+pub struct Names {
+    by_key: HashMap<String, Vec<Ref>>,
+    /// Keys that are a place: a town's name, which a realm seated there shares.
+    places: HashSet<String>,
+    longest: usize,
+    labels: HashMap<Ref, String>,
+}
+
+/// The words of a line: where each starts and ends. A possessive's "'s" is left outside its word.
+fn words(text: &str) -> Vec<(usize, usize)> {
+    let mut out = vec![];
+    let mut start = None;
+    let inside = |c: char| c.is_alphanumeric() || c == '\'' || c == '-' || c == '\u{2019}';
+    for (i, c) in text.char_indices() {
+        match (start, inside(c)) {
+            (None, true) => start = Some(i),
+            (Some(s), false) => { out.push((s, i)); start = None; }
+            _ => {}
+        }
+    }
+    if let Some(s) = start { out.push((s, text.len())); }
+    for w in out.iter_mut() {
+        let t = &text[w.0..w.1];
+        if let Some(cut) = t.strip_suffix("'s").or_else(|| t.strip_suffix("\u{2019}s")) { w.1 = w.0 + cut.len(); }
+        while w.1 > w.0 && text[w.0..w.1].ends_with(['\'', '-']) { w.1 -= 1; }
+    }
+    out.retain(|w| w.1 > w.0);
+    out
+}
+
+impl Names {
+    /// Built from the world between years: realms (living and gone), houses, towns, and the people worth a page
+    /// (anyone who ruled, a hero, anyone tracked or with renown).
+    pub fn build(st: &State) -> Names {
+        let mut n = Names::default();
+        for t in &st.towns { n.add(&t.name, Ref::Town(t.id)); n.places.insert(t.name.clone()); }
+        // living realms before the gone, so the one still standing heads a list of namesakes
+        let mut ks: Vec<usize> = (0..st.realms.len()).collect();
+        ks.sort_by_key(|&k| (st.realms[k].extinct, std::cmp::Reverse(st.realms[k].founded_year)));
+        for k in ks {
+            let r = &st.realms[k];
+            n.add(bare(&r.name), Ref::Realm(k));
+            if !r.short.is_empty() && r.short != r.name { n.add(bare(&r.short), Ref::Realm(k)); }
+            if !r.place.is_empty() { n.add(&r.place, Ref::Realm(k)); n.places.insert(r.place.clone()); }
+        }
+        for h in &st.houses { n.add(bare(&h.name), Ref::House(h.id)); }
+        let mut cs: Vec<usize> = (0..st.chars.len()).filter(|&c| { let ch = &st.chars[c]; ch.ruled.is_some() || ch.hero || ch.tracked || ch.renown > 0.0 }).collect();
+        cs.sort_by(|&a, &b| st.chars[b].alive.cmp(&st.chars[a].alive).then(st.chars[b].renown.total_cmp(&st.chars[a].renown)));
+        for c in cs {
+            let ch = &st.chars[c];
+            let full = crate::sheet::full_name(st, c);
+            n.add(&full, Ref::Person(c));
+            if let Some(r) = ch.regnal.as_ref().filter(|r| !r.is_empty()) { n.add(&format!("{} {r}", ch.name), Ref::Person(c)); }
+            else { n.add(&ch.name, Ref::Person(c)); }
+        }
+        let all: Vec<Ref> = n.by_key.values().flatten().copied().collect();
+        for r in all { n.labels.entry(r).or_insert_with(|| label(st, r)); }
+        n
+    }
+
+    fn add(&mut self, key: &str, to: Ref) {
+        if key.is_empty() || !key.starts_with(char::is_uppercase) { return; }
+        let v = self.by_key.entry(key.to_string()).or_default();
+        if !v.contains(&to) { v.push(to); }
+        self.longest = self.longest.max(key.split(' ').count());
+    }
+
+    /// The realms a table cell names. A table cuts a long name short, so a cell that opens nothing whole is matched
+    /// as the start of a realm's name.
+    pub fn realms_named(&self, cell: &str) -> Vec<Ref> {
+        let realms = |v: &Vec<Ref>| v.iter().copied().filter(|r| matches!(r, Ref::Realm(_))).collect::<Vec<Ref>>();
+        let cell = bare(cell.trim());
+        if cell.is_empty() { return vec![]; }
+        if let Some(v) = self.by_key.get(cell) { return realms(v); }
+        let mut out: Vec<Ref> = self.by_key.iter().filter(|(k, _)| k.starts_with(cell)).flat_map(|(_, v)| realms(v)).collect();
+        out.sort_by_key(|r| match r { Ref::Realm(k) => *k, _ => 0 });
+        out.dedup();
+        out
+    }
+
+    /// The label of anything indexed.
+    pub fn label(&self, to: Ref) -> String { self.labels.get(&to).cloned().unwrap_or_else(|| "(gone)".into()) }
+
+    /// The doors in a line: (byte start, byte end, who it may be), in order, none overlapping. Longest name first,
+    /// whole words only. A place with a realm's title in front ("the Chiefdom of Muggul") or behind ("the Edbury
+    /// Tribe") is the realm and the door covers the title; a bare place is the town first, then the realm seated there.
+    pub fn find(&self, text: &str) -> Vec<(usize, usize, Vec<Ref>)> {
+        let ws = words(text);
+        let word = |i: usize| &text[ws[i].0..ws[i].1];
+        let mut out: Vec<(usize, usize, Vec<Ref>)> = vec![];
+        let mut i = 0;
+        while i < ws.len() {
+            if !word(i).starts_with(char::is_uppercase) { i += 1; continue; }
+            let s = ws[i].0;
+            let hit = (1..=self.longest.min(ws.len() - i)).rev().find_map(|len| self.by_key.get(&text[s..ws[i + len - 1].1]).map(|c| (len, c)));
+            let Some((len, cands)) = hit else { i += 1; continue };
+            let (mut start, mut end, mut cands) = (s, ws[i + len - 1].1, cands.clone());
+            if self.places.contains(&text[s..end]) {
+                let realms: Vec<Ref> = cands.iter().copied().filter(|r| matches!(r, Ref::Realm(_))).collect();
+                let floor = out.last().map(|m| m.1).unwrap_or(0);
+                let before = i >= 2 && word(i - 1) == "of" && TITLES_BEFORE.contains(&word(i - 2)) && &text[ws[i - 2].1..s] == " of " && ws[i - 2].0 >= floor;
+                let after = i + len < ws.len() && TITLES_AFTER.contains(&word(i + len)) && &text[end..ws[i + len].0] == " ";
+                if !realms.is_empty() && (before || after) {
+                    cands = realms;
+                    if before { start = ws[i - 2].0; } else { end = ws[i + len].1; i += 1; }
+                } else {
+                    cands.sort_by_key(|r| !matches!(r, Ref::Town(_))); // the town first
+                }
+            }
+            out.push((start, end, cands));
+            i += len;
+        }
+        out
+    }
+
+    /// True when the line names `who`, and names it first among those the name could be.
+    pub fn mentions(&self, text: &str, who: Ref) -> bool {
+        self.find(text).iter().any(|m| m.2.first() == Some(&who) || (matches!(who, Ref::Person(_)) && m.2.contains(&who)))
+    }
+
+    /// A run of text as runs with its names made doors. Each door's candidates are pushed onto `doors`.
+    pub fn link(&self, text: &str, style: Style, doors: &mut Vec<Vec<Ref>>, out: &mut Vec<Seg>) {
+        let mut at = 0;
+        for (s, e, cands) in self.find(text) {
+            if s > at { out.push(Seg::new(&text[at..s], style)); }
+            let mut st = door_style(cands[0]);
+            if style.add_modifier.contains(Modifier::BOLD) { st = st.add_modifier(Modifier::BOLD); }
+            doors.push(cands);
+            out.push(Seg::door(&text[s..e], st, doors.len() - 1));
+            at = e;
+        }
+        if at < text.len() { out.push(Seg::new(&text[at..], style)); }
+    }
+
+    /// A styled line with the names in it made doors.
+    pub fn link_line(&self, line: &Line<'static>, doors: &mut Vec<Vec<Ref>>) -> Vec<Seg> {
+        let mut out = vec![];
+        for sp in &line.spans { self.link(&sp.content, sp.style, doors, &mut out); }
+        out
+    }
+}
+
+// ---------------------------------------------------------------- the pages
+
+/// A page: its lines, and for each door in them who it may lead to (a `Seg`'s link is a place in `doors`).
+pub struct Page { pub of: Ref, pub title: String, pub lines: Vec<Vec<Seg>>, pub doors: Vec<Vec<Ref>> }
+
+/// The most chronicle entries a page tells; the rest are a search away in the Chronicle tab.
+const STORY: usize = 150;
+
+enum P { T(String), Dim(String), D(Ref) }
+fn t(s: impl Into<String>) -> P { P::T(s.into()) }
+fn dim(s: impl Into<String>) -> P { P::Dim(s.into()) }
+
+struct Pen<'a> { st: &'a State, names: &'a Names, lines: Vec<Vec<Seg>>, doors: Vec<Vec<Ref>> }
+
+impl Pen<'_> {
+    fn row(&mut self, parts: Vec<P>) {
+        let mut line = vec![];
+        for p in parts {
+            match p {
+                P::T(s) => line.push(Seg::plain(s)),
+                P::Dim(s) => line.push(Seg::dim(s)),
+                P::D(to) if exists(self.st, to) => { self.doors.push(vec![to]); line.push(Seg::door(title(self.st, to), door_style(to), self.doors.len() - 1)); }
+                P::D(_) => line.push(Seg::dim("-")),
+            }
+        }
+        self.lines.push(line);
+    }
+    fn text(&mut self, s: impl Into<String>) { self.lines.push(vec![Seg::plain(s)]); }
+    fn head(&mut self, s: &str) {
+        self.lines.push(vec![]);
+        self.lines.push(vec![Seg::new(s, Style::default().fg(ACCENT).add_modifier(Modifier::BOLD))]);
+    }
+    fn field(&mut self, name: &str, mut rest: Vec<P>) { rest.insert(0, dim(format!("{name:<12}"))); self.row(rest); }
+
+    /// The newest chronicle entries that name `who`, newest first. `needles` are plain text every such entry holds,
+    /// so the whole chronicle is only searched for them and the name index reads just the lines that pass.
+    fn story(&mut self, events: &[Event], who: Ref, needles: &[String], head: &str) {
+        let needles: Vec<&String> = needles.iter().filter(|n| !n.is_empty()).collect();
+        if needles.is_empty() { return; }
+        let mut found: Vec<&Event> = vec![];
+        let mut more = false;
+        for e in events.iter().rev() {
+            if !needles.iter().any(|n| e.text.contains(n.as_str())) { continue; }
+            let text = e.text.replace("**", "");
+            if !self.names.mentions(&text, who) { continue; }
+            if found.len() >= STORY { more = true; break; }
+            found.push(e);
+        }
+        if found.is_empty() { return; }
+        self.head(&format!("{head} (newest first)"));
+        for e in found {
+            let mut line = vec![Seg::dim(format!("{:>5}  ", e.year))];
+            let style = if e.major { Style::default().fg(TEXT).add_modifier(Modifier::BOLD) } else { Style::default().fg(TEXT) };
+            self.names.link(&e.text.replace("**", ""), style, &mut self.doors, &mut line);
+            self.lines.push(line);
+        }
+        if more { self.lines.push(vec![Seg::dim(format!("        ... and earlier entries: search the Chronicle tab for \"{}\"", needles[0]))]); }
+    }
+}
+
+/// Build the page of `of` from the world and its chronicle.
+pub fn build(st: &State, of: Ref, events: &[Event], names: &Names) -> Page {
+    let mut pen = Pen { st, names, lines: vec![], doors: vec![] };
+    if !exists(st, of) {
+        pen.text("This is no longer in the world.");
+        return Page { of, title: "gone".into(), lines: pen.lines, doors: pen.doors };
+    }
+    let name = title(st, of);
+    pen.lines.push(vec![Seg::new(name.clone(), door_style(of).remove_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD))]);
+    match of { Ref::Realm(k) => realm(&mut pen, k, events), Ref::House(h) => house(&mut pen, h, events), Ref::Town(tn) => town(&mut pen, tn, events), Ref::Person(c) => person(&mut pen, c, events) }
+    Page { of, title: name, lines: pen.lines, doors: pen.doors }
+}
+
+fn years(from: i64, to: Option<i64>) -> String { match to { Some(e) => format!("{from} to {e}"), None => format!("{from} to now") } }
+
+fn realm(pen: &mut Pen, k: usize, events: &[Event]) {
+    let st = pen.st;
+    let r = &st.realms[k];
+    let towns = { let mut v = st.alive_towns_of(k); v.sort_by(|&a, &b| st.towns[b].pop.total_cmp(&st.towns[a].pop)); v };
+    let pop: f64 = towns.iter().map(|&x| st.towns[x].pop).sum();
+    let life = match r.ended { Some(e) => format!("Founded in year {}, ended in year {e}: it stood {} years.", r.founded_year, e - r.founded_year),
+                               None if r.extinct => format!("Founded in year {}; it is no more.", r.founded_year),
+                               None => format!("Founded in year {}; it has stood {} years.", r.founded_year, st.year - r.founded_year) };
+    let a = if r.rank.starts_with(['a', 'e', 'i', 'o', 'u']) { "An" } else { "A" };
+    pen.text(format!("{a} {} of the {}. Rule: {}; succession by {}. {life}", r.rank, PEOPLES[r.people], r.gov, r.law));
+    pen.lines.push(vec![]);
+    if !r.extinct {
+        let since = r.reigns.last().filter(|x| x.id == r.ruler).map(|x| format!("  since year {}", x.start)).unwrap_or_default();
+        pen.field("Ruler", vec![P::D(Ref::Person(r.ruler)), dim(since)]);
+        if r.regent != NONE { pen.field("Regent", vec![P::D(Ref::Person(r.regent))]); }
+    }
+    pen.field("House", vec![P::D(Ref::House(r.house))]);
+    let seat = st.capital_of(k);
+    if seat != NONE { pen.field("Seat", vec![P::D(Ref::Town(seat))]); }
+    if r.overlord != NONE { pen.field("Overlord", vec![P::D(Ref::Realm(r.overlord))]); }
+    if r.parent != NONE { pen.field("Broke from", vec![P::D(Ref::Realm(r.parent))]); }
+    if !r.extinct { pen.field("Holds", vec![t(format!("{} people in {} towns; {} gold; an army of {}", commas(pop), towns.len(), commas(r.gold), commas(r.army_power)))]); }
+    let wars: Vec<&world::people::War> = st.wars.iter().filter(|w| w.attacker == k || w.defender == k).collect();
+    if !wars.is_empty() {
+        pen.head("AT WAR");
+        for w in wars {
+            let (other, side) = if w.attacker == k { (w.defender, "against") } else { (w.attacker, "attacked by") };
+            pen.row(vec![t(format!("  {side} ")), P::D(Ref::Realm(other)), dim(format!("  {}, since year {}, warscore {:+.0}", w.cb, w.start, if w.attacker == k { w.score } else { -w.score }))]);
+        }
+    }
+    let allies: Vec<usize> = r.allies.iter().copied().filter(|&a| a < st.realms.len() && !st.realms[a].extinct).collect();
+    if !allies.is_empty() {
+        pen.head("ALLIES");
+        for a in allies { pen.row(vec![t("  "), P::D(Ref::Realm(a))]); }
+    }
+    let vassals: Vec<usize> = (0..st.realms.len()).filter(|&o| st.realms[o].overlord == k && !st.realms[o].extinct).collect();
+    if !vassals.is_empty() {
+        pen.head("PAY IT TRIBUTE");
+        for o in vassals { pen.row(vec![t("  "), P::D(Ref::Realm(o))]); }
+    }
+    if !towns.is_empty() {
+        pen.head(&format!("TOWNS ({}, largest first)", towns.len()));
+        for &x in towns.iter().take(12) {
+            pen.row(vec![t("  "), P::D(Ref::Town(x)), dim(format!("  {} people{}", commas(st.towns[x].pop), if st.towns[x].capital { ", the seat" } else { "" }))]);
+        }
+        if towns.len() > 12 { pen.row(vec![dim(format!("  ... and {} more", towns.len() - 12))]); }
+    }
+    let broke: Vec<usize> = (0..st.realms.len()).filter(|&o| st.realms[o].parent == k).collect();
+    if !broke.is_empty() {
+        pen.head("BROKE AWAY FROM IT");
+        for o in broke { pen.row(vec![t("  "), P::D(Ref::Realm(o)), dim(format!("  in year {}", st.realms[o].founded_year))]); }
+    }
+    if !r.reigns.is_empty() {
+        pen.head(&format!("REIGNS ({}, newest first)", r.reigns.len()));
+        for x in r.reigns.iter().rev() {
+            let how = x.how.as_deref().filter(|h| !h.is_empty()).map(|h| format!("  {h}")).unwrap_or_default();
+            pen.row(vec![dim(format!("  {:<14}", years(x.start, x.end))), P::D(Ref::Person(x.id)), dim(how)]);
+        }
+    }
+    pen.story(events, Ref::Realm(k), &[bare(&r.name).to_string(), r.place.clone(), bare(&r.short).to_string()], "ITS STORY");
+}
+
+fn house(pen: &mut Pen, h: usize, events: &[Event]) {
+    let st = pen.st;
+    let x = &st.houses[h];
+    pen.text(format!("A house of the {}, founded in year {}. Prestige {}; {} of its blood have ruled, {} years on thrones in all.{}",
+                     PEOPLES[x.people], x.founded, commas(x.prestige), x.rulers, x.reign_years, if x.cursed { " It is cursed." } else { "" }));
+    if !x.origin.is_empty() { pen.text(x.origin.clone()); }
+    pen.lines.push(vec![]);
+    pen.field("Founder", vec![P::D(Ref::Person(x.founder))]);
+    if x.parent != NONE { pen.field("A branch of", vec![P::D(Ref::House(x.parent))]); }
+    let crowns: Vec<usize> = (0..st.realms.len()).filter(|&k| st.realms[k].house == h && !st.realms[k].extinct).collect();
+    if !crowns.is_empty() {
+        pen.head("CROWNS IT HOLDS");
+        for k in crowns { pen.row(vec![t("  "), P::D(Ref::Realm(k)), dim("  under "), P::D(Ref::Person(st.realms[k].ruler))]); }
+    }
+    let mut line: Vec<(i64, Option<i64>, usize, usize)> = vec![];
+    for (k, r) in st.realms.iter().enumerate() {
+        for g in &r.reigns { if st.chars.get(g.id).is_some_and(|c| c.house == h) { line.push((g.start, g.end, g.id, k)); } }
+    }
+    line.sort_by_key(|g| std::cmp::Reverse(g.0));
+    if !line.is_empty() {
+        pen.head(&format!("THE LINE ({} reigns, newest first)", line.len()));
+        for (a, b, c, k) in line.iter().take(80) { pen.row(vec![dim(format!("  {:<14}", years(*a, *b))), P::D(Ref::Person(*c)), dim("  of "), P::D(Ref::Realm(*k))]); }
+        if line.len() > 80 { pen.row(vec![dim(format!("  ... and {} earlier", line.len() - 80))]); }
+    }
+    let cadets: Vec<usize> = (0..st.houses.len()).filter(|&o| st.houses[o].parent == h).collect();
+    if !cadets.is_empty() {
+        pen.head("BRANCHES OF IT");
+        for o in cadets { pen.row(vec![t("  "), P::D(Ref::House(o)), dim(format!("  founded {}", st.houses[o].founded))]); }
+    }
+    let mut living: Vec<usize> = st.living.iter().copied().filter(|&c| st.chars[c].alive && st.chars[c].house == h).collect();
+    living.sort_by(|&a, &b| st.chars[b].renown.total_cmp(&st.chars[a].renown));
+    if !living.is_empty() {
+        pen.head(&format!("LIVING MEMBERS ({}, by renown)", living.len()));
+        for &c in living.iter().take(20) { pen.row(vec![t("  "), P::D(Ref::Person(c)), dim(format!("  aged {}, level {}", st.chars[c].age(st.year), st.chars[c].level))]); }
+        if living.len() > 20 { pen.row(vec![dim(format!("  ... and {} more", living.len() - 20))]); }
+    }
+    pen.story(events, Ref::House(h), &[bare(&x.name).to_string()], "ITS STORY");
+}
+
+fn town(pen: &mut Pen, tn: usize, events: &[Event]) {
+    let st = pen.st;
+    let x = &st.towns[tn];
+    let mut what = if x.alive { format!("{} people live here. Founded in year {}.", commas(x.pop), x.founded) } else { format!("It has fallen. Founded in year {}.", x.founded) };
+    if x.capital { what += " It is the seat of its realm."; }
+    if x.port { what += " A port."; }
+    if x.walls > 0 { what += &format!(" Walls of level {}.", x.walls); }
+    pen.text(what);
+    pen.lines.push(vec![]);
+    pen.field("Realm", vec![P::D(Ref::Realm(x.realm))]);
+    pen.field("People", vec![t(PEOPLES.get(x.culture).copied().unwrap_or("mixed"))]);
+    pen.field("Where", vec![t(format!("{}, {} on the map", x.pos.0, x.pos.1))]);
+    let mut here: Vec<usize> = st.living.iter().copied().filter(|&c| st.chars[c].alive && st.chars[c].home == tn).collect();
+    here.sort_by(|&a, &b| st.chars[b].renown.total_cmp(&st.chars[a].renown));
+    if !here.is_empty() {
+        pen.head(&format!("NOTABLE PEOPLE WHO LIVE HERE ({}, by renown)", here.len()));
+        for &c in here.iter().take(20) { pen.row(vec![t("  "), P::D(Ref::Person(c)), dim(format!("  aged {}, level {}", st.chars[c].age(st.year), st.chars[c].level))]); }
+        if here.len() > 20 { pen.row(vec![dim(format!("  ... and {} more", here.len() - 20))]); }
+    }
+    pen.story(events, Ref::Town(tn), std::slice::from_ref(&x.name), "ITS STORY");
+}
+
+fn person(pen: &mut Pen, c: usize, events: &[Event]) {
+    let st = pen.st;
+    let ch = &st.chars[c];
+    let life = if ch.alive { format!("living, aged {}", ch.age(st.year)) } else { format!("{} in year {}, aged {}", ch.cause.as_deref().unwrap_or("died"), ch.died.unwrap_or(st.year), ch.age(ch.died.unwrap_or(st.year))) };
+    pen.text(format!("One of the {}, born in year {}; {life}.{}", PEOPLES[ch.people], ch.born, if ch.tracked { " You follow this life." } else { "" }));
+    pen.lines.push(vec![]);
+    let at = |x: usize, make: fn(usize) -> Ref| if x == NONE { dim("-") } else { P::D(make(x)) };
+    pen.field("Realm", vec![at(ch.realm, Ref::Realm)]);
+    pen.field("Lives in", vec![at(ch.home, Ref::Town)]);
+    pen.field("House", vec![at(ch.house, Ref::House)]);
+    if let Some((k, a, b)) = ch.ruled { pen.field(if b.is_none() { "Rules" } else { "Ruled" }, vec![P::D(Ref::Realm(k)), dim(format!("  {}", years(a, b)))]); }
+    pen.field("Father", vec![at(ch.father, Ref::Person)]);
+    pen.field("Mother", vec![at(ch.mother, Ref::Person)]);
+    pen.field("Spouse", vec![at(ch.spouse, Ref::Person)]);
+    if !ch.children.is_empty() {
+        pen.head(&format!("CHILDREN ({})", ch.children.len()));
+        for &kid in ch.children.iter().take(24) {
+            let k = st.chars.get(kid);
+            let note = k.map(|k| if k.alive { format!("  born {}", k.born) } else { format!("  {} to {}", k.born, k.died.unwrap_or(st.year)) }).unwrap_or_default();
+            pen.row(vec![t("  "), P::D(Ref::Person(kid)), dim(note)]);
+        }
+        if ch.children.len() > 24 { pen.row(vec![dim(format!("  ... and {} more", ch.children.len() - 24))]); }
+    }
+    if !ch.journal.is_empty() {
+        pen.head("THEIR LIFE, AS YOU FOLLOWED IT (newest first)");
+        for (y, _, text) in ch.journal.iter().rev().take(STORY) {
+            let mut line = vec![Seg::dim(format!("{y:>5}  "))];
+            pen.names.link(&text.replace("**", ""), Style::default().fg(TEXT), &mut pen.doors, &mut line);
+            pen.lines.push(line);
+        }
+    }
+    // Only a name with a regnal number or an epithet is rare enough to search the chronicle for.
+    let full = crate::sheet::full_name(st, c);
+    if full != ch.name { pen.story(events, Ref::Person(c), &[match ch.regnal.as_ref().filter(|r| !r.is_empty()) { Some(r) => format!("{} {r}", ch.name), None => full }], "IN THE CHRONICLE"); }
+    pen.head("THE SHEET");
+    for l in crate::kit::markdown(&crate::sheet::sheet(st, c)) { pen.lines.push(l.spans.iter().map(|s| Seg::new(s.content.to_string(), s.style)).collect()); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names() -> Names {
+        let mut n = Names::default();
+        n.add("Halhaven", Ref::Town(1));
+        n.places.insert("Halhaven".into());
+        n.add("Halhaven", Ref::Realm(7));
+        n.add("Duchy of Halhaven", Ref::Realm(7));
+        n.add("haven", Ref::Town(9)); // never added: a name begins with a capital
+        n.add("Haven", Ref::Town(9));
+        n.add("Garald I", Ref::Person(3));
+        n.add("Garald", Ref::Person(4));
+        n.add("House Lynfield", Ref::House(2));
+        n.add("Edbury", Ref::Town(5));
+        n.places.insert("Edbury".into());
+        n.add("Edbury", Ref::Realm(6));
+        n
+    }
+
+    fn found(text: &str) -> Vec<(String, Vec<Ref>)> { names().find(text).into_iter().map(|(s, e, c)| (text[s..e].to_string(), c)).collect() }
+
+    /// Whole words only: "Lynhaven" holds no door to "Haven", and a possessive still opens.
+    #[test]
+    fn a_name_inside_a_longer_word_is_not_a_door() {
+        assert!(found("The fleet of Lynhaven sails for the havens.").is_empty());
+        assert_eq!(found("Haven's walls fall."), vec![("Haven".to_string(), vec![Ref::Town(9)])]);
+    }
+
+    /// The longest name wins: "Garald I of House Lynfield" is the first Garald and his house, not any Garald.
+    #[test]
+    fn the_longest_name_is_the_door() {
+        assert_eq!(found("Garald I of House Lynfield is crowned."), vec![("Garald I".to_string(), vec![Ref::Person(3)]), ("House Lynfield".to_string(), vec![Ref::House(2)])]);
+        assert_eq!(found("Then Garald wept."), vec![("Garald".to_string(), vec![Ref::Person(4)])]);
+    }
+
+    /// A realm's title in front, or behind, makes a place the realm; a bare place offers the town first.
+    #[test]
+    fn a_title_makes_a_place_the_realm() {
+        assert_eq!(found("the Duchy of Halhaven musters"), vec![("Duchy of Halhaven".to_string(), vec![Ref::Realm(7)])]);
+        assert_eq!(found("the Chiefdom of Halhaven musters"), vec![("Chiefdom of Halhaven".to_string(), vec![Ref::Realm(7)])]);
+        assert_eq!(found("the Edbury Tribe pays 7 gold"), vec![("Edbury Tribe".to_string(), vec![Ref::Realm(6)])]);
+        assert_eq!(found("the Battle of Halhaven"), vec![("Halhaven".to_string(), vec![Ref::Town(1), Ref::Realm(7)])]);
+        assert!(names().mentions("the Chiefdom of Halhaven musters", Ref::Realm(7)));
+        assert!(!names().mentions("the Battle of Halhaven", Ref::Realm(7)));
+        assert!(names().mentions("the Battle of Halhaven", Ref::Town(1)));
+    }
+
+    /// Text between doors is kept, byte for byte, when a line is made into runs.
+    #[test]
+    fn linking_a_line_loses_no_text() {
+        let text = "In year 3, Garald I of House Lynfield took Halhaven; the Edbury Tribe fled (ÿ).";
+        let (mut doors, mut out) = (vec![], vec![]);
+        names().link(text, Style::default(), &mut doors, &mut out);
+        assert_eq!(out.iter().map(|s| s.text.as_str()).collect::<String>(), text);
+        assert_eq!(doors.len(), 4);
+        assert_eq!(out.iter().filter(|s| s.link.is_some()).count(), 4);
+    }
+}

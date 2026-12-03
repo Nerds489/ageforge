@@ -143,7 +143,26 @@ pub struct Session {
     pub snap_stale: AtomicBool,
     /// How the world was opened, and how long it took: from its snapshot, or by replaying its record.
     pub opened: Mutex<String>,
+    /// The news desk: the vital signs, the headline, the letters, what stops time, the digest of the last run.
+    pub desk: Mutex<crate::news::Desk>,
+    /// The run in progress has no end set: it stops when something ticked on the desk happens.
+    pub watching: AtomicBool,
 }
+
+/// A world being opened: how far the replay of its record has come, and the way to call it off. The replay itself is
+/// the same whoever watches it: the years are run one at a time either way.
+#[derive(Default)]
+pub struct Opening {
+    /// The year the replay has reached.
+    pub year: AtomicI64,
+    /// The year it will end at: every year the record holds.
+    pub of: AtomicI64,
+    /// Set to call the opening off. It is looked at between years, and nothing has been written by then.
+    pub cancel: AtomicBool,
+}
+
+/// What `Session::load_with` answers when the opening was called off.
+pub const CANCELLED: &str = "the opening was cancelled";
 
 /// Where worlds are kept: $AGEFORGE_WORLDS, else the repository's worlds/ (next to target/), else ./worlds.
 pub fn worlds_root() -> PathBuf {
@@ -250,13 +269,23 @@ fn read_snapshot(path: &Path, meta: &Value, ops: &[Value]) -> Result<(State, Vec
 /// Replay entries of a record onto a world. Acts are recorded as they were attempted, so one that failed in play
 /// fails the same way here and the world comes out the same: the count of those is returned. Only an entry that does
 /// not parse, or a year that breaks, is an error.
-fn replay(st: &mut State, ops: &[Value]) -> Result<usize, String> {
+fn replay(st: &mut State, ops: &[Value], opening: &Opening) -> Result<usize, String> {
+    // what the opening card shows: from the year this replay starts at, to the year the record ends at
+    let claimed = ops.iter().filter(|op| op[0] == "step").fold(0i64, |n, op| n.saturating_add(op[1].as_i64().unwrap_or(0).max(0)));
+    opening.year.store(st.year, Ordering::SeqCst);
+    opening.of.store(st.year + claimed, Ordering::SeqCst);
     let mut failed = 0;
     for op in ops {
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
             match op[0].as_str() {
                 Some("step") => match op[1].as_i64() {
-                    Some(n) if n >= 0 => st.run_years(n),
+                    // a year at a time, as the years were first run: the world comes out the same as from one call
+                    // for all of them, and between two years there is a place to report and to stop
+                    Some(n) if n >= 0 => for _ in 0..n {
+                        if opening.cancel.load(Ordering::SeqCst) { return Err(CANCELLED.to_string()); }
+                        st.run_years(1);
+                        opening.year.store(st.year, Ordering::SeqCst);
+                    },
                     _ => return Err(format!("its record holds a step it cannot read: {op}")),
                 },
                 Some("god") => match (op[1].as_str(), op[2].as_object()) {
@@ -294,11 +323,11 @@ pub fn verify(dir: &Path) -> Result<String, String> {
     let ops = record_of(&meta)?;
     let t = Instant::now();
     let (mut read, tail) = read_snapshot(&dir.join(SNAPSHOT), &meta, &ops).map_err(|e| format!("its snapshot cannot be used: {e}"))?;
-    replay(&mut read, &tail)?;
+    replay(&mut read, &tail, &Opening::default())?;
     let read_s = t.elapsed().as_secs_f64();
     let t = Instant::now();
     let mut grown = base(dir, &meta)?;
-    replay(&mut grown, &ops)?;
+    replay(&mut grown, &ops, &Opening::default())?;
     let grown_s = t.elapsed().as_secs_f64();
     let (a, b) = (read.to_snapshot(""), grown.to_snapshot(""));
     if a != b {
@@ -312,7 +341,10 @@ pub fn verify(dir: &Path) -> Result<String, String> {
 impl Session {
     fn wrap(dir: PathBuf, meta: Value, st: State) -> Arc<Session> {
         let year = st.year;
-        Arc::new(Session { dir, meta: Mutex::new(meta), world: Mutex::new(st), events: Mutex::new(vec![]), ev_index: Mutex::new(0),
+        let keys: Option<Vec<String>> = meta["watch"].as_array().map(|a| a.iter().filter_map(|k| k.as_str().map(String::from)).collect());
+        let desk = crate::news::Desk { watch: keys.map(|k| crate::news::Watch::from_keys(&k)).unwrap_or_default(), ..Default::default() };
+        Arc::new(Session { desk: Mutex::new(desk), watching: AtomicBool::new(false),
+                           dir, meta: Mutex::new(meta), world: Mutex::new(st), events: Mutex::new(vec![]), ev_index: Mutex::new(0),
                            running: AtomicBool::new(false), stop: AtomicBool::new(false), done: AtomicI64::new(0), total: AtomicI64::new(0),
                            year_now: AtomicI64::new(year), message: Mutex::new(None), broken: AtomicBool::new(false), want_view: AtomicBool::new(false), books_stale: AtomicBool::new(false),
                            snap_stale: AtomicBool::new(false), opened: Mutex::new(String::new()) })
@@ -345,7 +377,11 @@ impl Session {
     /// Open a saved world: read its snapshot and replay the record since, or, with no snapshot that can be used,
     /// found it from its seed and replay its whole record. A world grown under older rules opens from its snapshot
     /// alone, and its record starts again from there under this build's rules.
-    pub fn load(dir: &Path) -> Result<Arc<Session>, String> {
+    pub fn load(dir: &Path) -> Result<Arc<Session>, String> { Self::load_with(dir, &Opening::default()) }
+
+    /// The same, saying how far the replay has come and stopping between two years when asked to. A replay that is
+    /// called off answers `CANCELLED` and has written nothing.
+    pub fn load_with(dir: &Path, opening: &Opening) -> Result<Arc<Session>, String> {
         let t0 = Instant::now();
         let text = fs::read_to_string(dir.join("meta.json")).map_err(|e| e.to_string())?;
         let mut meta: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
@@ -387,13 +423,13 @@ impl Session {
         } else {
             match snap {
                 Ok((mut s, tail)) => {
-                    failed = replay(&mut s, &tail)?;
+                    failed = replay(&mut s, &tail, opening)?;
                     how = if tail.is_empty() { "Opened from its snapshot".to_string() } else { format!("Opened from its snapshot, and replayed the {} entr{} of its record since", tail.len(), if tail.len() == 1 { "y" } else { "ies" }) };
                     (st, stale, crossed) = (s, !tail.is_empty(), false);
                 }
                 Err(why) => {
                     let mut s = base(dir, &meta)?;
-                    failed = replay(&mut s, &ops)?;
+                    failed = replay(&mut s, &ops, opening)?;
                     how = match why { Some(why) => format!("Replayed its record (its snapshot was set aside: {why})"), None => "Replayed its record".to_string() };
                     (st, stale, crossed) = (s, true, false);
                 }
@@ -419,6 +455,9 @@ impl Session {
             let mut ev = lk(&s.events);
             for ((y, minor, t), kind) in st.log.iter().zip(st.log_kind.iter()) { ev.push(Event { year: *y, cat: cat_of(kind, t), major: !minor, text: t.clone() }); }
             *lk(&s.ev_index) = st.log.len();
+            // the desk opens on what happened last time, not on an empty table
+            let last_run = lk(&s.meta)["advances"].as_array().and_then(|a| a.last().map(|r| (r["from"].as_i64().unwrap_or(0), r["to"].as_i64().unwrap_or(0))));
+            lk(&s.desk).refill(&st, &ev, last_run);
         }
         Ok(s)
     }
@@ -495,8 +534,17 @@ impl Session {
         *idx = st.log.len();
     }
 
-    /// Run the world forward on a worker thread; `stop` ends it at the end of the current year.
-    pub fn advance(self: &Arc<Self>, years: i64) {
+    /// What stops a watched run, kept with the world (beside its record, not in it: it does not change the world).
+    pub fn set_watch(&self, watch: crate::news::Watch) {
+        lk(&self.meta)["watch"] = json!(watch.on);
+        lk(&self.desk).watch = watch;
+        self.save();
+    }
+
+    /// Run the world forward on a worker thread; `stop` ends it at the end of the current year. A watched run has
+    /// no end of its own: it goes on until the desk says something worth stopping for has happened. Either way the
+    /// record gains one year at a time, so a watched run replays as the same years a counted one would.
+    pub fn advance(self: &Arc<Self>, years: i64, watch: bool) {
         if self.broken.load(Ordering::SeqCst) {
             *lk(&self.message) = Some("This world broke during a year and takes no more; reopen it to replay its record.".into());
             return;
@@ -506,7 +554,8 @@ impl Session {
         install_hook();
         self.stop.store(false, Ordering::SeqCst);
         self.done.store(0, Ordering::SeqCst);
-        self.total.store(years, Ordering::SeqCst);
+        self.total.store(if watch { 0 } else { years }, Ordering::SeqCst);
+        self.watching.store(watch, Ordering::SeqCst);
         let s = Arc::clone(self);
         let spawned = thread::Builder::new().name(WORKER.into()).spawn(move || {
             let t0 = Instant::now();
@@ -514,6 +563,12 @@ impl Session {
             let mut saved = Instant::now();
             let mut snapped = Instant::now();
             let mut broke = None;
+            let (before, mut followed) = {
+                let st = lk(&s.world);
+                (crate::news::vitals(&st), st.chars.iter().filter(|c| c.tracked && c.alive).map(|c| c.id).collect::<Vec<usize>>())
+            };
+            let first = lk(&s.events).len();
+            lk(&s.desk).stopped_for = None;
             for n in 0..years {
                 if s.stop.load(Ordering::SeqCst) { break; }
                 let mut st = lk(&s.world);
@@ -525,7 +580,11 @@ impl Session {
                     break;
                 }
                 s.record(json!(["step", 1]));
+                let seen = lk(&s.events).len();
                 s.flush(&st);
+                // the desk reads the year's entries; it is told the world, and changes nothing in it
+                let why = { let ev = lk(&s.events); lk(&s.desk).post(&st, &ev[seen.min(ev.len())..], &mut followed, watch) };
+                if let Some(why) = why { lk(&s.desk).stopped_for = Some(why); s.stop.store(true, Ordering::SeqCst); }
                 let y = st.year;
                 s.year_now.store(y, Ordering::SeqCst);
                 if y % 100 == 0 { let _ = crate::map::write_png(&st, &s.dir.join("maps").join(format!("year-{y:05}.png")), s.seed()); }
@@ -558,11 +617,21 @@ impl Session {
             } else {
                 s.write_books();
                 if end - start >= SNAPSHOT_YEARS { let st = lk(&s.world); s.write_snapshot(&st); } else if end > start { s.snap_stale.store(true, Ordering::SeqCst); }
+                {
+                    let st = lk(&s.world);
+                    let ev = lk(&s.events);
+                    let mut desk = lk(&s.desk);
+                    let why = desk.stopped_for.clone();
+                    desk.digest = Some(crate::news::Digest::of(&ev[first.min(ev.len())..], start, end, Some(before), &st, t0.elapsed().as_secs_f64(), why, false));
+                    desk.fresh = true;
+                }
                 *lk(&s.message) = Some(format!("Year {end}. The books and the map are written ({:.1} s).", t0.elapsed().as_secs_f64()));
             }
+            s.watching.store(false, Ordering::SeqCst);
             s.running.store(false, Ordering::SeqCst);
         });
         if spawned.is_err() {
+            self.watching.store(false, Ordering::SeqCst);
             *lk(&self.message) = Some("Could not start the years: no thread was available.".into());
             self.running.store(false, Ordering::SeqCst);
         }
@@ -671,7 +740,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ageforge-stale-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let s = Session::create(&dir, "stale", 8, 96, 54).unwrap();
-        s.advance(3);
+        s.advance(3, false);
         wait(&s);
         fs::remove_file(dir.join("summary.md")).unwrap();
         let mut a = serde_json::Map::new();
@@ -690,7 +759,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let s = Session::create(&dir, "replay", 8, 96, 54).unwrap();
-        s.advance(12);
+        s.advance(12, false);
         wait(&s);
         let a = |pairs: &[(&str, Value)]| pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect::<serde_json::Map<_, _>>();
         let _ = s.god("grant_gold", a(&[("kid", json!(0)), ("amount", json!(400))]));
@@ -698,7 +767,7 @@ mod tests {
         let _ = s.god("set_stat", a(&[("c", json!(-1)), ("key", json!("nonsense"))]));
         let _ = s.god("send_plague", a(&[("kid", json!(1))]));
         let _ = s.god("make_hero", a(&[("c", json!(5))]));
-        s.advance(9);
+        s.advance(9, false);
         wait(&s);
         let before = print(&lk(&s.world));
         drop(s);
@@ -720,7 +789,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let s = Session::create(&dir, "fresh", 3, 64, 36).unwrap();
-        s.advance(3);
+        s.advance(3, false);
         wait(&s);
         s.write_books();
         drop(s);
@@ -778,7 +847,7 @@ mod tests {
         let dir = scratch("unreadable");
         fs::create_dir_all(&dir).unwrap();
         let s = Session::create(&dir, "unreadable", 8, 64, 36).unwrap();
-        s.advance(6);
+        s.advance(6, false);
         wait(&s);
         drop(s);
         let good = fs::read_to_string(dir.join("meta.json")).unwrap();
@@ -836,17 +905,17 @@ mod tests {
         let (a, b) = (scratch("small-straight"), scratch("small-resumed"));
         for d in [&a, &b] { fs::create_dir_all(d).unwrap(); }
         let s = Session::create(&a, "small", 6, 60, 30).unwrap();
-        s.advance(40);
+        s.advance(40, false);
         wait(&s);
         assert!(!s.broken.load(Ordering::SeqCst), "the world broke: {:?}", lk(&s.message));
         let straight = print(&lk(&s.world));
         drop(s);
         let s = Session::create(&b, "small", 6, 60, 30).unwrap();
-        s.advance(17);
+        s.advance(17, false);
         wait(&s);
         drop(s);
         let s = Session::load(&b).unwrap();
-        s.advance(23);
+        s.advance(23, false);
         wait(&s);
         let resumed = print(&lk(&s.world));
         assert_eq!(lk(&s.world).year, 40);
@@ -870,14 +939,14 @@ mod tests {
         let (a, b, c) = (scratch("snap-read"), scratch("snap-replayed"), scratch("snap-straight"));
         for d in [&a, &b] {
             let s = Session::create(d, "snap", 11, 96, 54).unwrap();
-            s.advance(14);
+            s.advance(14, false);
             wait(&s);
             let k = { let st = lk(&s.world); (0..st.realms.len()).find(|&k| !st.realms[k].extinct).unwrap() };
             let mut args = serde_json::Map::new();
             args.insert("kid".into(), json!(k));
             args.insert("amount".into(), json!(750.0));
             s.god("grant_gold", args).unwrap();
-            s.advance(6);
+            s.advance(6, false);
             wait(&s);
             drop(s);
             assert!(d.join(SNAPSHOT).is_file(), "a closed world left no snapshot");
@@ -890,21 +959,21 @@ mod tests {
         assert!(whole(&read) == whole(&replayed), "the snapshot is not the world the record replays to");
         assert!(lk(&read.message).is_none(), "opening from a snapshot has nothing to tell the player");
         assert!(verify(&a).unwrap().contains("the same world"));
-        for s in [&read, &replayed] { s.advance(9); wait(s); }
+        for s in [&read, &replayed] { s.advance(9, false); wait(s); }
         assert!(whole(&read) == whole(&replayed), "run on, the world read from its snapshot parted from the replayed one");
         // the chronicle on disk is the same either way
         assert_eq!(fs::read(a.join("chronicle.md")).unwrap(), fs::read(b.join("chronicle.md")).unwrap());
         assert_eq!(fs::read(a.join("details.md")).unwrap(), fs::read(b.join("details.md")).unwrap());
         // and a single run, never closed, is that world too
         let s = Session::create(&c, "snap", 11, 96, 54).unwrap();
-        s.advance(14);
+        s.advance(14, false);
         wait(&s);
         let k = { let st = lk(&s.world); (0..st.realms.len()).find(|&k| !st.realms[k].extinct).unwrap() };
         let mut args = serde_json::Map::new();
         args.insert("kid".into(), json!(k));
         args.insert("amount".into(), json!(750.0));
         s.god("grant_gold", args).unwrap();
-        s.advance(15);
+        s.advance(15, false);
         wait(&s);
         assert!(whole(&s) == whole(&read), "closed, reopened from its snapshot and run on, it is not the world of a single run");
         drop((s, read, replayed));
@@ -919,15 +988,15 @@ mod tests {
     fn a_record_ahead_of_its_snapshot_replays_only_the_rest() {
         let dir = scratch("snap-tail");
         let s = Session::create(&dir, "tail", 5, 96, 54).unwrap();
-        s.advance(10);
+        s.advance(10, false);
         wait(&s);
         let early = fs::read(dir.join(SNAPSHOT)).unwrap();
-        s.advance(4);
+        s.advance(4, false);
         wait(&s);
         let mut args = serde_json::Map::new();
         args.insert("text".into(), json!("A note from the gods."));
         s.god("god_note", args).unwrap();
-        s.advance(3);
+        s.advance(3, false);
         wait(&s);
         let end = whole(&s);
         drop(s);
@@ -947,13 +1016,13 @@ mod tests {
     fn a_snapshot_that_cannot_be_trusted_is_set_aside_for_the_record() {
         let (dir, other) = (scratch("snap-distrust"), scratch("snap-other"));
         let s = Session::create(&dir, "distrust", 5, 96, 54).unwrap();
-        s.advance(8);
+        s.advance(8, false);
         wait(&s);
         let end = whole(&s);
         drop(s);
         let good = fs::read(dir.join(SNAPSHOT)).unwrap();
         let s = Session::create(&other, "other", 6, 96, 54).unwrap();
-        s.advance(8);
+        s.advance(8, false);
         wait(&s);
         drop(s);
         let mut flipped = good.clone();
@@ -987,7 +1056,7 @@ mod tests {
         let (dir, straight) = (scratch("snap-rules"), scratch("snap-rules-straight"));
         let old = RULES_VERSION - 1;
         let s = Session::create(&dir, "elder", 12, 96, 54).unwrap();
-        s.advance(12);
+        s.advance(12, false);
         wait(&s);
         let at_twelve = whole(&s);
         drop(s);
@@ -1028,7 +1097,7 @@ mod tests {
         assert_eq!(m2["ops"], json!([]));
         assert_eq!(m2["epochs"], json!([{"rules": old, "to": 12, "ops": [["step", 12]], "left": format!("rules-{old}.snap")}]));
         assert!(fs::read(dir.join(format!("rules-{old}.snap"))).unwrap() == image, "the kept snapshot is not the one the old rules left");
-        s.advance(7);
+        s.advance(7, false);
         wait(&s);
         let at_nineteen = whole(&s);
         drop(s);
@@ -1049,7 +1118,7 @@ mod tests {
         assert!(verify(&dir).unwrap().contains("the same world"));
         // the rules did not in fact change in this test, so the world must also be the single run of nineteen years
         let s = Session::create(&straight, "elder", 12, 96, 54).unwrap();
-        s.advance(19);
+        s.advance(19, false);
         wait(&s);
         assert!(whole(&s) == at_nineteen, "crossing the change of rules changed the world");
         drop(s);
@@ -1064,5 +1133,83 @@ mod tests {
         clear_world_dir(&dir).unwrap();
         assert!(!dir.join(format!("rules-{old}.snap")).exists() && !dir.join(SNAPSHOT).exists() && dir.join("keep.txt").exists());
         for d in [&dir, &straight] { let _ = fs::remove_dir_all(d); }
+    }
+    /// A watched run is the same years as a counted one: however often it stops for the news, the world is the one
+    /// a single counted run grows, and its record replays to that world too.
+    #[test]
+    fn a_watched_run_grows_the_same_world_as_a_counted_one() {
+        let (a, b) = (scratch("watch-counted"), scratch("watch-watched"));
+        for d in [&a, &b] { fs::create_dir_all(d).unwrap(); }
+        let s = Session::create(&b, "watched", 6, 60, 30).unwrap();
+        // everything ticked, so it stops as often as it can
+        s.set_watch(crate::news::Watch { on: crate::news::STOPS.iter().map(|x| x.0).collect() });
+        while s.year_now.load(Ordering::SeqCst) < 45 {
+            s.advance(i64::MAX / 4, true);
+            while s.running.load(Ordering::SeqCst) {
+                if s.year_now.load(Ordering::SeqCst) >= 45 { s.stop.store(true, Ordering::SeqCst); }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert!(!s.broken.load(Ordering::SeqCst), "the world broke: {:?}", lk(&s.message));
+            let d = lk(&s.desk).digest.clone().expect("a run ended with no digest");
+            assert_eq!(d.to, s.year_now.load(Ordering::SeqCst));
+            if let Some(why) = &d.why { assert!(why.starts_with(&format!("Stopped in year {}: ", d.to)), "{why}"); }
+        }
+        let end = s.year_now.load(Ordering::SeqCst);
+        let watched = print(&lk(&s.world));
+        drop(s);
+        let r = Session::load(&b).unwrap();
+        let replayed = print(&lk(&r.world));
+        assert_eq!(lk(&r.desk).watch.on.len(), crate::news::STOPS.len(), "what stops time was not kept with the world");
+        drop(r);
+        let s = Session::create(&a, "counted", 6, 60, 30).unwrap();
+        s.advance(end, false);
+        wait(&s);
+        let counted = print(&lk(&s.world));
+        drop(s);
+        for d in [&a, &b] { let _ = fs::remove_dir_all(d); }
+        assert_eq!(counted, watched, "the watched world differs from the counted one");
+        assert_eq!(counted, replayed, "the watched world's record replays to another world");
+    }
+
+    /// Opening a world tells how far its replay has come, can be called off with nothing written, and left alone
+    /// arrives at the same world as before.
+    #[test]
+    fn opening_a_world_tells_its_years_and_can_be_called_off() {
+        let dir = scratch("opening");
+        fs::create_dir_all(&dir).unwrap();
+        let s = Session::create(&dir, "opening", 6, 60, 30).unwrap();
+        s.advance(25, false);
+        wait(&s);
+        let straight = print(&lk(&s.world));
+        drop(s);
+        // a world with a snapshot opens from it at once; the replay this test watches is the one a world without
+        // a usable snapshot gets (one saved before snapshots, or one whose snapshot was set aside)
+        fs::remove_file(dir.join(SNAPSHOT)).unwrap();
+        let files = || (fs::read(dir.join("meta.json")).unwrap(), fs::read(dir.join("chronicle.md")).unwrap(), fs::read(dir.join("details.md")).unwrap());
+        let before = files();
+        // called off before its first year: refused with the word for it, and the folder is as it was
+        let o = Opening::default();
+        o.cancel.store(true, Ordering::SeqCst);
+        assert_eq!(Session::load_with(&dir, &o).err().as_deref(), Some(CANCELLED));
+        assert_eq!((o.year.load(Ordering::SeqCst), o.of.load(Ordering::SeqCst)), (0, 25));
+        assert!(before == files(), "a cancelled opening wrote to the world's folder");
+        // called off part-way, from another thread, as the screen does it
+        let o = Arc::new(Opening::default());
+        let (o2, d2) = (Arc::clone(&o), dir.clone());
+        let job = thread::spawn(move || Session::load_with(&d2, &o2).map(|s| s.year_now.load(Ordering::SeqCst)));
+        while o.year.load(Ordering::SeqCst) < 3 && !job.is_finished() { thread::sleep(Duration::from_micros(200)); }
+        o.cancel.store(true, Ordering::SeqCst);
+        match job.join().unwrap() {
+            Err(e) => { assert_eq!(e, CANCELLED); assert!(o.year.load(Ordering::SeqCst) < 25); assert!(before == files(), "a cancelled opening wrote to the world's folder"); }
+            Ok(year) => assert_eq!(year, 25), // the replay won the race: it opened whole
+        }
+        // left alone it counts every year and arrives at the same world, with the last run on its desk
+        let o = Opening::default();
+        let r = Session::load_with(&dir, &o).unwrap();
+        assert_eq!((o.year.load(Ordering::SeqCst), o.of.load(Ordering::SeqCst)), (25, 25));
+        assert_eq!(print(&lk(&r.world)), straight, "the world opened year by year differs");
+        assert!(lk(&r.desk).digest.as_ref().is_some_and(|d| d.again && (d.from, d.to) == (0, 25)), "no digest of the last run");
+        drop(r);
+        let _ = fs::remove_dir_all(&dir);
     }
 }
