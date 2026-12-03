@@ -31,9 +31,10 @@ use crate::session::{list_worlds, lk, Opening, Session, CANCELLED, PRESETS, SIZE
 const MIN_COLS: u16 = 72;
 const MIN_ROWS: u16 = 20;
 
-const TABS: [&str; 11] = ["Realms", "Chronicle", "Transactions", "Economy", "Guild", "Wars", "People", "Tracked", "Map", "Books", "Minds"];
-const BOOKS: [&str; 16] = ["summary.md", "realms.md", "dynasties.md", "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md",
-                           "society.md", "works.md", "dungeons.md", "bestiary.md", "calibration.md", "tracked.md", "minds.md"];
+/// "Trade" is the twelfth and stands last, so every tab before it keeps its number.
+const TABS: [&str; 12] = ["Realms", "Chronicle", "Transactions", "Economy", "Guild", "Wars", "People", "Tracked", "Map", "Books", "Minds", "Trade"];
+const BOOKS: [&str; 17] = ["summary.md", "realms.md", "dynasties.md", "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md",
+                           "trade.md", "society.md", "works.md", "dungeons.md", "bestiary.md", "calibration.md", "tracked.md", "minds.md"];
 
 fn cat_color(c: &str) -> Color {
     match c {
@@ -125,6 +126,13 @@ struct Views {
     map_size: (u16, u16),
     book: (usize, String),
     minds: String,
+    /// The Trade tab: the line above its tables, the price history of the good chosen, and its three tables.
+    trade_head: String,
+    trade_past: String,
+    trade_good: Option<usize>,
+    tgoods: Vec<Vec<String>>,
+    tlanes: Vec<Vec<String>>,
+    trealms: Vec<Vec<String>>,
     last: Option<Instant>,
     /// The chronicle tab: the filter last drawn, how many events it has weighed, the events it picked (their
     /// places in the session's list) and their lines. A frame weighs only the events that came since the last one.
@@ -216,7 +224,9 @@ impl App {
         (self.trail, self.page, self.names) = (vec![], None, None);
         // every table has a row cursor, so Enter opens the page of what the row names; the logs and the books are
         // readers, which make their own cursor when first drawn
-        for id in ["realms", "people-list", "books", "ledger", "econ", "classes", "rich", "parties", "quests"] { self.ui.cursor.insert(id.into(), 0); }
+        for id in ["realms", "people-list", "books", "ledger", "econ", "classes", "rich", "parties", "quests", "tgoods", "tlanes", "trealms"] { self.ui.cursor.insert(id.into(), 0); }
+        self.ui.selects.insert("trade-good".into(), Select::new("all goods", std::iter::once(("all goods".to_string(), json!(-1), String::new()))
+            .chain(world::goods::GOODS.iter().enumerate().map(|(g, d)| (d.name.to_string(), json!(g), d.class.name().to_string()))).collect()).first());
         self.ui.selects.insert("chron-cat".into(), Select::new("all kinds", std::iter::once(("all kinds".to_string(), json!("all"), String::new())).chain(CATEGORIES.iter().map(|c| (c.to_string(), json!(c), String::new()))).collect()).first());
         self.ui.selects.insert("chron-level".into(), Select::new("major only", vec![("major only".into(), json!("major"), String::new()), ("everything".into(), json!("all"), String::new())]).first());
         self.ui.focus = "realms".into(); // not a time button: a stray Enter must not cost a century
@@ -338,7 +348,7 @@ impl App {
         (self.trail, self.page) = (vec![], None);
         // Every tab hands the focus to its own first pane, never to a time button: Enter after an arrow key used to
         // run a hundred years on five of the eleven tabs.
-        self.ui.focus = match t { 0 => "realms", 1 => "chron", 2 => "ledger", 3 => "econ", 4 => "parties", 5 => "wars", 6 => "people-list", 7 => "tracked", 8 => "map", 9 => "books", _ => "minds" }.to_string();
+        self.ui.focus = match t { 0 => "realms", 1 => "chron", 2 => "ledger", 3 => "econ", 4 => "parties", 5 => "wars", 6 => "people-list", 7 => "tracked", 8 => "map", 9 => "books", 11 => "tgoods", _ => "minds" }.to_string();
     }
 
     fn home_act(&mut self, act: Act) {
@@ -429,6 +439,11 @@ impl App {
         out
     }
 
+    /// The good chosen on the Trade tab, if one is.
+    fn trade_good(&self) -> Option<usize> {
+        self.ui.sel("trade-good").and_then(|v| v.as_i64()).filter(|&g| g >= 0 && (g as usize) < world::goods::G).map(|g| g as usize)
+    }
+
     /// The realm a table row is about, from the name in its first cell.
     fn realm_of_row(&self, rows: &[Vec<String>], id: &str) -> Vec<Ref> {
         let (Some(row), Some((_, names))) = (rows.get(self.ui.cursor_of(id)), &self.names) else { return vec![] };
@@ -483,6 +498,9 @@ impl App {
                     "classes" => { let c = self.realm_of_row(&self.views.classes, "classes"); self.open_from(c); }
                     "parties" => { let c = self.named_in_row(&self.views.parties, "parties"); self.open_from(c); }
                     "quests" => { let c = self.named_in_row(&self.views.quests, "quests"); self.open_from(c); }
+                    "tgoods" => { let c = self.named_in_row(&self.views.tgoods, "tgoods"); self.open_from(c); }
+                    "tlanes" => { let c = self.named_in_row(&self.views.tlanes, "tlanes"); self.open_from(c); }
+                    "trealms" => { let c = self.realm_of_row(&self.views.trealms, "trealms"); self.open_from(c); }
                     "page" | "chron" | "wars" | "tracked" | "desk" | "tx" | "hall" | "sheet" | "book" | "minds" => { let c = self.doors_here(&id); self.open_from(c); }
                     _ => {
                         if let Some(c) = id.strip_prefix("door:").and_then(|k| k.parse::<usize>().ok()).and_then(|k| self.doors.get(k).cloned()) { self.open_from(c); }
@@ -492,6 +510,8 @@ impl App {
             Act::Changed(id) => {
                 if id == "in:people" { self.ui.cursor.insert("people-list".into(), 0); self.views.built[6] = -1; }
                 if id == "people-list" || id == "books" { self.views.built[self.tab] = -1; }
+                // another good: its towns and its lanes, from the top; the map marks it too
+                if id == "trade-good" { self.views.built[11] = -1; self.views.built[8] = -1; for t in ["tgoods", "tlanes"] { self.ui.cursor.insert(t.into(), 0); self.ui.tops.remove(t); } }
                 // a changed filter starts again at the newest entry; a year typed into the box sends the cursor there
                 if id == "chron-cat" || id == "chron-level" || id == "in:chron" { self.ui.cursor.remove("chron"); self.ui.tops.remove("chron"); }
                 if id == "in:chron" { if let (_, Some(y)) = chron_query(&self.ui.input("in:chron")) { self.views.chron_go = Some(Go::Year(y)); } }
@@ -869,7 +889,7 @@ impl App {
                 }
             }
             7 => self.views.tracked = tracked_lines(&st),
-            8 => { self.views.map = map_lines(&st, body.width as usize - 2, body.height as usize); self.views.map_size = (body.width, body.height); }
+            8 => { self.views.map = map_lines(&st, body.width as usize - 2, body.height as usize, self.trade_good()); self.views.map_size = (body.width, body.height); }
             9 => {
                 let i = self.ui.cursor_of("books").min(BOOKS.len() - 1);
                 self.ui.cursor.insert("books".into(), i);
@@ -878,6 +898,15 @@ impl App {
                 self.views.book = (i, t.chars().take(300_000).collect());
             }
             10 => self.views.minds = crate::books::minds_book(&st).join("\n"),
+            11 => {
+                let good = self.trade_good();
+                self.views.trade_good = good;
+                self.views.trade_head = crate::sheet::trade_head(&st);
+                self.views.trade_past = good.map(|g| crate::sheet::price_history(&st, g, 256)).unwrap_or_default();
+                self.views.tgoods = crate::sheet::goods_rows(&st, good);
+                self.views.tlanes = crate::sheet::lane_rows(&st, good);
+                self.views.trealms = crate::sheet::trade_rows(&st);
+            }
             _ => {}
         }
         self.views.built[self.tab] = stamp;
@@ -1049,6 +1078,29 @@ impl App {
                 lbl(f, r.y + 2 + 2 * h, "The richest people in the world, by everything they own");
                 self.ui.table(f, Rect { y: r.y + 3 + 2 * h, height: r.height.saturating_sub(3 + 2 * h), ..r }, "rich", &["Person", "Realm", "Net worth", "Gold in hand", "Work", "#"], &self.views.rich, &[40, 18, 12, 12, 16, 7], true);
             }
+            11 => {
+                // the good chosen, and beside it the size of the network and that good's price through all the years kept
+                let row = Rect { height: 3.min(r.height), ..r };
+                self.ui.select(f, Rect { width: 30.min(row.width), ..row }, "trade-good");
+                if r.width > 36 && r.height > 2 {
+                    let (x, room) = (r.x + 32, r.width as usize - 34);
+                    f.buffer_mut().set_stringn(x, r.y, &self.views.trade_head, room, Style::default().fg(TEXT));
+                    let past = match self.views.trade_good { Some(g) if !self.views.trade_past.is_empty() => format!("The price of {} since the first market: {}", world::goods::GOODS[g].name, tail(&self.views.trade_past, room.saturating_sub(48))),
+                                                            _ => "Choose a good to see its towns, its lanes and its price through the ages. Prices are gold for a thousand loads.".to_string() };
+                    f.buffer_mut().set_stringn(x, r.y + 1, &past, room, Style::default().fg(MUTED));
+                }
+                let r = Rect { y: r.y + row.height, height: r.height - row.height, ..r };
+                let lbl = |f: &mut Frame, y: u16, t: &str| f.buffer_mut().set_stringn(r.x + 1, y, t, (r.width as usize).saturating_sub(2), Style::default().fg(TEXT));
+                let h = r.height.saturating_sub(3) / 3;
+                let (head, widths) = crate::sheet::goods_head(self.views.trade_good);
+                lbl(f, r.y, if self.views.trade_good.is_some() { "Every town with a price for it, the dearest first: its price against its own norm, what it holds, and whom it buys from" }
+                            else { "The goods of the world: the price now, where each is cheapest and dearest, what was made and what was sold from town to town" });
+                self.ui.table(f, Rect { y: r.y + 1, height: h, ..r }, "tgoods", head, &self.views.tgoods, widths, true);
+                lbl(f, r.y + 1 + h, "The busiest lanes this year: who sold to whom, by what way, and what the tolls and the losses on it came to");
+                self.ui.table(f, Rect { y: r.y + 2 + h, height: h, ..r }, "tlanes", &["From", "To", "By", "Good", "Loads", "Worth", "Tolls", "Lost"], &self.views.tlanes, &[24, 24, 36, 16, 9, 9, 8, 6], true);
+                lbl(f, r.y + 2 + 2 * h, "Realms: sold to and bought from other realms, the tolls and carriage they took, and the strategic goods their seats lack");
+                self.ui.table(f, Rect { y: r.y + 3 + 2 * h, height: r.height.saturating_sub(3 + 2 * h), ..r }, "trealms", &["Realm", "Sold", "Bought", "Balance", "Customs", "Freight", "Chief export", "Chief import", "Lacks"], &self.views.trealms, &[38, 9, 9, 9, 9, 9, 16, 16, 44], true);
+            }
             4 => {
                 let h = r.height.saturating_sub(3) / 3;
                 lbl(f, r.y, "The Wardens' Hall: parties, by seal");
@@ -1084,7 +1136,8 @@ impl App {
             8 => {
                 self.ui.pane(f, r, "map");
                 let mut lines = self.views.map.clone();
-                if let Some(s) = &self.s { lines.push(Line::from(Span::styled(format!("♛ seat  ⚔ host  ▲ dragon  ◆ demon  ✸ calamity   Full map: {}", s.dir.join("maps").join("latest.png").display()), Style::default().fg(MUTED)))); }
+                let marks = self.trade_good().map(|g| format!("$ sells {0}  ! lacks {0}  ", world::goods::GOODS[g].name)).unwrap_or_default();
+                if let Some(s) = &self.s { lines.push(Line::from(Span::styled(format!("♛ seat  ⚔ host  ▲ dragon  ◆ demon  ✸ calamity  {marks} Full map: {}", s.dir.join("maps").join("latest.png").display()), Style::default().fg(MUTED)))); }
                 for (i, l) in lines.iter().enumerate().take(r.height as usize) { f.buffer_mut().set_line(r.x + 1, r.y + i as u16, l, r.width.saturating_sub(2)); }
             }
             9 => {
@@ -1319,8 +1372,11 @@ fn tracked_lines(st: &State) -> Vec<Line<'static>> {
     out
 }
 
-fn map_lines(st: &State, cols: usize, rows: usize) -> Vec<Line<'static>> {
-    let cells = crate::map::terminal(st, cols, rows.saturating_sub(1));
+/// The last `n` characters of a line of blocks (the newest years).
+fn tail(s: &str, n: usize) -> String { let len = s.chars().count(); s.chars().skip(len.saturating_sub(n)).collect() }
+
+fn map_lines(st: &State, cols: usize, rows: usize, good: Option<usize>) -> Vec<Line<'static>> {
+    let cells = crate::map::terminal(st, cols, rows.saturating_sub(1), good);
     cells.into_iter().map(|row| Line::from(row.into_iter().map(|c| {
         let bg = Color::Rgb(c.bottom[0], c.bottom[1], c.bottom[2]);
         match c.symbol {
@@ -1705,6 +1761,47 @@ mod tests {
     /// What a search of the whole list finds: every event that passes, oldest first, by its place in the list.
     fn whole(ev: &[Event], cat: &str, major: bool, q: &str) -> Vec<usize> {
         ev.iter().enumerate().filter(|(_, e)| (cat == "all" || e.cat == cat) && (!major || e.major) && (q.is_empty() || e.text.to_lowercase().contains(q))).map(|(i, _)| i).collect()
+    }
+
+    /// The Trade tab of a grown world lists every good, narrows to the one chosen, and its rows are doors; a town's
+    /// page has its market and a realm's its trade.
+    #[test]
+    fn the_trade_tab_lists_the_goods_and_its_rows_are_doors() {
+        let (dir, s, mut app) = grown("trade", 40);
+        app.set_tab(TABS.iter().position(|&t| t == "Trade").unwrap());
+        let text = screen(&mut app, 160, 48);
+        assert_eq!(app.ui.focus, "tgoods");
+        assert_eq!(app.views.tgoods.len(), world::goods::G, "{text}");
+        assert!(text.contains("grain") && text.contains("markets") && text.contains("Chief export"), "{text}");
+        assert!(!app.views.tlanes.is_empty() && !app.views.trealms.is_empty(), "nothing was sold in forty years\n{text}");
+        // one good: a row a market, and the map marks its sellers
+        let salt = world::goods::SALT;
+        let at = app.ui.selects["trade-good"].opts.iter().position(|o| o.1 == json!(salt)).unwrap();
+        app.ui.selects.get_mut("trade-good").unwrap().sel = Some(at);
+        app.world_act(Act::Changed("trade-good".into()));
+        let text = screen(&mut app, 160, 48);
+        let markets = s.world.lock().unwrap().trade.markets.iter().filter(|m| m.price.0[salt] > 0.0).count();
+        assert!(markets > 0 && app.views.tgoods.len() == markets, "{markets} markets price salt and {} are listed\n{text}", app.views.tgoods.len());
+        assert!(app.views.tlanes.iter().all(|r| r[3] == "salt"), "{:?}", app.views.tlanes);
+        // a row names its town, its realm and the town it buys from: Enter offers them, and the town's page has its market
+        press(&mut app, KeyCode::Enter);
+        assert!(app.page.is_some() || matches!(app.modal, Modal::Pick(_)), "Enter on a market's row opened nothing");
+        app.modal = Modal::None;
+        let named = app.named_in_row(&app.views.tgoods, "tgoods");
+        let Some(&Ref::Town(town)) = named.iter().find(|r| matches!(r, Ref::Town(_))) else { panic!("a market's row names no town: {named:?}") };
+        app.set_tab(TABS.len() - 1);
+        app.open(Ref::Town(town));
+        draw_at(&mut app, 160, 48);
+        let said = |app: &App| app.page.as_ref().map(|p| p.1.lines.iter().map(|l| l.iter().map(|s| s.text.as_str()).collect::<String>()).collect::<Vec<_>>().join("\n")).unwrap_or_default();
+        assert!(said(&app).contains("MARKET"), "{}", said(&app));
+        let realm = s.world.lock().unwrap().towns[town].realm;
+        app.open(Ref::Realm(realm));
+        draw_at(&mut app, 160, 48);
+        assert!(said(&app).contains("TRADE"), "{}", said(&app));
+        app.set_tab(8);
+        let map = screen(&mut app, 160, 48);
+        assert!(map.contains('$'), "no seller of salt is marked on the map\n{map}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The kept pick shows what a search of the whole list would, as events arrive and as the filter changes.

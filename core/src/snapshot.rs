@@ -23,7 +23,7 @@ use crate::grid::Grid;
 use crate::state::State;
 
 /// The layout a snapshot is written in. Raise it with every change to the lists at the foot of this file.
-pub const SNAPSHOT_FORMAT: u32 = 2;
+pub const SNAPSHOT_FORMAT: u32 = 3;
 /// The oldest layout this build still reads.
 pub const MIN_FORMAT: u32 = 1;
 
@@ -53,6 +53,8 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// A reader over bytes written in `format`, for a value written on its own (the tests of a hand-written `Snap`).
+    pub fn over(b: &'a [u8], format: u32) -> Reader<'a> { Reader { b, at: 0, format } }
     #[inline]
     fn take(&mut self, n: usize) -> Result<&'a [u8], Bad> {
         let end = self.at.checked_add(n).filter(|&e| e <= self.b.len()).ok_or(Bad)?;
@@ -372,7 +374,7 @@ snap_structs! {
         piracy, sea_terror, naval_battles, dragon_riders, merges, religions, item_names, greatest,
         stats_defaults, stats_forced, mined, bankruptcies, risings, epidemics, last_pandemic, last_plague, log,
         log_kind, climate, blight, cultures, famines, migrants, grain_moved, mind_rng, policy, ambition_minds,
-        doctrine_turns, founded_by, realm_towns, realm_towns_partial
+        doctrine_turns, founded_by, realm_towns, realm_towns_partial, trade (since 3 = Default::default())
     }
     crate::climate::Climate {
         eh, ew, lat, temp, rain, land, cold_sens, dry_sens, wet_sens, flood_sens, plains, desert, trend, osc,
@@ -415,6 +417,22 @@ snap_structs! {
     }
     crate::monsters::Gates {
         open, start, end, lord, lord_name, opener, count
+    }
+    crate::trade::Market {
+        town, stock, price, demand, norm, supply, sold, bought, from, through, told
+    }
+    crate::trade::SeaMarket {
+        sea, price
+    }
+    crate::trade::Lane {
+        from, to, good, links, sea, loads, value, toll, lost
+    }
+    crate::trade::RealmTrade {
+        realm, sold, bought, exports, imports, customs, freight, supplied
+    }
+    crate::trade::Trade {
+        markets, seas, lanes, realms, world, want, made, used, moved, spoiled, lost, dropped, value, hist, links, closed,
+        asleep [skip false], chart [skip None], lie [skip Default::default()], work [skip Default::default()]
     }
     crate::people::Character {
         id, name, people, realm, female, born, house, father, mother, spouse, children, genetic, latent,

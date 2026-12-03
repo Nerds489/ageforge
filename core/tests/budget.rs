@@ -63,3 +63,38 @@ fn two_centuries_stay_inside_their_budget() {
     assert!(a <= FIRST_CENTURY, "the first century cost {a:.1} yardsticks of processor time; the budget is {FIRST_CENTURY}");
     assert!(b <= a * SECOND_OVER_FIRST, "the second century cost {b:.1} yardsticks against {a:.1} for the first: more than {SECOND_OVER_FIRST} times dearer");
 }
+
+/// The most the markets may add to a year: their own processor time against the rest of the year's, on the same
+/// thread. Measured on the rules of version 5 at the size worlds are played at (480 x 270, seeds 1 to 3, 300 years):
+/// 12.2% to 12.3% of a whole run's processor time, against the same tree without them. The world here is smaller, so
+/// this guards against the markets becoming dearer and leaves the fine measure to the measured runs.
+const MARKET_SHARE: f64 = 0.15;
+
+#[test]
+fn the_market_stays_inside_its_share() {
+    let (s, i) = seed_state(3);
+    let mut st = State::new_world(120, 68, s, i);
+    st.run_years(200);
+    assert!(st.trade.markets.len() > 20, "seed 3 at year 200 has {} markets", st.trade.markets.len());
+    // the same thirty years, the markets asleep and awake, each from the same world (a snapshot of it)
+    let world = st.to_snapshot("");
+    let years = |asleep: bool| -> Option<u64> {
+        let mut least = u64::MAX;
+        for _ in 0..3 {
+            let (mut st, _) = State::from_snapshot(&world).ok()?;
+            st.trade.asleep = asleep;
+            let t = cpu_ns()?;
+            st.run_years(30);
+            least = least.min(cpu_ns()?.saturating_sub(t));
+        }
+        Some(least)
+    };
+    let (Some(without), Some(with)) = (years(true), years(false)) else {
+        println!("no processor time to read on this system: the markets' share was not measured");
+        return;
+    };
+    let share = with as f64 / without.max(1) as f64 - 1.0;
+    println!("thirty years with the markets cost {:.1} ms of processor time and {:.1} ms without: they add {:.1}%", with as f64 / 1e6, without as f64 / 1e6, 100.0 * share);
+    assert!(share <= MARKET_SHARE, "the markets add {:.1}% to a year (budget {:.0}%)", 100.0 * share, 100.0 * MARKET_SHARE);
+}
+

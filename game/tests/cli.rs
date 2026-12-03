@@ -10,8 +10,8 @@ use std::process::{Command, Output, Stdio};
 const BIN: &str = env!("CARGO_BIN_EXE_ageforge");
 
 /// Every text a run writes beside its record, in the order `ls` gives them.
-const TEXTS: [&str; 18] = ["bestiary.md", "calibration.md", "chronicle.md", "details.md", "dungeons.md", "dynasties.md", "legends.md", "magic.md",
-    "minds.md", "myths.md", "pirates.md", "realms.md", "seas.md", "society.md", "summary.md", "tracked.md", "works.md", "world.md"];
+const TEXTS: [&str; 19] = ["bestiary.md", "calibration.md", "chronicle.md", "details.md", "dungeons.md", "dynasties.md", "legends.md", "magic.md",
+    "minds.md", "myths.md", "pirates.md", "realms.md", "seas.md", "society.md", "summary.md", "tracked.md", "trade.md", "works.md", "world.md"];
 
 /// An empty place for one test's folders, removed when the test is done with it.
 struct Scratch(PathBuf);
@@ -82,7 +82,7 @@ fn snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
 /// The fingerprint in `core/tests/world.rs` pins how the world grows; this pins how it is told. A change to a book's
 /// wording, order or arithmetic that was not meant shows here by the name of the book. When a book changes on
 /// purpose, or the rules do, read the new text, then store the table this test prints when it fails.
-const ON_RECORD: (i64, [(&str, u64); 18]) = (5, [("bestiary.md", 10510345132429664276), ("calibration.md", 796472983760445127), ("chronicle.md", 18231598861851346215), ("details.md", 9812864032441602860), ("dungeons.md", 8860555952489012089), ("dynasties.md", 17064720643191903289), ("legends.md", 3369651863132341021), ("magic.md", 7093711372542365163), ("minds.md", 6962624288633050355), ("myths.md", 7492859703686479119), ("pirates.md", 459112639440739676), ("realms.md", 4779723370704040426), ("seas.md", 5443018801174742208), ("society.md", 8216436788685539089), ("summary.md", 8988048690854966342), ("tracked.md", 10628326208753783396), ("works.md", 7224699673641608134), ("world.md", 7469124142301257596)]);
+const ON_RECORD: (i64, [(&str, u64); 19]) = (5, [("bestiary.md", 10510345132429664276), ("calibration.md", 796472983760445127), ("chronicle.md", 18231598861851346215), ("details.md", 9812864032441602860), ("dungeons.md", 8860555952489012089), ("dynasties.md", 17064720643191903289), ("legends.md", 3369651863132341021), ("magic.md", 7093711372542365163), ("minds.md", 6962624288633050355), ("myths.md", 7492859703686479119), ("pirates.md", 459112639440739676), ("realms.md", 4779723370704040426), ("seas.md", 5443018801174742208), ("society.md", 8216436788685539089), ("summary.md", 8988048690854966342), ("tracked.md", 10628326208753783396), ("trade.md", 3898522719871012651), ("works.md", 7224699673641608134), ("world.md", 7469124142301257596)]);
 
 #[test]
 fn the_books_of_a_short_world_are_the_books_on_record() {

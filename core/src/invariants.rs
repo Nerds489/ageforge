@@ -100,6 +100,26 @@ impl State {
         // the map of owners names towns that exist
         if let Some(&o) = self.owner.v.iter().find(|&&o| o < -1 || o >= nt as i64) { return Err(format!("year {y}: a cell is owned by town {o} of {nt}")); }
 
+        // the markets: in the order of their towns, holding numbers a market can hold, and bounded
+        let tr = &self.trade;
+        if let Some(w) = tr.markets.windows(2).find(|w| w[0].town >= w[1].town) { return Err(format!("year {y}: the markets are out of order at towns {} then {}", w[0].town, w[1].town)); }
+        for m in &tr.markets {
+            if m.town >= nt { return Err(format!("year {y}: a market is of town {} of {nt}", m.town)); }
+            for g in 0..crate::goods::G {
+                let d = &crate::goods::GOODS[g];
+                let (s, p, f) = (m.stock.0[g], m.price.0[g], m.supply.0[g]);
+                if !(s >= 0.0 && s.is_finite()) { return Err(format!("year {y}: the market of {} holds {s} of {}", self.towns[m.town].name, d.name)); }
+                if !(p == 0.0 || (p >= 0.09 * d.base && p <= 10.0 * d.base)) { return Err(format!("year {y}: {} is {p} a load in {}, against a base of {}", d.name, self.towns[m.town].name, d.base)); }
+                if !(0.0..=1.0).contains(&f) { return Err(format!("year {y}: {} is supplied with {f} of its want of {}", self.towns[m.town].name, d.name)); }
+                if !(m.demand.0[g] >= 0.0 && m.demand.0[g].is_finite()) { return Err(format!("year {y}: {} is asked for {} of {}", self.towns[m.town].name, m.demand.0[g], d.name)); }
+            }
+        }
+        if tr.lanes.len() > crate::trade::LANES || tr.hist.len() > 4 || tr.hist.iter().any(|h| h.len() > crate::trade::RING) {
+            return Err(format!("year {y}: the markets keep {} lanes and rings of {:?}", tr.lanes.len(), tr.hist.iter().map(|h| h.len()).collect::<Vec<_>>()));
+        }
+        if let Some(l) = tr.lanes.iter().find(|l| l.from >= nt || l.to >= nt || l.good as usize >= crate::goods::G) { return Err(format!("year {y}: a lane runs from town {} to town {} of {nt} in good {}", l.from, l.to, l.good)); }
+        if let Some(r) = tr.realms.iter().find(|r| r.realm >= nk) { return Err(format!("year {y}: the markets keep books for realm {} of {nk}", r.realm)); }
+
         // the tables between realms cover every realm
         for (what, rows, cols) in [("relation", self.relation.len(), self.relation.iter().map(|r| r.len()).min()),
                                    ("war", self.war.len(), self.war.iter().map(|r| r.len()).min()),

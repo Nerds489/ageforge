@@ -345,6 +345,7 @@ fn realm(pen: &mut Pen, k: usize, events: &[Event]) {
         }
         if towns.len() > 12 { pen.row(vec![dim(format!("  ... and {} more", towns.len() - 12))]); }
     }
+    if !r.extinct { trade(pen, k); }
     let broke: Vec<usize> = (0..st.realms.len()).filter(|&o| st.realms[o].parent == k).collect();
     if !broke.is_empty() {
         pen.head("BROKE AWAY FROM IT");
@@ -399,6 +400,84 @@ fn house(pen: &mut Pen, h: usize, events: &[Event]) {
     pen.story(events, Ref::House(h), &[bare(&x.name).to_string()], "ITS STORY");
 }
 
+/// A price as the pages give it: gold for a thousand loads.
+fn price(p: f64) -> String { crate::sheet::price(p) }
+
+/// A town's market: how much passes through it, what it sells and what it lacks, and the roads and the quay it has.
+fn market(pen: &mut Pen, tn: usize) {
+    use world::goods::{G, GOODS};
+    let st = pen.st;
+    let Some(m) = st.market_of(tn) else { return };
+    pen.head("MARKET");
+    let busier = st.trade.markets.iter().filter(|o| o.through > m.through).count();
+    if m.through > 0.0 {
+        pen.text(format!("Goods worth {:.1} gold entered it this year; {} of the world's {} markets saw more.", m.through * 10.0, busier, st.trade.markets.len()));
+    } else { pen.text("Nothing was bought here this year."); }
+    let mut sells: Vec<usize> = (0..G).filter(|&g| m.sold.0[g] > 0.0).collect();
+    sells.sort_by(|&a, &b| (m.sold.0[b] * m.price.0[b]).total_cmp(&(m.sold.0[a] * m.price.0[a])).then(a.cmp(&b)));
+    for &g in sells.iter().take(4) {
+        pen.row(vec![dim("  sells       "), t(format!("{:<15}", GOODS[g].name)), dim(format!("{} loads at {} (it is used to {})", commas(m.sold.0[g]), price(m.price.0[g]), price(m.norm.0[g])))]);
+    }
+    let mut lacks: Vec<usize> = (0..G).filter(|&g| m.demand.0[g] > 0.0 && m.supply.0[g] < 0.6 && m.sold.0[g] <= 0.0).collect();
+    lacks.sort_by(|&a, &b| m.supply.0[a].total_cmp(&m.supply.0[b]).then(a.cmp(&b)));
+    for &g in lacks.iter().take(4) {
+        let from = m.from.get(g).copied().unwrap_or(NONE);
+        let mut row = vec![dim("  lacks       "), t(format!("{:<15}", GOODS[g].name)), dim(format!("{:.0}% of its want met, at {} (it is used to {})", 100.0 * m.supply.0[g], price(m.price.0[g]), price(m.norm.0[g])))];
+        if from != NONE { row.push(dim(", bought from ")); row.push(P::D(Ref::Town(from))); } else { row.push(dim("; none reaches it")); }
+        pen.row(row);
+    }
+    // its links, as they stand now
+    let rt = st.trade_routes();
+    let Ok(me) = rt.towns.binary_search(&tn) else { return };
+    let (mut roads, mut shut) = (vec![], 0);
+    for l in rt.links.iter().filter(|l| l.way == world::trade::Way::Road && (l.a as usize == me || l.b as usize == me)) {
+        let other = rt.towns[if l.a as usize == me { l.b } else { l.a } as usize];
+        if !l.open { shut += 1; }
+        if roads.len() < 8 { roads.push((other, l.open)); }
+    }
+    if !roads.is_empty() {
+        let mut row = vec![dim("  roads to    ")];
+        for (i, &(o, open)) in roads.iter().enumerate() {
+            if i > 0 { row.push(dim(", ")); }
+            row.push(P::D(Ref::Town(o)));
+            if !open { row.push(dim(" (shut)")); }
+        }
+        pen.row(row);
+        if shut > 0 { pen.row(vec![dim(format!("              {shut} of its roads are shut by war, siege or the gods."))]); }
+    }
+    for l in rt.links.iter().filter(|l| l.way == world::trade::Way::Quay && l.a as usize == me) {
+        let sea = rt.seas[l.b as usize - rt.towns.len()];
+        let name = st.map.sea_names.iter().find(|x| x.0 as i32 == sea).map(|x| x.1.as_str()).unwrap_or("the open sea");
+        pen.row(vec![dim("  quay on     "), t(name.to_string()), dim(if !l.open { " (shut)".to_string() } else if l.risk > 0.0 { format!(" ({:.0}% of what sails is lost)", 100.0 * l.risk) } else { String::new() })]);
+    }
+}
+
+/// A realm's trade: what its towns sold abroad and bought, what its crown took, and the strategic goods its seat has
+/// or goes without.
+fn trade(pen: &mut Pen, k: usize) {
+    use world::goods::{strategic, G, GOODS};
+    let st = pen.st;
+    let Some(r) = st.realm_trade(k) else { return };
+    pen.head("TRADE");
+    pen.text(format!("Its towns sold goods worth {:.1} gold to other realms this year and bought {:.1}: a balance of {}. Tolls on what entered its towns came to {:.2}, carriage to {:.2}.",
+                     r.exports, r.imports, crate::sheet::balance(r.exports - r.imports), r.customs, r.freight));
+    let cap = st.capital_of(k);
+    if let Some(m) = (cap != NONE).then(|| st.market_of(cap)).flatten() {
+        let wanted: Vec<usize> = (0..G).filter(|&g| strategic(g) && m.demand.0[g] > 0.0 && st.trade.made.0[g] > 0.0).collect();
+        let (has, lacks): (Vec<usize>, Vec<usize>) = wanted.iter().partition(|&&g| r.supplied & (1 << g) != 0);
+        if !has.is_empty() { pen.field("Supplied", vec![t(has.iter().map(|&g| GOODS[g].name).collect::<Vec<_>>().join(", "))]); }
+        if !lacks.is_empty() { pen.field("Lacks", vec![t(lacks.iter().map(|&g| GOODS[g].name).collect::<Vec<_>>().join(", "))]); }
+    }
+    let mut terms = vec![t(if st.realms[k].trade_protectionist { "a tenth on what enters (it protects its own)" } else { "three in the hundred on what enters" })];
+    if st.realms[k].blockaded > st.year { terms.push(dim("; its harbours are blockaded")); }
+    pen.field("Tariff", terms);
+    let lanes: Vec<&world::trade::Lane> = st.trade.lanes.iter().filter(|l| [l.from, l.to].iter().any(|&x| st.towns.get(x).is_some_and(|s| s.realm == k))).take(5).collect();
+    for l in lanes {
+        pen.row(vec![dim("  "), P::D(Ref::Town(l.from)), dim(" sells "), t(GOODS.get(l.good as usize).map(|d| d.name).unwrap_or("goods")), dim(" to "), P::D(Ref::Town(l.to)),
+                     dim(format!("  ({} loads, {:.1} gold)", commas(l.loads), l.value))]);
+    }
+}
+
 fn town(pen: &mut Pen, tn: usize, events: &[Event]) {
     let st = pen.st;
     let x = &st.towns[tn];
@@ -418,6 +497,7 @@ fn town(pen: &mut Pen, tn: usize, events: &[Event]) {
         for &c in here.iter().take(20) { pen.row(vec![t("  "), P::D(Ref::Person(c)), dim(format!("  aged {}, level {}", st.chars[c].age(st.year), st.chars[c].level))]); }
         if here.len() > 20 { pen.row(vec![dim(format!("  ... and {} more", here.len() - 20))]); }
     }
+    if x.alive { market(pen, tn); }
     pen.story(events, Ref::Town(tn), std::slice::from_ref(&x.name), "ITS STORY");
 }
 
