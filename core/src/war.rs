@@ -1056,6 +1056,8 @@ impl State {
     pub fn destroy(&mut self, s: usize) {
         self.lose_lordship(s);
         self.towns[s].alive = false;
+        // a town emptied by hunger or plague in the year it falls could be left at a few people below none
+        self.towns[s].pop = self.towns[s].pop.max(0.0);
         let name = format!("the ruins of {}", self.towns[s].name);
         let riches = 1 + ((self.towns[s].wealth / 40.0) as i64).min(5);
         let depth = 1.0 + self.towns[s].walls as f64 * 0.4;

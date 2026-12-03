@@ -41,7 +41,7 @@ impl State {
         let y = self.year;
         let ch = &self.chars[c];
         let practice = (ch.age(y) - ADULT[ch.people] as i64).max(0) as f64;
-        let base = 2.0 * ch.attr(4, y) + 2.5 * ch.attr(5, y) + 8.0 * (practice / 15.0).min(3.0)
+        let base = 2.0 * ch.attr(4, y) + 2.5 * ch.attr(5, y) + 8.0 * (practice / 10.0).min(3.0)
             + if ch.has(gene("genius")) { 12.0 } else { 0.0 } + if ch.has_trait("diligent") { 6.0 } else { 0.0 }
             - if ch.has_trait("lazy") { 8.0 } else { 0.0 };
         (base + self.rng.normal(0.0, 10.0)).clamp(1.0, 100.0)
