@@ -59,6 +59,7 @@ pub mod lives;
 pub mod metrics;
 pub mod mind;
 pub mod minds;
+pub mod explain;
 #[cfg(feature = "python")]
 pub mod world;
 pub mod engine;

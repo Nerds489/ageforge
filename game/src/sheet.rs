@@ -541,6 +541,8 @@ pub fn sheet(st: &State, cid: usize) -> String {
         match c.ambition_met { Some(y) => format!("{phrase}; fulfilled in year {y}"), None => phrase.to_string() }
     };
     lines.push(format!("- **Ambition:** {ambition}"));
+    // why: what their people's mind saw of them (told in full on their page)
+    if let Some(e) = st.explain(world::explain::MindOf::Person(cid)) { lines.push(format!("- **Why that ambition:** {}", e.summary)); }
     lines.push(String::new());
 
     let mut life = format!("Born in year {}", c.born);
@@ -563,6 +565,8 @@ pub fn sheet(st: &State, cid: usize) -> String {
         lines.push("- **Battle arts:** a lost art".to_string());
     }
     if let (Some(s), true) = (c.seal, c.hero) { lines.push(format!("- **Wardens' Hall:** {}", SEALS[s.min(6)])); }
+    // what their guild's mind would have a living hero do this year (told in full on their page)
+    if let Some(e) = st.explain(world::explain::MindOf::Hero(cid)) { lines.push(format!("- **Guild's counsel:** {}", e.summary)); }
     if c.alive {
         let nw = net_worth(st, cid);
         let rank = if nw > 30.0 || c.ruled.is_some() || !c.lordships.is_empty() { "upper" } else if nw > 3.0 || c.profession.is_some() { "middle" } else { "lower" };
