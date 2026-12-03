@@ -263,6 +263,10 @@ pub struct Town {
     pub colony: bool,
     pub metropole: usize,
     pub land_value: f64,
+    /// The grain its realm's towns sent it this year as their seat, in mouths fed: nothing, for a town that is no seat.
+    pub seat_grain: f64,
+    /// What its land would have given this year with hands enough to work all of it; `food_prod` is what was reaped.
+    pub land_food: f64,
 }
 
 pub struct Epidemic {

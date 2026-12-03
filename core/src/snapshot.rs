@@ -23,7 +23,7 @@ use crate::grid::Grid;
 use crate::state::State;
 
 /// The layout a snapshot is written in. Raise it with every change to the lists at the foot of this file.
-pub const SNAPSHOT_FORMAT: u32 = 1;
+pub const SNAPSHOT_FORMAT: u32 = 2;
 /// The oldest layout this build still reads.
 pub const MIN_FORMAT: u32 = 1;
 
@@ -440,7 +440,7 @@ snap_structs! {
         jobless, farm_fill, labour_short, skill, arcane, labour_value, income, housing, crowded, stock, cls,
         poverty, econ_mood, bld, relief, coin, garrison, trade_gain, real_income, bullion, burghers, mood_p,
         mood_b, rising, rallied, immune, sick_now, crime, duchy, faith, lord, occupied_by, trade, guard, threat,
-        raided, raided_by, raided_year, game, curse_mult, colony, metropole, land_value
+        raided, raided_by, raided_year, game, curse_mult, colony, metropole, land_value, seat_grain (since 2 = 0.0), land_food (since 2 = 0.0)
     }
     crate::people::Epidemic {
         name, start, fatality, spread, great, deaths, at_risk, wave, first, again, towns, front, end
