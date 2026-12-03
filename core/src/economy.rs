@@ -9,6 +9,52 @@ use crate::state::State;
 use crate::tables::*;
 
 const VITAL: [(f64, f64); 4] = [(0.040, 0.035), (0.014, 0.010), (0.022, 0.018), (0.050, 0.043)];
+// ---- settlement (rules of the land and its towns) ----
+/// What a food point of land feeds in a year, before seed, beasts and losses.
+const YIELD: f64 = 18.0;
+/// A harvest needs hands: the most a town reaps, per head, however wide its land. The rest lies fallow.
+const PLENTY: f64 = 1.15;
+/// Fertility by what is eaten per head: none of the plenty bonus at `LEAN`, all of it `LEAN_SPAN` above (bounded 0.3 to `FERTILE`).
+const LEAN: f64 = 0.61;
+const LEAN_SPAN: f64 = 0.3;
+const FERTILE: f64 = 1.4;
+/// Deaths rise by `HUNGER` times the share of need that is missing under `WANT`, up to `HUNGER_MOST` missing.
+const HUNGER: f64 = 3.0;
+const WANT: f64 = 1.06;
+const HUNGER_MOST: f64 = 0.2;
+/// A shortfall up to `BELT` of need is borne without famine; of what is short beyond it, `FAMINE` die.
+const BELT: f64 = 0.1;
+const FAMINE: f64 = 0.15;
+/// The urban graveyard: deaths rise by `GRAVEYARD` for each e-fold of a town's size past `GRAVEYARD_FROM`.
+const GRAVEYARD: f64 = 0.3;
+const GRAVEYARD_FROM: f64 = 2000.0;
+/// The seat's grain: the share of each harvest a realm's towns owe its seat, and how much the seat calls for (its need and a margin to store).
+pub const SEAT_SHARE: f64 = 0.15;
+const SEAT_STORE: f64 = 1.05;
+/// The road to the seat: the share of a realm's people who take it each year while the seat has bread to give.
+const SEAT_ROAD: f64 = 0.01;
+/// The grain market: the greatest town of a landmass, once it is a town of `MARKET_MIN`, buys up to `MARKET_SHARE` of what the
+/// other towns there have to spare after their own need.
+const MARKET_SHARE: f64 = 0.5;
+const MARKET_MIN: f64 = 3000.0;
+/// The young go where the bread is: the most of a town who leave in a year, the supply per head at which only a fifth of them still go,
+/// how much better supplied a town must be to draw them, and how far they go (cells).
+const FLIGHT: f64 = 0.03;
+const FLIGHT_AT: f64 = 1.2;
+const FLIGHT_GAP: f64 = 0.1;
+const FLIGHT_REACH: f64 = 25.0;
+/// Settlers go out when the land could give less than `HIVE_AT` per head on it, from a town of at least `HIVE_MIN` of its people's
+/// `SETTLE_AT`; `SETTLERS` of those on the land go, to open land within `SETTLE_REACH` cells and no nearer than `SPACING` to any town.
+const HIVE_AT: f64 = 1.3;
+const HIVE_MIN: f64 = 0.3;
+const SETTLERS: f64 = 0.2;
+const SETTLE_REACH: f64 = 14.0;
+const SPACING: f64 = 5.0;
+/// The homelands: how many times a seat sends villages out before the first year, and the least town that does.
+const HOME_ROUNDS: usize = 3;
+const HOME_MIN: f64 = 500.0;
+/// The first seats, by people: how many times the old draw of 120 to 260 a seat holds before its villages go out.
+pub const SEAT_PEOPLE: [f64; 4] = [20.0, 1.5, 6.0, 10.0];
 const GRANARY_YEARS: f64 = 1.0;
 // work: farm mine craft trade clergy service arcane
 const VALUE: [f64; 7] = [1.0, 2.0, 2.2, 2.6, 0.6, 0.9, 3.2];
@@ -113,7 +159,7 @@ impl State {
             s.res_wealth = 1.5 * res[i].iter().filter(|x| matches!(RESOURCES[x.0].effect, "wealth" | "treasury")).map(|x| x.1 as f64).sum::<f64>();
             let tech = 1.0 + food_tech[s.culture];
             let magic = 1.0 + 0.15 * s.magic + 0.01 * realm_tier;
-            let base = food[i] * 25.0;
+            let base = food[i] * YIELD;
             // soil: worn by too many mouths, rested by fallow (climate.soil_year)
             let press = s.pop / (base * tech).max(1.0);
             let wear = 0.008 * (press - 0.6).max(0.0);
@@ -129,10 +175,46 @@ impl State {
             // agronomy raises the yield; astronomy's calendar times the sowing (works.rs)
             let lr = learning[i];
             prod *= (1.0 - 1.0 / (yield_ratio[s.culture] + 0.3 * lr[1])) * 0.85 * (1.0 + 0.02 * lr[2]);
+            // a harvest needs hands: a town reaps what its people can work, eat, store and owe, and the land beyond
+            // that lies fallow
+            s.land_food = prod;
+            prod = prod.min(PLENTY * s.pop.max(1.0));
             s.food_prod = prod;
             s.food = prod;
         }
-        // 2. grain moves from plenty to want, inside a realm and over land, as far as its carts and clerks reach
+        // 2. the seat's grain: a realm's towns on the seat's own landmass send it grain, as much as the seat lacks and
+        // never more than `SEAT_SHARE` of a harvest. It is what lets a seat grow past the land it farms.
+        for &i in &live { self.towns[i].seat_grain = 0.0; }
+        for k in 0..self.realms.len() {
+            let cap = self.capital_of(k);
+            if cap == NONE || !self.towns[cap].alive { continue; }
+            let want = SEAT_STORE * self.towns[cap].pop - self.towns[cap].food;
+            if want <= 0.0 { continue; }
+            let land = self.towns[cap].landmass;
+            let givers: Vec<usize> = self.alive_towns_of(k).into_iter().filter(|&t| t != cap && self.towns[t].landmass == land).collect();
+            let due: f64 = givers.iter().map(|&t| SEAT_SHARE * self.towns[t].food).sum();
+            if due <= 0.0 { continue; }
+            let take = want.min(due);
+            for &t in &givers { self.towns[t].food -= take * SEAT_SHARE * self.towns[t].food / due; }
+            self.towns[cap].food += take;
+            self.towns[cap].seat_grain = take;
+        }
+        // the grain market: what towns have to spare goes to the greatest town of their landmass, whoever rules it. It
+        // is what makes one town of a country a city: a seat lives on its realm, a market on everyone's surplus.
+        for m in self.great_markets(&live) {
+            let want = SEAT_STORE * self.towns[m].pop - self.towns[m].food;
+            if want <= 0.0 { continue; }
+            let land = self.towns[m].landmass;
+            let sellers: Vec<(usize, f64)> = live.iter().copied().filter(|&t| t != m && self.towns[t].landmass == land && self.towns[t].food > self.towns[t].pop)
+                .map(|t| (t, MARKET_SHARE * (self.towns[t].food - self.towns[t].pop))).collect();
+            let on_offer: f64 = sellers.iter().map(|x| x.1).sum();
+            if on_offer <= 0.0 { continue; }
+            let take = want.min(on_offer);
+            for &(t, v) in &sellers { self.towns[t].food -= take * v / on_offer; }
+            self.towns[m].food += take;
+            self.towns[m].seat_grain += take;
+        }
+        // 3. grain moves from plenty to want, inside a realm and over land, as far as its carts and clerks reach
         let mut groups: Vec<((usize, i32), Vec<usize>)> = Vec::new();
         for &i in &live {
             let key = (self.towns[i].realm, self.towns[i].landmass);
@@ -158,7 +240,7 @@ impl State {
             for &(t, w) in &want { self.towns[t].food += moved * w / need; }
             self.grain_moved += moved;
         }
-        // 3. eat, store, and count the cost
+        // 4. eat, store, and count the cost
         let mut famine_towns = Vec::new();
         for &i in &live {
             let rain = self.climate.at(&self.climate.p, self.towns[i].pos);
@@ -169,33 +251,39 @@ impl State {
             let mut g = s.granary.unwrap_or(need * 0.3);
             g *= 0.95 * (1.0 - 0.08 * (rain - 1.1).max(0.0));
             let mut short;
+            // what is eaten: the harvest, and in a lean year the granary's grain with it
+            let mut ate = eat;
             if eat >= need {
                 g = (need * GRANARY_YEARS).min(g + (eat - need));
                 short = 0.0;
             } else {
                 let draw = g.min(need - eat);
                 g -= draw;
-                short = (need - eat - draw) / need.max(1.0);
+                ate = eat + draw;
+                // a lean year is borne: belts are drawn in, and the weak die of it (below); past that it is famine
+                short = ((need - eat - draw) / need.max(1.0) - BELT).max(0.0);
             }
             short *= 1.0 - (15.0 * s.arcane).min(0.25);
             s.granary = Some(g);
             s.famine = short;
             let (mut b, mut d) = VITAL[s.culture];
-            let ratio = eat / need.max(1.0);
+            let ratio = ate / need.max(1.0);
             // fertility follows what is eaten (after seed and losses): a fed household has its children, a lean one fewer
-            b *= (1.0 + 0.3 * ((ratio - 1.0) / 2.0).clamp(0.0, 1.0)) * ((ratio - 0.6) / 0.5).clamp(0.3, 1.1);
+            b *= ((ratio - LEAN) / LEAN_SPAN).clamp(0.3, FERTILE);
             // the crowded marry late, sicken and die young: fever, filth and bad water in packed streets
             let crowd = s.crowded.min(1.0);
             b /= 1.0 + 0.6 * crowd;
             d *= 1.0 + 1.0 * crowd;
             // a lean diet kills slowly, long before outright famine: the weak, the old and the infants first
-            d *= 1.0 + 0.8 * (0.95 - ratio).clamp(0.0, 0.5);
+            d *= 1.0 + HUNGER * (WANT - ratio).clamp(0.0, HUNGER_MOST);
+            // the urban graveyard: a great town buries more than it christens, and lives on those who come to it
+            d *= 1.0 + GRAVEYARD * (s.pop / GRAVEYARD_FROM).ln().max(0.0);
             // physicians who have read the canon of healing save some (works.rs)
             d *= 1.0 - 0.04 * learning[i][0];
             s.pop += s.pop * (b - d) * growth * s.lord_mod;
             s.hunger_dead = 0.0;
             if short > 0.0 {
-                let dead = s.pop * short * 0.5;
+                let dead = s.pop * short * FAMINE;
                 s.pop -= dead;
                 s.hunger_dead = dead;
                 famine_towns.push(i);
@@ -206,6 +294,7 @@ impl State {
         self.famine_news(&famine_towns);
         self.migrate(&famine_towns);
         self.crowd_flight(&live);
+        self.land_flight(&live);
     }
 
     fn famine_news(&mut self, towns: &[usize]) {
@@ -259,6 +348,75 @@ impl State {
             if near.is_empty() { continue; } // no room anywhere near: they go to the land, and are lost to the towns
             for &t in &near { self.towns[t].pop += n / near.len() as f64; }
             self.migrants += n;
+        }
+    }
+
+    /// The greatest town of each landmass, where it is a town of `MARKET_MIN` or more: its grain market.
+    fn great_markets(&self, live: &[usize]) -> Vec<usize> {
+        let mut best: Vec<(i32, usize)> = Vec::new();
+        for &t in live {
+            let (land, pop) = (self.towns[t].landmass, self.towns[t].pop);
+            if pop < MARKET_MIN { continue; }
+            match best.iter_mut().find(|b| b.0 == land) { Some(b) => if pop > self.towns[b.1].pop { b.1 = t }, None => best.push((land, t)) }
+        }
+        best.into_iter().map(|b| b.1).collect()
+    }
+
+    /// The young go where the bread is: each year some of a town's people leave for towns in reach that eat better and
+    /// can still feed more mouths, and for their realm's seat while it has bread to give. More go the leaner home is.
+    fn land_flight(&mut self, live: &[usize]) {
+        // what a town's land could give per head, and its room: the mouths it could feed beyond those it has. A seat counts all the grain
+        // it may call on.
+        let n = self.towns.len();
+        let (mut fed, mut room) = (vec![0.0f64; n], vec![0.0f64; n]);
+        for &t in live {
+            let s = &self.towns[t];
+            fed[t] = s.land_food / s.pop.max(1.0);
+            if s.alive && s.famine == 0.0 { room[t] = (s.land_food - s.pop).max(0.0); }
+        }
+        let mut seat = vec![NONE; self.realms.len()];
+        for r in 0..self.realms.len() {
+            let cap = self.capital_of(r);
+            if cap == NONE || !self.towns[cap].alive { continue; }
+            seat[r] = cap;
+            if self.towns[cap].famine > 0.0 { continue; }
+            let land = self.towns[cap].landmass;
+            let due: f64 = self.alive_towns_of(r).into_iter().filter(|&t| t != cap && self.towns[t].landmass == land).map(|t| SEAT_SHARE * self.towns[t].food_prod).sum();
+            let could = (self.towns[cap].land_food + due) / SEAT_STORE;
+            if could - self.towns[cap].pop > room[cap] { room[cap] = could - self.towns[cap].pop; fed[cap] = fed[cap].max(SEAT_STORE * could / self.towns[cap].pop.max(1.0)); }
+        }
+        // a market has room for those the grain on offer could feed, and draws the young of the country about it
+        for m in self.great_markets(live) {
+            if self.towns[m].famine > 0.0 { continue; }
+            let land = self.towns[m].landmass;
+            let on_offer: f64 = live.iter().filter(|&&t| t != m && self.towns[t].landmass == land).map(|&t| MARKET_SHARE * (self.towns[t].food_prod - self.towns[t].pop).max(0.0)).sum();
+            let more = on_offer / SEAT_STORE;
+            if more > 0.0 { room[m] = room[m].max(0.0) + more; fed[m] = fed[m].max(SEAT_STORE + FLIGHT_GAP + 0.1); }
+        }
+        for &s in live {
+            if !self.towns[s].alive { continue; }
+            let (pos, land, realm) = (self.towns[s].pos, self.towns[s].landmass, self.towns[s].realm);
+            let home = if realm < seat.len() { seat[realm] } else { NONE };
+            // the road to the seat: while it has bread to give, one in a hundred of a realm's people take it each year
+            if home != NONE && home != s && room[home] > 0.0 && self.towns[home].landmass == land {
+                let go = (self.towns[s].pop * SEAT_ROAD).min(room[home]);
+                self.towns[s].pop -= go;
+                self.towns[home].pop += go;
+                room[home] -= go;
+                self.migrants += go;
+            }
+            let to: Vec<usize> = live.iter().copied().filter(|&t| t != s && room[t] > 0.0 && fed[t] > fed[s] + FLIGHT_GAP && self.towns[t].landmass == land
+                && (self.towns[t].pos.0 as f64 - pos.0 as f64).hypot(self.towns[t].pos.1 as f64 - pos.1 as f64) < FLIGHT_REACH).collect();
+            let open: f64 = to.iter().map(|&t| room[t]).sum();
+            if open <= 0.0 { continue; }
+            let go = (self.towns[s].pop * FLIGHT * ((FLIGHT_AT - fed[s]) / 0.3).clamp(0.2, 1.0)).min(open);
+            self.towns[s].pop -= go;
+            for &t in &to {
+                let part = go * room[t] / open;
+                self.towns[t].pop += part;
+                room[t] -= part;
+            }
+            self.migrants += go;
         }
     }
 
@@ -319,13 +477,16 @@ impl State {
             let free = working - soldiers;
             let culture = s.culture;
             use crate::stewardship::*;
+            // those the seat's grain feeds do not farm: they work at the benches, in the market and about the court
+            let brought = s.seat_grain.min(0.9 * s.pop);
+            let on_land = s.pop - brought;
             let jobs = [
-                0.78 * WORKING * s.pop * (s.food_prod / s.pop.max(1.0)).clamp(0.9, 1.05) * (1.0 - saving) * (1.0 - 0.02 * bl(B_MILL)),
+                0.74 * WORKING * on_land * (s.food_prod / on_land.max(1.0)).clamp(0.9, 1.05) * (1.0 - saving) * (1.0 - 0.02 * bl(B_MILL)),
                 25.0 * mins + if mins > 0.0 { 30.0 * bl(B_MINE) } else { 0.0 },
-                s.pop * (0.03 + 0.04 * guild + 0.02 * (st >= 1.0) as u8 as f64 + 0.015 * bl(B_WORKSHOPS)) + 25.0 * mats,
-                40.0 * s.port as u8 as f64 * sea + 0.02 * s.pop * st + 0.01 * s.pop * bl(B_MARKET) + 40.0 * bl(B_HARBOUR),
+                s.pop * (0.03 + 0.04 * guild + 0.02 * (st >= 1.0) as u8 as f64 + 0.015 * bl(B_WORKSHOPS)) + 25.0 * mats + 0.35 * WORKING * brought,
+                40.0 * s.port as u8 as f64 * sea + 0.02 * s.pop * st + 0.01 * s.pop * bl(B_MARKET) + 40.0 * bl(B_HARBOUR) + 0.2 * WORKING * brought,
                 0.022 * s.pop,
-                s.pop * 0.05 * st,
+                s.pop * 0.05 * st + 0.2 * WORKING * brought,
                 s.pop * 0.004 * MAGIC[culture] * (1.0 + s.magic.min(2.0)) * (1.0 + 0.5 * bl(B_COLLEGE)),
             ];
             let mut jobs = jobs;
@@ -358,7 +519,7 @@ impl State {
                 sk[j] += 0.06 * (target - sk[j]);
             }
             s.skill = Some(sk);
-            let harvest = s.food_prod / s.pop.max(1.0);
+            let harvest = s.food_prod / on_land.max(1.0);
             let arc = filled[6] / s.pop.max(1.0) * (0.6 + 0.8 * sk[6]);
             s.arcane = arc;
             let gifted = &town_gifts[i];
@@ -414,7 +575,7 @@ impl State {
             s.housing = Some(housing);
             let crowd = (s.pop / housing.max(1.0) - 1.0).max(0.0);
             s.crowded = crowd;
-            let food = (s.food_prod / s.pop.max(1.0)).clamp(0.5, 1.3);
+            let food = (s.food.max(s.food_prod) / s.pop.max(1.0)).clamp(0.5, 1.3);
             let mut line = SUBSIST * food.powf(-0.7) * (1.0 + 0.6 * crowd);
             if s.relief > year { line *= 0.9; }
             let mut poverty = 0.0;
@@ -450,46 +611,75 @@ impl State {
         }
     }
 
-    /// Settlers go out from towns grown big and rich enough, to good open land nearby (world.expand).
-    pub fn expand(&mut self) {
+    /// The best open site for a new town in reach of town `s`: land of its own landmass that no town holds or stands
+    /// near, good enough to feed a town. `fresh` are the sites taken since the map of distances was drawn.
+    fn open_site(&mut self, s: usize, fresh: &[(usize, usize)]) -> Option<(usize, usize)> {
         let (h, w) = (self.map.h as i64, self.map.w as i64);
-        let ids: Vec<usize> = (0..self.towns.len()).filter(|&t| self.towns[t].alive).collect();
-        for s in ids {
-            let (f, cu, pos, land) = (self.towns[s].realm, self.towns[s].culture, self.towns[s].pos, self.towns[s].landmass);
-            if self.towns[s].pop < SETTLE_AT[cu] || self.towns[s].wealth < 30.0 || self.rng.random() > 0.25 { continue; }
-            let angs: Vec<f64> = (0..60).map(|_| self.rng.uniform(0.0, 2.0 * std::f64::consts::PI)).collect();
-            let rads: Vec<f64> = (0..60).map(|_| self.rng.uniform(4.0, 10.0)).collect();
-            let mut cand = Vec::new();
-            for j in 0..60 {
-                let r = (pos.0 as f64 + rads[j] * angs[j].sin()).round() as i64;
-                let c = (pos.1 as f64 + rads[j] * angs[j].cos()).round() as i64;
-                if r < 1 || r >= h - 1 || c < 1 || c >= w - 1 { continue; }
-                let (r, c) = (r as usize, c as usize);
-                let t = self.map.terrain.at(r, c);
-                let o = self.owner.at(r, c);
-                let of = if o >= 0 { self.towns[o as usize].realm as i64 } else { -1 };
-                if t == OCEAN || (t == MOUNTAIN && cu != 2) || !(of == -1 || of == f as i64) || self.blocked.at(r, c)
-                    || self.map.landmass.at(r, c) != land { continue; }
-                cand.push((r, c));
-            }
-            if cand.is_empty() { continue; }
-            let mut best = (f64::MIN, 0usize);
-            for (j, &(r, c)) in cand.iter().enumerate() {
-                let mut score = 3.0 * self.map.mana.at(r, c);
-                for rr in r.saturating_sub(2)..(r + 3).min(self.map.h) {
-                    for cc in c.saturating_sub(2)..(c + 3).min(self.map.w) {
-                        score += FOOD[cu][self.map.terrain.at(rr, cc) as usize];
-                        if self.res_grid.at(rr, cc) >= 0 { score += 6.0; }
-                    }
+        let (cu, pos, land) = (self.towns[s].culture, self.towns[s].pos, self.towns[s].landmass);
+        let angs: Vec<f64> = (0..60).map(|_| self.rng.uniform(0.0, 2.0 * std::f64::consts::PI)).collect();
+        let rads: Vec<f64> = (0..60).map(|_| self.rng.uniform(4.0, SETTLE_REACH)).collect();
+        let mut cand = Vec::new();
+        for j in 0..60 {
+            let r = (pos.0 as f64 + rads[j] * angs[j].sin()).round() as i64;
+            let c = (pos.1 as f64 + rads[j] * angs[j].cos()).round() as i64;
+            if r < 1 || r >= h - 1 || c < 1 || c >= w - 1 { continue; }
+            let (r, c) = (r as usize, c as usize);
+            let t = self.map.terrain.at(r, c);
+            if t == OCEAN || (t == MOUNTAIN && cu != 2) || self.owner.at(r, c) >= 0 || self.blocked.at(r, c) || self.town_dist.at(r, c) < SPACING
+                || fresh.iter().any(|p| (p.0 as f64 - r as f64).hypot(p.1 as f64 - c as f64) < SPACING)
+                || self.map.landmass.at(r, c) != land { continue; }
+            cand.push((r, c));
+        }
+        let mut best = (f64::MIN, 0usize);
+        for (j, &(r, c)) in cand.iter().enumerate() {
+            let mut score = 3.0 * self.map.mana.at(r, c);
+            for rr in r.saturating_sub(2)..(r + 3).min(self.map.h) {
+                for cc in c.saturating_sub(2)..(c + 3).min(self.map.w) {
+                    score += FOOD[cu][self.map.terrain.at(rr, cc) as usize];
+                    if self.res_grid.at(rr, cc) >= 0 { score += 6.0; }
                 }
-                score += self.rng.random();
-                if score > best.0 { best = (score, j); }
             }
-            if best.0 < 18.0 { continue; }
-            let settlers = 0.3 * self.towns[s].pop;
+            score += self.rng.random();
+            if score > best.0 { best = (score, j); }
+        }
+        if cand.is_empty() || best.0 < 18.0 { None } else { Some(cand[best.1]) }
+    }
+
+    /// The homelands, before the first year: each seat sends its people out to villages on the open land about it,
+    /// three in ten at a time, until no town of it is large. The peoples begin settled, not as one camp each.
+    pub fn settle_homelands(&mut self) {
+        for _ in 0..HOME_ROUNDS {
+            self.town_distance();
+            self.compute_territory();
+            let mut fresh: Vec<(usize, usize)> = Vec::new();
+            for s in 0..self.towns.len() {
+                if self.towns[s].pop < HOME_MIN { continue; }
+                let Some(site) = self.open_site(s, &fresh) else { continue };
+                let settlers = SETTLERS * self.towns[s].pop;
+                self.towns[s].pop -= settlers;
+                self.add_town(self.towns[s].realm, site, settlers, false);
+                fresh.push(site);
+            }
+        }
+    }
+
+    /// Settlers go out from towns whose land is nearly full, to good open land in reach (world.expand).
+    pub fn expand(&mut self) {
+        let ids: Vec<usize> = (0..self.towns.len()).filter(|&t| self.towns[t].alive).collect();
+        // the sites taken this year: the map of distances to a town is a year old
+        let mut fresh: Vec<(usize, usize)> = Vec::new();
+        for s in ids {
+            let (f, cu) = (self.towns[s].realm, self.towns[s].culture);
+            // a town sends settlers out when its own land is nearly full, whatever its size: the people the seat's grain feeds
+            // are not counted against the land, and do not go
+            let on_land = (self.towns[s].pop - self.towns[s].seat_grain).max(1.0);
+            if on_land < HIVE_MIN * SETTLE_AT[cu] || self.towns[s].land_food > HIVE_AT * on_land || self.towns[s].wealth < 30.0 || self.rng.random() > 0.25 { continue; }
+            let Some(site) = self.open_site(s, &fresh) else { continue };
+            let settlers = SETTLERS * on_land;
             self.towns[s].pop -= settlers;
             self.towns[s].wealth -= 30.0;
-            let t = self.add_town(f, cand[best.1], settlers, false);
+            let t = self.add_town(f, site, settlers, false);
+            fresh.push(site);
             // the chronicle tells a people's first towns and every twenty-fifth (world.found_settlement)
             if self.founded_by.len() <= f { self.founded_by.resize(f + 1, 0); }
             self.founded_by[f] += 1;

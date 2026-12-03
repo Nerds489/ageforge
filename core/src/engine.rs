@@ -77,6 +77,7 @@ impl State {
         st.setup_ecology();
         st.place_ruins();
         st.place_capitals(8);
+        st.settle_homelands();
         st.compute_territory();
         st.grow_tables();
         st.found_guilds();

@@ -30,14 +30,14 @@ fn yardstick() -> Option<u64> {
     (least > 0).then_some(least)
 }
 
-/// Seed 3 at 120 x 68. Measured on the rules of version 4: the first century costs 5.3 yardsticks and the second 7.3,
-/// and at year 200 the world keeps 2,175 people living and dead, 2,414 chronicle entries, 2,177 items and 197 monsters.
+/// Seed 3 at 120 x 68. Measured on the rules of version 5: the first century costs 6.7 yardsticks and the second 7.0,
+/// and at year 200 the world keeps 2,433 people living and dead, 3,526 chronicle entries, 4,794 items and 107 monsters.
 const FIRST_CENTURY: f64 = 16.0;
-/// How much dearer the second century may be than the first (1.4 today). A world whose years slow down as its dead
+/// How much dearer the second century may be than the first (1.05 today). A world whose years slow down as its dead
 /// and its records pile up fails here long before a player waits minutes for a late century.
 const SECOND_OVER_FIRST: f64 = 2.5;
 /// The most a world of this seed and size may keep at year 200: about twice what it keeps today.
-const KEPT: [(&str, usize); 4] = [("people, living and dead", 4400), ("chronicle entries", 4800), ("items", 4400), ("monsters", 400)];
+const KEPT: [(&str, usize); 4] = [("people, living and dead", 4400), ("chronicle entries", 4800), ("items", 9600), ("monsters", 400)];
 
 #[test]
 fn two_centuries_stay_inside_their_budget() {
