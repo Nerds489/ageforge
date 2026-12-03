@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use world::goods::{G, GOODS};
 use world::lives::AMBITIONS;
 use world::people::{gene, Character, NONE};
 use world::power::level_of;
@@ -163,6 +164,126 @@ pub fn econ_rows(st: &State) -> Vec<Vec<String>> {
         ]);
     }
     rows
+}
+
+/// A price as the Trade tab shows it: gold for a thousand loads, so grain reads 3 and not 0.003.
+pub fn price(p: f64) -> String { if p <= 0.0 { "-".to_string() } else if p * 1000.0 >= 100.0 { commas(p * 1000.0, 0) } else { format!("{:.1}", p * 1000.0) } }
+
+/// How a price stands to the one before it: two marks for a fifth or more either way, one for a twentieth.
+fn mark(now: f64, then: f64) -> &'static str {
+    if now <= 0.0 || then <= 0.0 { return "" }
+    let r = now / then;
+    if r >= 1.2 { "^^" } else if r >= 1.05 { "^" } else if r <= 0.8 { "vv" } else if r <= 0.95 { "v" } else { "=" }
+}
+
+/// The line above the Trade tab's tables: the size of the network and what crossed it this year.
+pub fn trade_head(st: &State) -> String {
+    let t = &st.trade;
+    if t.markets.is_empty() { return "No market has opened yet: move the world forward a year.".to_string(); }
+    let people: f64 = t.markets.iter().map(|m| st.towns[m.town].pop.max(0.0)).sum();
+    format!("{} people in {} markets, joined by {} roads, {} harbours and {} sea lanes ({} shut by war, siege or blockade). Sold between towns this year: {} gold.",
+            commas(people, 0), commas(t.markets.len() as f64, 0), commas(t.links[0] as f64, 0), commas(t.links[1] as f64, 0), commas(t.links[2] as f64, 0), commas(t.links[3] as f64, 0), commas(t.value, 0))
+}
+
+/// The world's price of a good over its whole history, oldest first, as one line of blocks: the millennia, the
+/// centuries, the decades and the last years, each ring only where the finer ones do not reach.
+pub fn price_history(st: &State, g: usize, width: usize) -> String {
+    let t = &st.trade;
+    if t.hist.len() != 4 || g >= G { return String::new(); }
+    let mut v: Vec<f64> = vec![];
+    for (ring, every) in [(3usize, 1000i64), (2, 100), (1, 10), (0, 1)] {
+        // the years a finer ring already covers are left to it
+        let finer: i64 = match ring { 3 => 100 * t.hist[2].len() as i64, 2 => 10 * t.hist[1].len() as i64, 1 => t.hist[0].len() as i64, _ => 0 };
+        let n = t.hist[ring].len();
+        for (i, x) in t.hist[ring].iter().enumerate() {
+            let age = (n - 1 - i) as i64 * every + st.year.rem_euclid(every);
+            if ring == 0 || age >= finer { v.push(x.0[g]); }
+        }
+    }
+    if v.len() > width { v = v.split_off(v.len() - width); }
+    let most = v.iter().copied().fold(0.0, f64::max);
+    if most <= 0.0 { return String::new(); }
+    const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    v.iter().map(|&x| if x <= 0.0 { ' ' } else { BLOCKS[((x / most * 7.0).round() as usize).min(7)] }).collect()
+}
+
+/// The Trade tab's first table. With no good chosen: every good that is wanted or made, its price across the world
+/// and where it is cheapest and dearest. With one chosen: every town that has a price for it, the dearest first.
+pub fn goods_rows(st: &State, good: Option<usize>) -> Vec<Vec<String>> {
+    let t = &st.trade;
+    let town = |tn: usize| cut(&st.towns[tn].name, 22);
+    match good {
+        Some(g) if g < G => {
+            let mut at: Vec<&world::trade::Market> = t.markets.iter().filter(|m| m.price.0[g] > 0.0).collect();
+            at.sort_by(|a, b| b.price.0[g].total_cmp(&a.price.0[g]).then(a.town.cmp(&b.town)));
+            at.iter().take(600).map(|m| {
+                let from = m.from.get(g).copied().unwrap_or(NONE);
+                vec![town(m.town), cut(&realm_short(st, st.towns[m.town].realm), 22), price(m.price.0[g]), price(m.norm.0[g]), mark(m.price.0[g], m.norm.0[g]).to_string(),
+                     if m.demand.0[g] > 0.0 { format!("{:.1}", m.stock.0[g] / m.demand.0[g]) } else { "-".to_string() }, pct(m.supply.0[g]),
+                     if m.sold.0[g] > 0.0 { commas(m.sold.0[g], 0) } else { "-".to_string() }, if m.bought.0[g] > 0.0 { commas(m.bought.0[g], 0) } else { "-".to_string() },
+                     if from != NONE { town(from) } else { "-".to_string() }]
+            }).collect()
+        }
+        _ => {
+            let old = t.hist.first().and_then(|h| h.len().checked_sub(11).and_then(|i| h.get(i)));
+            (0..G).filter(|&g| t.want.0[g] > 0.0 || t.made.0[g] > 0.0).map(|g| {
+                let priced = || t.markets.iter().filter(move |m| m.price.0[g] > 0.0 && m.demand.0[g] > 0.0);
+                let low = priced().min_by(|a, b| a.price.0[g].total_cmp(&b.price.0[g]).then(a.town.cmp(&b.town)));
+                let high = priced().max_by(|a, b| a.price.0[g].total_cmp(&b.price.0[g]).then(b.town.cmp(&a.town)));
+                let chief = t.markets.iter().filter(|m| m.sold.0[g] > 0.0).max_by(|a, b| a.sold.0[g].total_cmp(&b.sold.0[g]).then(b.town.cmp(&a.town)));
+                let place = |m: Option<&world::trade::Market>| m.map(|m| format!("{} {}", town(m.town), price(m.price.0[g]))).unwrap_or_else(|| "-".to_string());
+                vec![GOODS[g].name.to_string(), GOODS[g].class.name().to_string(), price(t.world.0[g]), price(GOODS[g].base),
+                     old.map(|o| mark(t.world.0[g], o.0[g])).unwrap_or("").to_string(), place(low), place(high), commas(t.made.0[g], 0), commas(t.moved.0[g], 0),
+                     if t.want.0[g] > 0.0 { pct((t.used.0[g] / t.want.0[g]).min(1.0)) } else { "-".to_string() }, chief.map(|m| town(m.town)).unwrap_or_else(|| "-".to_string())]
+            }).collect()
+        }
+    }
+}
+
+/// The headers of `goods_rows` and their widths, for the same choice of good.
+pub fn goods_head(good: Option<usize>) -> (&'static [&'static str], &'static [u16]) {
+    match good {
+        Some(_) => (&["Town", "Realm", "Price", "Its norm", "", "Years held", "Supplied", "Sold", "Bought", "Buys from"], &[24, 24, 9, 9, 3, 11, 9, 9, 9, 24]),
+        None => (&["Good", "Kind", "Price", "Base", "10y", "Cheapest at", "Dearest at", "Made", "Sold on", "Supplied", "Chief seller"], &[16, 10, 9, 9, 4, 32, 32, 10, 10, 9, 24]),
+    }
+}
+
+/// The busiest lanes of the year, of one good or of all.
+pub fn lane_rows(st: &State, good: Option<usize>) -> Vec<Vec<String>> {
+    st.trade.lanes.iter().filter(|l| good.is_none_or(|g| l.good as usize == g)).filter(|l| l.from < st.towns.len() && l.to < st.towns.len() && (l.good as usize) < G).map(|l| {
+        let by = if l.sea >= 0 { format!("{}, {}", st.map.sea_names.iter().find(|x| x.0 as i32 == l.sea).map(|x| x.1.as_str()).unwrap_or("the open sea"), count_links(l.links)) }
+                 else { format!("road, {}", count_links(l.links)) };
+        vec![cut(&st.towns[l.from].name, 22), cut(&st.towns[l.to].name, 22), cut(&by, 34), GOODS[l.good as usize].name.to_string(), commas(l.loads, 0), format!("{:.1}", l.value),
+             if l.toll > 0.0 { format!("{:.2}", l.toll) } else { "-".to_string() }, if l.lost > 0.0 { pct(l.lost) } else { "-".to_string() }]
+    }).collect()
+}
+
+/// A balance of trade, signed, and nought without a sign.
+pub fn balance(x: f64) -> String { if x.abs() < 0.05 { "0.0".to_string() } else { format!("{x:+.1}") } }
+
+fn count_links(n: u8) -> String { if n == 1 { "1 link".to_string() } else { format!("{n} links") } }
+
+/// The goods a realm's seat goes without: the strategic ones it wants and is not supplied with.
+pub fn lacks(st: &State, k: usize) -> Vec<&'static str> {
+    let Some(r) = st.realm_trade(k) else { return vec![] };
+    let cap = st.capital_of(k);
+    let Some(m) = (cap != NONE).then(|| st.market_of(cap)).flatten() else { return vec![] };
+    // only what is to be had somewhere: a good no one in the world makes is no one's lack
+    (0..G).filter(|&g| world::goods::strategic(g) && st.trade.made.0[g] > 0.0 && m.demand.0[g] > 0.0 && r.supplied & (1 << g) == 0).map(|g| GOODS[g].name).collect()
+}
+
+/// What each realm's towns sold to and bought from towns of other realms this year, the busiest first.
+pub fn trade_rows(st: &State) -> Vec<Vec<String>> {
+    let t = &st.trade;
+    let mut order: Vec<&world::trade::RealmTrade> = t.realms.iter().filter(|r| r.realm < st.realms.len()).collect();
+    order.sort_by(|a, b| (b.exports + b.imports).total_cmp(&(a.exports + a.imports)).then(a.realm.cmp(&b.realm)));
+    order.iter().map(|r| {
+        let chief = |v: &world::goods::Goods| (0..G).filter(|&g| v.0[g] > 0.0).max_by(|&a, &b| (v.0[a] * t.world.0[a]).total_cmp(&(v.0[b] * t.world.0[b])).then(b.cmp(&a)))
+            .map(|g| GOODS[g].name.to_string()).unwrap_or_else(|| "-".to_string());
+        let lacks = lacks(st, r.realm);
+        vec![cut(&st.realms[r.realm].name, 38), format!("{:.1}", r.exports), format!("{:.1}", r.imports), balance(r.exports - r.imports), format!("{:.2}", r.customs),
+             format!("{:.2}", r.freight), chief(&r.sold), chief(&r.bought), if lacks.is_empty() { "-".to_string() } else { lacks.join(", ") }]
+    }).collect()
 }
 
 /// The classes and assets table: three rows for each of the twelve largest economies.
@@ -420,6 +541,8 @@ pub fn sheet(st: &State, cid: usize) -> String {
         match c.ambition_met { Some(y) => format!("{phrase}; fulfilled in year {y}"), None => phrase.to_string() }
     };
     lines.push(format!("- **Ambition:** {ambition}"));
+    // why: what their people's mind saw of them (told in full on their page)
+    if let Some(e) = st.explain(world::explain::MindOf::Person(cid)) { lines.push(format!("- **Why that ambition:** {}", e.summary)); }
     lines.push(String::new());
 
     let mut life = format!("Born in year {}", c.born);
@@ -442,6 +565,8 @@ pub fn sheet(st: &State, cid: usize) -> String {
         lines.push("- **Battle arts:** a lost art".to_string());
     }
     if let (Some(s), true) = (c.seal, c.hero) { lines.push(format!("- **Wardens' Hall:** {}", SEALS[s.min(6)])); }
+    // what their guild's mind would have a living hero do this year (told in full on their page)
+    if let Some(e) = st.explain(world::explain::MindOf::Hero(cid)) { lines.push(format!("- **Guild's counsel:** {}", e.summary)); }
     if c.alive {
         let nw = net_worth(st, cid);
         let rank = if nw > 30.0 || c.ruled.is_some() || !c.lordships.is_empty() { "upper" } else if nw > 3.0 || c.profession.is_some() { "middle" } else { "lower" };

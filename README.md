@@ -67,6 +67,10 @@ its people can spare.
 - **Coin:** coin is gold, from mines and trade surpluses. A crown that overspends borrows, raises taxes, seizes the
   merchants' gold or defaults.
 - **Trade:** it grows from border markets to coastal shipping to a world market.
+- **Markets:** every town is a market for twenty-seven goods, from grain, salt and timber to silk, mana crystals
+  and dragonbone. Each has a price in every town. A town short of a good sends for it along roads and sea lanes
+  to the cheapest seller it has heard of, as far as eight links away, and wars, sieges, blockades, pirates and
+  tolls stand in the way. For now the markets are kept and shown but change nothing else in the world.
 - **Rule:** rulers manage all of it through stewards, buildings, court officers and poor relief, and a realm that is
   badly run pays for it.
 
@@ -113,13 +117,17 @@ seventy and runs in families.
 swear as it dies to come back, and then returns in every age. It stays until a blade sworn against it, a child born
 with the Oath-Scar and a seer of the royal blood put it down again.
 
-**Minds that learn.** Small neural networks lean the world's choices, and they learn from what happens.
+**Minds.** Small neural networks lean the world's choices. Each is shown a situation and answers with how much it
+favours each thing it could do.
 - **Heroes' guilds:** each people's guild learns what each deed is worth from what its heroes earned.
 - **Ruling houses:** each house carries a doctrine on relief, taxes, saving, war, peace, its council and its
-  marriages.
+  marriages. It never learns; it is inherited.
   - A reign hands the doctrine on a little changed, and a cadet branch carries a changed copy away.
   - Houses that rule badly lose their thrones, so the doctrines that last are the ones that kept them.
 - **Peoples:** each people's ambitions shift towards the ones its young actually reach.
+- **In plain words:** every mind says what it sees, what it leans towards and why, and what it has learnt. A house's
+  page tells its mind, a realm's page how its ruling house leans this year, and a person's page why they hold their
+  ambition and what their guild would have them do.
 
 ---
 
@@ -139,6 +147,10 @@ the keyboard.
 | `Space` | run with no end set, until something you have chosen to stop for happens; `Space` again stops it |
 | `Esc` | stop a run at the end of the current year |
 | `n` | choose what stops a watched run |
+| `-` / `+` (or `=`) | slow time down or speed it up: full speed, 20, 10, 4 or 2 years a second, a year a second, a year every 2 seconds or every 5 |
+
+The pace can change while years run, and the status bar shows it when time runs slower than full speed. It changes only
+how long you wait: a world grows the same years at any pace.
 
 While years run, the news desk's vital signs update every year and the newest headline shows beside the progress
 bar. When `Space` stops a run by itself, it says why. You can stop a watched run when:
@@ -184,7 +196,12 @@ A mouse works too. Click a row to put the cursor on it, and click it again to op
 | **Tracked** | the life story of everyone you track |
 | **Map** | the world, its realms and its towns |
 | **Books** | the books the world has written about itself (see below) |
-| **Minds** | what the guilds, the ruling houses and the peoples have learnt |
+| **Minds** | each guild, ruling house and people: what it sees, what it leans towards and why, what it has learnt |
+| **Trade** | every good's price, where it is cheapest and dearest, the busiest lanes, and what each realm sells, buys and lacks |
+
+On the **Trade** tab, choose a good at the top left to see every town's price for it, the lanes it travels and its
+price through the ages. The **Map** tab then marks the towns that sell it (`$`) and the towns that go without (`!`).
+A town's page has a **MARKET** section and a realm's a **TRADE** section.
 
 ### Pages
 
@@ -264,7 +281,7 @@ its chronicle tells.
 
 ### The books
 
-Every world writes eighteen books:
+Every world writes nineteen books:
 
 | Book | Tells |
 |---|---|
@@ -284,7 +301,8 @@ Every world writes eighteen books:
 | `dungeons.md` | the dungeons and their bosses |
 | `seas.md` | fleets, colonies and the sea |
 | `pirates.md` | the pirates and their careers |
-| `minds.md` | what the minds have learnt |
+| `trade.md` | the goods and their prices through the ages, the busiest lanes, the great markets and each realm's trade |
+| `minds.md` | the minds in plain words: what each sees, leans towards and has learnt |
 | `calibration.md` | the world's numbers beside the historical record |
 
 **A world remembers a thousand years.** A world can run for many thousands of years, and it cannot keep everyone
@@ -366,7 +384,7 @@ The tests check that:
   or across two.
 - **Snapshots:** a world reopened from its snapshot and run on is the same, byte for byte, as one that was never
   closed. The snapshot's layout is pinned, so changing it without a new format number fails.
-- **Books:** the eighteen books of a short world are pinned by hash under the rules version, so any change to what a
+- **Books:** the nineteen books of a short world are pinned by hash under the rules version, so any change to what a
   world writes is caught and named.
 - **Golden fingerprint:** one fingerprint of a whole world's history is pinned under the rules version.
 - **God mode:** hundreds of malformed acts cannot bring a world down, and hundreds of well-formed ones give the same
@@ -376,7 +394,9 @@ The tests check that:
   year in test builds. A small world runs a millennium with every number finite.
 - **History:** three full-size worlds stay inside the calibration ranges.
 - **Speed:** a century of processor time is held to a budget measured against fixed arithmetic on the same thread,
-  so the test does not depend on how busy the machine is.
+  so the test does not depend on how busy the machine is. The markets are held to a share of the year the same way.
+- **Markets:** no load is made from nothing or lost, the markets are bounded by the living towns, prices hold still
+  in a still world and rise beyond a shut road, and a world grown with the markets asleep is the same world.
 - **Interface:** every screen draws at twelve window sizes, from 0 x 0 up.
 
 **Changing the rules.** A change to what the world does raises `RULES_VERSION` in `core/src/lib.rs`, then re-stores
@@ -417,6 +437,7 @@ python3 tools/reference_check.py --seeds 1 4 7 --years 300 --out realm_run/refer
 | `core/src/snapshot.rs` | the snapshot format |
 | `core/src/godmode.rs` | the acts of the gods |
 | `core/src/mind.rs`, `minds.rs` | the small neural network, and the houses' and peoples' minds built on it |
+| `core/src/explain.rs` | any mind told in words: `State::explain(MindOf::...)`; it reads and never draws |
 | `core/src/<system>.rs` | one module per system: `climate`, `economy`, `stewardship`, `populace`, `dynasty`, `titles`, `civics`, `governance`, `war`, `sea`, `court`, `heart`, `opinion`, `crafts`, `society`, `power`, `monsters`, `ecology`, `heroes`, `wardens`, `legends`, `beasts`, `tongues`, `shinobi`, `works`, `lives` |
 | `core/src/tables.rs` | data tables generated by `core/gen_tables.py`; regenerate rather than edit |
 | `game/` | the game (binary `ageforge`) |

@@ -240,6 +240,9 @@ impl State {
             for &(t, w) in &want { self.towns[t].food += moved * w / need; }
             self.grain_moved += moved;
         }
+        // the markets' year (`trade`): it reads what the towns hold now, after the carts and before they eat, and for
+        // now it changes nothing here
+        { let t = std::time::Instant::now(); self.goods_year(res); self.sub_tick("land: markets", t); }
         // 4. eat, store, and count the cost
         let mut famine_towns = Vec::new();
         for &i in &live {

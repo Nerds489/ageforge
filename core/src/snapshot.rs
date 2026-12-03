@@ -23,7 +23,7 @@ use crate::grid::Grid;
 use crate::state::State;
 
 /// The layout a snapshot is written in. Raise it with every change to the lists at the foot of this file.
-pub const SNAPSHOT_FORMAT: u32 = 3;
+pub const SNAPSHOT_FORMAT: u32 = 4;
 /// The oldest layout this build still reads.
 pub const MIN_FORMAT: u32 = 1;
 
@@ -53,10 +53,8 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    /// A reader over bare bytes, as if inside a snapshot of the given format.
-    #[cfg(test)]
-    pub(crate) fn for_test(b: &'a [u8], format: u32) -> Reader<'a> { Reader { b, at: 0, format } }
-
+    /// A reader over bytes written in `format`, for a value written on its own (the tests of a hand-written `Snap`).
+    pub fn over(b: &'a [u8], format: u32) -> Reader<'a> { Reader { b, at: 0, format } }
     #[inline]
     fn take(&mut self, n: usize) -> Result<&'a [u8], Bad> {
         let end = self.at.checked_add(n).filter(|&e| e <= self.b.len()).ok_or(Bad)?;
@@ -370,14 +368,14 @@ snap_structs! {
         battles_fought, battle_sides, sieges_won, people_peak, recent_decl, avenge_goal, items, monsters,
         guilds_soc, eco, town_dist, pop_log, sovereign_line, calamity_log, last_cal, gates, gate_history, dungeon_log,
         slain, god_harvest, hero_guilds, acted, people_tier, world_tier, tier_events, rites, hall, myths,
-        curses, cycles, materials, watch, corrupted, scar (since 3 = Grid::new(0, 0, -1)), books, ledger, tx, phase_times [skip vec![]], living,
+        curses, cycles, materials, watch, corrupted, scar (since 4 = Grid::new(0, 0, -1)), books, ledger, tx, phase_times [skip vec![]], living,
         deep_sea, works, monument_works, tribes, concord, concord_next, concord_waiting_child, concord_line,
         clans, clan_rivalry, clan_war, clan_truce, first_clan, havens, pirates, pirate_king, pirate_kings,
         piracy, sea_terror, naval_battles, dragon_riders, merges, religions, item_names, greatest,
         stats_defaults, stats_forced, mined, bankruptcies, risings, epidemics, last_pandemic, last_plague, log,
         log_kind, climate, blight, cultures, famines, migrants, grain_moved, mind_rng, policy, ambition_minds,
-        doctrine_turns, founded_by, realm_towns, realm_towns_partial,
-        memory_years (since 3 = crate::memory::HORIZON), forgotten (since 3 = Default::default())
+        doctrine_turns, founded_by, realm_towns, realm_towns_partial, trade (since 3 = Default::default()),
+        memory_years (since 4 = crate::memory::HORIZON), forgotten (since 4 = Default::default())
     }
     crate::memory::Forgotten {
         people, things, entries, minor, kinds, records
@@ -424,6 +422,22 @@ snap_structs! {
     crate::monsters::Gates {
         open, start, end, lord, lord_name, opener, count
     }
+    crate::trade::Market {
+        town, stock, price, demand, norm, supply, sold, bought, from, through, told
+    }
+    crate::trade::SeaMarket {
+        sea, price
+    }
+    crate::trade::Lane {
+        from, to, good, links, sea, loads, value, toll, lost
+    }
+    crate::trade::RealmTrade {
+        realm, sold, bought, exports, imports, customs, freight, supplied
+    }
+    crate::trade::Trade {
+        markets, seas, lanes, realms, world, want, made, used, moved, spoiled, lost, dropped, value, hist, links, closed,
+        asleep [skip false], chart [skip None], lie [skip Default::default()], work [skip Default::default()]
+    }
     crate::people::Character {
         id, name, people, realm, female, born, house, father, mother, spouse, children, genetic, latent,
         personality, attrs, prowess, talent, life, classes, level, xp, hp, renown, branch, capstones,
@@ -448,7 +462,7 @@ snap_structs! {
         jobless, farm_fill, labour_short, skill, arcane, labour_value, income, housing, crowded, stock, cls,
         poverty, econ_mood, bld, relief, coin, garrison, trade_gain, real_income, bullion, burghers, mood_p,
         mood_b, rising, rallied, immune, sick_now, crime, duchy, faith, lord, occupied_by, trade, guard, threat,
-        raided, raided_by, raided_year, game, curse_mult, colony, metropole, land_value, seat_grain (since 2 = 0.0), land_food (since 2 = 0.0), fell (since 3 = 0)
+        raided, raided_by, raided_year, game, curse_mult, colony, metropole, land_value, seat_grain (since 2 = 0.0), land_food (since 2 = 0.0), fell (since 4 = 0)
     }
     crate::people::Epidemic {
         name, start, fatality, spread, great, deaths, at_risk, wave, first, again, towns, front, end

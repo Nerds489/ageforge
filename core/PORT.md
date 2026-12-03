@@ -186,12 +186,25 @@ Systems added after the port live only in the Rust world; the Python engine has 
 - `lives.rs`: origins, ambitions and life stories.
 - `mind.rs` and `minds.rs` (rules 3): the guilds' Q-networks, the houses' doctrines and the peoples' ambition
   minds. They draw only on `State::mind_rng`, a generator of their own, so the size of a network never reshuffles
-  the rest of a world. A house mind's policy weights are pulled 0.6% toward zero at each change, so a long line of
-  minds keeps its spread instead of walking out to doctrines pinned at the ends of their range. An ambition not yet
+  the rest of a world: the networks' first weights, every change to a house's mind, and a guild's choice to try a
+  deed at random. Two choices beside the networks still draw on the world's `rng`, as they did before there were
+  networks: picking an ambition from the weights a people's mind gives (`lives::choose_ambition`) and a guild's
+  pick of a skill branch (`heroes::pick_branch`). A house mind's policy weights are pulled 0.6% towards zero at each
+  change, so a long line of minds keeps its spread instead of walking out to doctrines pinned at the ends of their
+  range. An ambition not yet
   reached counts as unmet when its holder dies, and glory is reached at 400 renown (it was 1,500, which almost no one
   ever had). A lesson is taught on what the choice saw (kept on the character as `ambition_seen`); an ambition held
-  at its floor can still be lifted, each step is clipped, and each lesson pulls the mind 0.2% back toward its seeded
+  at its floor can still be lifted, each step is clipped, and each lesson pulls the mind 0.2% back towards its seeded
   table, so the easiest ambition leads (21-42% of choices over 2,000 years) without crowding out the rest.
+- `explain.rs`: any mind told in words. `State::explain(MindOf::House(h))` and its five siblings (`Realm`, `Guild`,
+  `Hero`, `People`, `Person`) answer with an `Explanation`: what the mind sees, its leanings strongest first, what
+  it chose, why, and what it has learnt. A reason is found by asking the network again with one thing it sees put
+  back to the ordinary. The module only reads: it takes no `&mut`, draws on neither generator, and the snapshot of
+  a world is the same bytes before and after (`tests/world.rs`). The numbers a house's leaning moves (the bars for
+  relief, tax relief and thrift, the weight of forced loans, the chances of war and peace) are constants in
+  `minds.rs`, read by `stewardship.rs` and `war.rs` and told by `explain.rs`, so what a player is told is what the
+  rules do. Field names of `Mlp`, `HouseMind`, `AmbitionMind` and `HeroGuild` are part of the snapshot layout and
+  are not to be renamed without raising `SNAPSHOT_FORMAT`.
 - Crown finance (rules 3): a default is a settlement that leaves half the debt and costs the towns' coin, the
   lenders remember for 25 years, austerity strips the court and pays off regiments, a crisis surtax compounds, and
   monuments, indemnities and dragon tribute are bounded by credit. The Python twin keeps the old rules.
@@ -217,6 +230,18 @@ Systems added after the port live only in the Rust world; the Python engine has 
   until no town of it is large. On 12 seeds over 300 years
   every median sits in its historical range: growth 0.37-0.57% a year, food per head 0.985, 4.9% of people in towns of
   over 10,000. The Python twin keeps the old rules, so the reference check reports these measures as changed.
+
+- Markets (`goods.rs`, `trade.rs`; rules 5 still, snapshot format 3): every living town is a market for 27 goods
+  (`goods::GOODS`: a table of this crate's own, not generated from the Python data). Each year a seller asks its
+  price, word of what a good would cost landed is told four times along the open roads, quays and sea lanes, and
+  each town short of a good buys from the cheapest seller it has heard of, up to eight links away, over two
+  seasons. A seller is priced on its own want and the want of every town that sent to it, and prices move a third
+  of the way to the year's each year. **The markets are dark:** they are called from `town_year` after the realm's
+  carts and before the towns eat, they draw no random number and they write only `State.trade`, so the golden
+  fingerprint did not move and the rules version did not rise. Each effect on the world (money, strategic supply,
+  food, comforts, coin, the chronicle, leagues, plague along the lanes) is to be a rules version of its own.
+  Trade is built in Rust only, by the operator's decision of 3 December 2026: the Python twin has no markets and
+  is not to be given them, so the reference check has nothing to set these beside.
 
 ## Python bugs found while porting
 

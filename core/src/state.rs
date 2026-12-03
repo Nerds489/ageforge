@@ -138,6 +138,8 @@ pub struct State {
     pub realm_towns: Vec<Vec<usize>>,
     /// Set if a town was ever given a realm id the index cannot hold; the lookups then walk every town, as before.
     pub realm_towns_partial: bool,
+    /// The markets (`trade`): every living town's stock and price of each good, and the year's flows.
+    pub trade: crate::trade::Trade,
     /// How long the dead and the lost are remembered, in years (`memory.rs`); 0 for a world that forgets nothing.
     pub memory_years: i64,
     /// How much has been forgotten, so the totals of a long world still count it.

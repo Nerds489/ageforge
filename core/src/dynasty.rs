@@ -259,9 +259,9 @@ impl State {
         let y = self.year;
         let mut best = NONE;
         let mut best_r = f64::MIN;
-        // what the house weighs in a match (minds::MATCH_FEATURES): renown alone until its mind says otherwise
+        // what the house weighs in a match (minds::MATCH_FEATURES): renown alone until its mind drifts otherwise
         let ch = self.chars[c].house;
-        let mw = self.houses.get(ch).and_then(|h| h.mind.as_ref()).map(|m| m.matches).unwrap_or([1.0, 0.0, 0.0, 0.0]);
+        let mw = self.houses.get(ch).and_then(|h| h.mind.as_ref()).map(|m| m.matches).unwrap_or(crate::minds::MATCH_START);
         for &o in pool {
             let (oc, cc) = (&self.chars[o], &self.chars[c]);
             if oc.alive && oc.spouse == NONE && oc.female != cc.female && oc.adult(y) && !oc.undead && o != c

@@ -147,7 +147,7 @@ impl<T: Shade> IndexMut<usize> for Roll<T> {
     }
 }
 
-/// Written as how many were ever entered, then each kept entry with its id. A snapshot from before layout 3 holds a
+/// Written as how many were ever entered, then each kept entry with its id. A snapshot from before layout 4 holds a
 /// plain list, every entry kept.
 impl<T: Shade + Snap> Snap for Roll<T> {
     fn put(&self, w: &mut Vec<u8>) {
@@ -157,7 +157,7 @@ impl<T: Shade + Snap> Snap for Roll<T> {
     }
     fn get(r: &mut Reader) -> Result<Self, Bad> {
         let mut roll = Roll::new();
-        if r.format < 3 {
+        if r.format < 4 {
             let all = Vec::<T>::get(r)?;
             for x in all { roll.push(x); }
             return Ok(roll);
@@ -239,7 +239,7 @@ mod tests {
         for i in 0..8000 { if i % 911 != 0 { r.forget(i); } }
         let mut settled = vec![];
         r.put(&mut settled);
-        let mut rd = Reader::for_test(&settled, 3);
+        let mut rd = Reader::over(&settled, 4);
         let back = <Roll<N> as Snap>::get(&mut rd).ok().unwrap();
         assert_eq!((back.len(), back.count()), (r.len(), r.count()));
         assert!(r.ids().eq(back.ids()));
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(settled, after);
         let mut old = vec![];
         vec![N(1), N(2), N(3)].put(&mut old);
-        let mut rd = Reader::for_test(&old, 2);
+        let mut rd = Reader::over(&old, 2);
         let from_list = <Roll<N> as Snap>::get(&mut rd).ok().unwrap();
         assert_eq!((from_list.len(), from_list.count(), from_list[2].clone()), (3, 3, N(3)));
     }

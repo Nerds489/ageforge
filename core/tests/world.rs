@@ -300,3 +300,56 @@ fn a_world_that_does_not_hold_together_is_caught() {
         assert!(e.contains(says), "expected a word about `{says}`, got: {e}");
     }
 }
+
+/// Every mind of a grown world can be explained in words, each explanation leads with what the mind leans to most,
+/// the same seed tells the same, and asking changes nothing: the world's snapshot is the same bytes before and after.
+#[test]
+fn every_mind_explains_itself_and_asking_changes_nothing() {
+    use _core::explain::{MindKind, MindOf};
+    let st = world(7, 120);
+    let before = st.to_snapshot("");
+    let mut asked = vec![];
+    for p in 0..st.hero_guilds.len() { asked.push(MindOf::Guild(p)); }
+    for p in 0..st.ambition_minds.len() { asked.push(MindOf::People(p)); }
+    for h in 0..st.houses.len() { asked.push(MindOf::House(h)); }
+    for k in 0..st.realms.len() { asked.push(MindOf::Realm(k)); }
+    for c in 0..st.chars.len() { asked.push(MindOf::Person(c)); asked.push(MindOf::Hero(c)); }
+    let told: Vec<_> = asked.iter().filter_map(|&of| st.explain(of).map(|e| (of, e))).collect();
+    let count = |f: fn(&MindOf) -> bool| told.iter().filter(|t| f(&t.0)).count();
+    // every mind there is answers, and nothing else does
+    assert_eq!(count(|of| matches!(of, MindOf::Guild(_))), 4);
+    assert_eq!(count(|of| matches!(of, MindOf::People(_))), 4);
+    assert_eq!(count(|of| matches!(of, MindOf::House(_))), st.houses.iter().filter(|h| h.mind.is_some()).count());
+    assert_eq!(count(|of| matches!(of, MindOf::Realm(_))), (0..st.realms.len()).filter(|&k| st.active(k) && st.houses.get(st.chars[st.realms[k].ruler].house).is_some_and(|h| h.mind.is_some())).count());
+    assert_eq!(count(|of| matches!(of, MindOf::Person(_))), st.chars.iter().filter(|c| !c.ambition.is_empty() && c.ambition_seen != 0).count());
+    assert!(count(|of| matches!(of, MindOf::Realm(_))) > 0 && count(|of| matches!(of, MindOf::Person(_))) > 100 && count(|of| matches!(of, MindOf::Hero(_))) > 0);
+    assert_eq!((st.explain(MindOf::House(usize::MAX)), st.explain(MindOf::Realm(usize::MAX)), st.explain(MindOf::Hero(usize::MAX)), st.explain(MindOf::Guild(9))), (None, None, None, None));
+    for (of, e) in &told {
+        let top = e.top().unwrap_or_else(|| panic!("{of:?} leans to nothing"));
+        for (part, text) in [("owner", &e.owner), ("summary", &e.summary), ("what", &e.what), ("sees", &e.sees), ("leans", &e.leans), ("top", &top.words)] {
+            assert!(!text.is_empty() && !text.contains("NaN") && !text.contains("  "), "{of:?}: its {part} reads {text:?}");
+        }
+        assert!(e.lines().len() >= 2 && e.lines().iter().all(|l| l.starts_with("- **") && l.ends_with('.')), "{of:?}: {:?}", e.lines());
+        // strongest first: a house by the size of its lean either way, a guild by worth, a people by chance
+        for pair in e.leanings.windows(2) {
+            let (a, b) = if e.kind == MindKind::House { (pair[0].strength.abs(), pair[1].strength.abs()) } else { (pair[0].strength, pair[1].strength) };
+            assert!(a.is_finite() && b.is_finite() && a >= b, "{of:?}: {} before {}", pair[0].name, pair[1].name);
+        }
+        if e.kind == MindKind::House { assert!(e.leanings.len() == 6 && top.strength.abs() <= 1.0, "{of:?}"); }
+        if let MindOf::Person(c) = of {
+            // the ambition they hold is among the leanings, and the chances are shares of one whole
+            assert!(e.leanings.iter().any(|l| l.name == st.chars[*c].ambition), "{of:?} holds {} and is told {:?}", st.chars[*c].ambition, e.leans);
+            assert!((e.leanings.iter().map(|l| l.strength).sum::<f64>() - 1.0).abs() < 1e-9, "{of:?}");
+        }
+        if let MindOf::Realm(k) = of {
+            // what is told is what the house's mind answers to what it sees of the realm
+            let m = st.houses[st.chars[st.realms[*k].ruler].house].mind.as_ref().unwrap();
+            let now = m.read(&st.policy_inputs(*k, st.mean_army()));
+            let p = _core::minds::POLICY.iter().position(|n| *n == top.name).unwrap();
+            assert_eq!(top.strength, now[p], "{of:?}");
+        }
+    }
+    assert!(st.to_snapshot("") == before, "explaining the minds changed the world");
+    let again = world(7, 120);
+    for (of, e) in &told { assert_eq!(again.explain(*of).as_ref(), Some(e), "{of:?} is told differently by a second world of the same seed"); }
+}
