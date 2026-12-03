@@ -26,6 +26,8 @@ fn fingerprint(st: &State) -> Vec<u64> {
     for g in &st.hero_guilds { for w in &g.net.w { eat(&w.to_bits().to_le_bytes()); } }
     for house in &st.houses { if let Some(m) = &house.mind { for w in &m.policy.w { eat(&w.to_bits().to_le_bytes()); } } }
     for m in &st.ambition_minds { for w in m.lin.w.iter().chain(m.deep.w.iter()) { eat(&w.to_bits().to_le_bytes()); } }
+    for k in &st.realms { eat(&k.gold.to_bits().to_le_bytes()); eat(&[k.extinct as u8]); }
+    for c in &st.chars { eat(&[c.alive as u8]); eat(&c.level.to_le_bytes()); eat(&c.realm.to_le_bytes()); }
     f.push(h);
     f
 }
@@ -35,6 +37,25 @@ fn a_seed_grows_one_world() {
     let (a, b) = (world(3, 25), world(3, 25));
     assert_eq!(fingerprint(&a), fingerprint(&b));
     assert_ne!(fingerprint(&a), fingerprint(&world(4, 25)));
+}
+
+/// The fingerprint of seed 3 at year 40 under the rules `RULES_VERSION` names. The other determinism checks compare
+/// two runs of one build, which a rule change passes; this one compares against a stored value, so a change that
+/// alters how worlds grow without raising `RULES_VERSION` fails here instead of silently rewriting players' saved
+/// worlds. When the rules change on purpose: raise `RULES_VERSION` and put the new fingerprint (printed on failure)
+/// here with it.
+const GOLDEN: (i64, [u64; 6]) = (3, [40, 382, 14, 15, 400, 15353692029840515938]);
+
+#[test]
+fn the_rules_version_names_the_world_it_grows() {
+    let got = fingerprint(&world(3, 40));
+    if _core::RULES_VERSION != GOLDEN.0 {
+        panic!("RULES_VERSION is {} but the stored fingerprint is for rules {}: store this world's fingerprint with the new version: {got:?}",
+               _core::RULES_VERSION, GOLDEN.0);
+    }
+    assert_eq!(got.as_slice(), GOLDEN.1.as_slice(),
+               "seed 3 grows a different world under rules {}: if the rules changed on purpose, raise RULES_VERSION and store {got:?}",
+               GOLDEN.0);
 }
 
 #[test]

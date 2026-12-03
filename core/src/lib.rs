@@ -1,9 +1,15 @@
 //! The Realm of Ages world. `engine` founds and runs it; the game (`game/`) plays it; with the `python` feature it is
 //! also the Python extension `realm_of_ages._core`, which the reference engine's checks use.
 //!
-//! Every function here has a Python twin it must agree with exactly; the differential tests run both from the
-//! same world and compare. Random numbers come from `rng::Pcg64`, the same generator NumPy's `default_rng` uses,
-//! with its state passed in and handed back, so a system can move across without changing the world's history.
+//! Most systems have a Python twin in `realm_of_ages/`, and `tools/reference_check.py` compares the two engines'
+//! statistics over several seeds (`PORT.md` lists the systems that exist only here). Random numbers come from
+//! `rng::Pcg64`, the same generator NumPy's PCG64 uses, seeded the same way (`tests/rng.rs` holds known answers).
+
+/// The version of the rules a world grows under. A save records it, and a build refuses to replay a world grown
+/// under other rules, because the replay would grow a different history. Anything that changes how a seed grows
+/// (a rule, a number, the order or count of random draws) changes the world, so it must raise this number;
+/// `tests/world.rs` holds the fingerprint of a world for this version and fails when the two disagree.
+pub const RULES_VERSION: i64 = 3;
 
 #[cfg(feature = "python")]
 use numpy::{PyArray2, PyReadonlyArray1, PyReadonlyArray2, IntoPyArray};

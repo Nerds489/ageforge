@@ -20,7 +20,7 @@ use crate::events::classify;
 
 /// The version of the world's rules. A world saved under other rules would replay into a different world from the
 /// one its chronicle describes, so it is not opened: its books and maps stay readable in its folder.
-pub const RULES_VERSION: i64 = 3;
+pub const RULES_VERSION: i64 = world::RULES_VERSION;
 
 /// How often a run in progress writes its record, so a crash or a kill loses at most this much.
 const SAVE_EVERY: Duration = Duration::from_secs(2);

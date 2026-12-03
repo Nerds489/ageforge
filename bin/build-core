@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build the Python extension of the world (realm_of_ages._core), which the reference engine's checks use.
-# Needs Rust 1.80+ (rustup). The game itself is bin/build-game.
+# Needs Rust 1.80+ (rustup). The game itself builds and opens with bin/realm-tui.
 set -e
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"

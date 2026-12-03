@@ -1,11 +1,13 @@
 # The Rust engine
 
-Python keeps the terminal game (the TUI), the maps and the books. Rust takes the world: its state and every rule
-that changes it, year by year.
+The game is all Rust: `core/` is the world (its state and every rule that changes it, year by year) and `game/` is
+the terminal game, the maps and the books. The original Python engine in `realm_of_ages/` stays as a reference, and
+`tools/reference_check.py` compares the two engines' statistics. The history below records how the port was done:
+the interface it describes is the one the Python engine used while it still ran the game.
 
-## Architecture
+## Architecture (during the port)
 
-- `core/` builds the Python extension `realm_of_ages._core` (`bin/build-core`).
+- `core/` builds the Python extension `realm_of_ages._core` (`bin/build-core`), which the reference checks still use.
 - `_core.World` owns everything: the map and climate grids, towns, realms, cultures, characters, houses, monsters,
   ruins, guild, clans, ledgers, the event log, and the random generator (`rng::Pcg64`, NumPy's PCG64).
 - Python talks to it through a narrow interface:
