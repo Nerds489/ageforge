@@ -50,12 +50,15 @@ impl State {
     /// Something worth remembering, from what this world has actually lived through: (title stem, the event told).
     fn subject_for(&mut self, k: usize, maker: usize) -> (String, String, usize) {
         let y = self.year;
-        let rn = self.realms[k].short.clone();
         let mut opts: Vec<(String, String, usize)> = vec![];
-        for b in self.battles_fought.iter().rev().take(60) {
+        // A battle is this realm's when it fought in it. `battles_fought` keeps the armies' names ("the host of ..."),
+        // so the sides are matched by realm and told by their realms' short names, which is what the conquered look
+        // for on a monument (fates_year). A rising has no realm and keeps its army's name.
+        for (b, &(w, l)) in self.battles_fought.iter().zip(&self.battle_sides).rev().take(60) {
             if y - b.0 > 60 { break; }
-            if b.2 == rn || b.3 == rn {
-                opts.push((format!("the Battle of {}", b.1), format!("the battle of {} in year {}, where {} beat {} and {} fell", b.1, b.0, b.2, b.3, b.6), NONE));
+            if w == k || l == k {
+                let side = |s: usize, army: &String| if s != NONE { self.realms[s].short.clone() } else { army.clone() };
+                opts.push((format!("the Battle of {}", b.1), format!("the battle of {} in year {}, where {} beat {} and {} fell", b.1, b.0, side(w, &b.2), side(l, &b.3), b.6), NONE));
             }
         }
         for r in self.realms[k].reigns.iter().rev().take(3) {
@@ -390,7 +393,7 @@ impl State {
                             if matches!(kind, "treatise" | "chronicle" | "epic" | "scripture" | "theology" | "philosophy") { let c = self.capital_of(k); if c != NONE { self.works[w].copies = vec![c]; } }
                             let (hw, rn, ti) = (self.who(hero), self.ruins[r].name.clone(), self.works[w].title.clone());
                             self.note(w, format!("found again in {rn} by {hw}"));
-                            let t = format!("{hw} brings {ti} out of {rn}, lost since year {}.", self.works[w].history.iter().rev().find(|h| h.1.starts_with("lost")).map(|h| h.0).unwrap_or(y));
+                            let t = format!("{hw} brings {ti} out of {rn}, lost since year {}.", self.works[w].history.iter().rev().find(|h| h.1.starts_with("lost") || h.1.starts_with("scattered") || h.1.starts_with("burned") || h.1.starts_with("the last copy")).map(|h| h.0).unwrap_or(y));
                             self.say(t, self.works[w].quality < 70.0);
                         }
                     }
@@ -416,6 +419,19 @@ impl State {
                     self.works[w].lost = Some(y);
                     self.works[w].realm = NONE;
                     let rn = self.realms[k].name.clone();
+                    // the court's treasures end up in a ruin near a town of its old land, for someone to bring out
+                    let land = self.realms[k].home_land;
+                    let near: Vec<usize> = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].landmass == land).collect();
+                    if !near.is_empty() {
+                        let t = near[self.rng.integers(0, near.len() as i64) as usize];
+                        let r = self.nearest_ruin(self.towns[t].pos, 20.0);
+                        if r != NONE && self.ruins[r].conquered.is_none() {
+                            self.works[w].ruin = r;
+                            let run = self.ruins[r].name.clone();
+                            self.note(w, format!("scattered when {rn} fell; it is said to lie in {run}"));
+                            continue;
+                        }
+                    }
                     self.note(w, format!("scattered when {rn} fell"));
                 }
                 continue;

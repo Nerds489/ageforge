@@ -647,6 +647,7 @@ impl State {
         let (wn0, ln0) = (self.armies[win].name.clone(), self.armies[lose].name.clone());
         let (wm0, lm0) = ((self.armies[win].men + lost_w) as i64, (self.armies[lose].men + lost_l) as i64);
         self.battles_fought.push((self.year, where_.clone(), wn0, ln0, wm0, lm0, total as i64));
+        self.battle_sides.push((self.armies[win].realm, self.armies[lose].realm));
         let big = total > 3000.0;
         let (wn, ln) = (self.armies[win].name.clone(), self.armies[lose].name.clone());
         let text = format!("{}The Battle of {where_}{} {} ({} men) breaks {ln} ({}); {} fall.", if big { "**" } else { "" }, if big { ".**" } else { "." }, cap1(&wn),
@@ -710,7 +711,7 @@ impl State {
         self.say(text, false);
         if r != NONE { let l = self.chars[r].legitimacy.unwrap_or(50.0); self.chars[r].legitimacy = Some((l - 10.0).max(0.0)); }
         let home = self.armies[ai].home;
-        if home != NONE && self.towns[home].alive && self.towns[home].realm == k && self.towns[home].pop > 800.0 && self.rng.random() < 0.4 {
+        if home != NONE && self.towns[home].alive && self.towns[home].realm == k && self.towns[home].pop > 200.0 && self.rng.random() < 0.4 {
             let leader = self.armies[ai].commander;
             self.free_commune(k, home, leader);
         }

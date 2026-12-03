@@ -35,6 +35,7 @@ pub struct State {
     pub next_army: usize,
     pub war_log: Vec<(i64, String, String, String, i64, &'static str, String)>,
     pub battles_fought: Vec<(i64, String, String, String, i64, i64, i64)>,
+    pub battle_sides: Vec<(usize, usize)>, // (winner, loser) realm of each battle in battles_fought; NONE for a rising
     pub sieges_won: u32,
     pub people_peak: [usize; 4],
     pub recent_decl: Vec<((usize, String), i64)>,
@@ -236,6 +237,18 @@ impl State {
         id
     }
 
+    /// A living realm of the given people, drawn at random (any living realm when that people has none), for someone
+    /// born outside the courts: a clan recruit, a speaker of the Four Tongues, a new pirate. Their callers used to
+    /// pass the people's index where a realm's belongs, which made everyone a subject of realms 0 to 3 (the people
+    /// founded first) and, with fewer than four realms, no subject of any realm at all.
+    pub fn realm_of_people(&mut self, people: usize) -> usize {
+        let living: Vec<usize> = (0..self.realms.len()).filter(|&k| !self.realms[k].extinct).collect();
+        let own: Vec<usize> = living.iter().copied().filter(|&k| self.realms[k].people == people).collect();
+        let pool = if own.is_empty() { &living } else { &own };
+        if pool.is_empty() { return 0; }
+        pool[self.rng.integers(0, pool.len() as i64) as usize]
+    }
+
     /// A person is born (characters.make_character): genes from the parents and the world, personality, the
     /// eight attributes, prowess, talent, span, first class, skills, legacy and perhaps a gift.
     pub fn make_character(&mut self, realm: usize, born: i64, female: Option<bool>, father: usize, mother: usize,
@@ -407,7 +420,8 @@ impl State {
             if c.level.is_multiple_of(2) {
                 self.spend_point(cid);
             }
-            if self.chars[cid].level == 40 || self.chars[cid].level == 70 {
+            // second and third classes come where the levelled actually live: nobody has ever reached level 38
+            if self.chars[cid].level == 30 || self.chars[cid].level == 36 {
                 let opts = self.prestige_options(&self.chars[cid]);
                 if !opts.is_empty() {
                     let new = opts[self.rng.integers(0, opts.len() as i64) as usize];

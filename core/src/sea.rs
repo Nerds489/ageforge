@@ -300,7 +300,8 @@ impl State {
         let y = self.year;
         let hv = self.rng.integers(0, self.havens.len() as i64) as usize;
         let (p, origin) = if src == NONE {
-            let f = self.rng.integers(0, 4.min(self.realms.len() as i64)) as usize;
+            let people = self.rng.integers(0, 4) as usize;
+            let f = self.realm_of_people(people);
             let age = ADULT[self.realms[f].people] as i64 + self.rng.integers(2, 15);
             let p = self.make_character(f, y - age, None, NONE, NONE, NONE);
             let towns = { let t = self.alive_towns_of(f); if t.is_empty() { (0..self.towns.len()).filter(|&t| self.towns[t].alive).collect() } else { t } };

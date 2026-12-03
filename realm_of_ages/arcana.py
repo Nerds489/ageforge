@@ -234,7 +234,7 @@ def scribes_year(realm):
             k.scrolls[tt] += n
             earn = scroll_value(tt) * n * 0.5
             c.gold += earn
-            if tt >= 7 and realm.rng.random() < 0.05:
+            if tt >= 4 and realm.rng.random() < 0.25:
                 realm.say(f"{realm.who(c)} writes a scroll of the {['cantrip', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'][tt]} "
                           f"tier on {PART_FOR_TIER[tt]} from a slain monster.", minor=True)
         power = sum(v * (t + 1) for t, v in enumerate(k.scrolls))
@@ -278,13 +278,13 @@ def arts_year(realm):
         have = getattr(c, "battle_arts", None)
         from .characters import power_gate
         gate = power_gate(c, martial=True)
-        n = min(c.level // 8, {3: 3, 4: 4, 5: 5}.get(gate, 7))         # three arts for most; the rest for the few
+        n = min(c.level // (5 if gate >= 4 else 8), {3: 3, 4: 4, 5: 5}.get(gate, 7))   # three arts for most; the rest for the few
         if have is None or len(have) < n:
             c.battle_arts = ARTS[:n]
             if n >= 5 and realm.rng.random() < 0.3:
                 realm.say(f"{realm.who(c)} masters {ARTS[n - 1]}.", minor=True)
-        if gate >= 6 and len(getattr(c, "battle_arts", [])) == len(ARTS) and not getattr(c, "lost_art", None) \
-                and c.prowess >= 0.75 * PROWESS_CAP[c.people] and realm.rng.random() < 0.05:
+        if gate >= 6 and len(getattr(c, "battle_arts", [])) >= 5 and not getattr(c, "lost_art", None) \
+                and c.prowess >= 0.6 * PROWESS_CAP[c.people] and realm.rng.random() < 0.05:
             c.lost_art = str(realm.rng.choice(LOST_ARTS))
             realm.say(f"**A lost art.** {realm.who(c)} rediscovers {c.lost_art}, unseen for an age.")
 

@@ -881,7 +881,7 @@ impl State {
             if tt >= 3 { self.realms[k].parts[PART_FOR_TIER[tt]] -= 0.2 * n as f64; }
             self.realms[k].scrolls[tt] += n as f64;
             self.chars[c].gold += 0.15 * 1.8f64.powi(tt as i32) * n as f64 * 0.5;
-            if tt >= 7 && self.rng.random() < 0.05 {
+            if tt >= 4 && self.rng.random() < 0.25 {
                 let part = ["hide", "ash", "horn", "scale"][PART_FOR_TIER[tt]];
                 let tx = format!("{} writes a scroll of the {} tier on {part} from a slain monster.", self.who(c), TIER_WORDS[tt]);
                 self.say(tx, true);
@@ -923,13 +923,14 @@ impl State {
             let cc = &self.chars[c];
             if !cc.alive || !cc.classes.iter().any(|x| MARTIAL_CLASSES.contains(&CLASSES[x.0].name)) { continue; }
             let gate = self.power_gate(cc, true);
-            let n = ((cc.level / 8) as usize).min(match gate { 3 => 3, 4 => 4, 5 => 5, _ => 7 });
+            // past the fourth gate an art comes every five levels, so the fifth is learnt at the gate's own level
+            let n = ((cc.level / if gate >= 4 { 5 } else { 8 }) as usize).min(match gate { 3 => 3, 4 => 4, 5 => 5, _ => 7 });
             if (cc.battle_arts as usize) < n {
                 self.chars[c].battle_arts = n as u32;
                 if n >= 5 && self.rng.random() < 0.3 { let t = format!("{} masters {}.", self.who(c), ARTS[n - 1]); self.say(t, true); }
             }
             let cc = &self.chars[c];
-            if gate >= 6 && cc.battle_arts as usize == ARTS.len() && !cc.lost_art && cc.prowess >= 0.75 * PROWESS_CAP[cc.people] && self.rng.random() < 0.05 {
+            if gate >= 6 && cc.battle_arts as usize >= 5 && !cc.lost_art && cc.prowess >= 0.6 * PROWESS_CAP[cc.people] && self.rng.random() < 0.05 {
                 self.chars[c].lost_art = true;
                 let art = LOST_ARTS[self.rng.integers(0, 3) as usize];
                 let t = format!("**A lost art.** {} rediscovers {art}, unseen for an age.", self.who(c));

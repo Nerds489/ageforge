@@ -51,7 +51,8 @@ impl State {
         let parents: Vec<usize> = self.clans[cl].members.iter().copied().filter(|&m| self.chars[m].alive && self.chars[m].adult(y)).collect();
         let f = self.rng.weighted(&[0.45, 0.2, 0.15, 0.2]);
         let age = ADULT[f] as i64 + self.rng.integers(0, 10);
-        let c = self.make_character(f, y - age, None, NONE, NONE, NONE);
+        let k = self.realm_of_people(f);
+        let c = self.make_character(k, y - age, None, NONE, NONE, NONE);
         self.initiate(cl, c, founding, &parents);
         c
     }

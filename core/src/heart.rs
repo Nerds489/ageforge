@@ -47,7 +47,9 @@ impl State {
 
     fn mental_break(&mut self, c: usize, level: i64, why: &str) {
         let after = if why.is_empty() { String::new() } else { format!(", after {why}") };
-        if level >= 3 && self.rng.random() < 0.4 && !self.chars[c].coping.contains(&"mad") {
+        // the third stress level is never reached while there is a habit left to take up (each break takes 50 off),
+        // so someone who breaks again with three habits already has nowhere left to go
+        if (level >= 3 || self.chars[c].coping.len() >= 3) && self.rng.random() < 0.4 && !self.chars[c].coping.contains(&"mad") {
             self.chars[c].coping.push("mad");
             self.chars[c].stress -= 80.0;
             let text = format!("**{} breaks under it all and goes mad**{after}.", self.who(c));

@@ -38,7 +38,8 @@ impl State {
     fn new_speaker(&mut self, e: usize) -> usize {
         let f = self.rng.weighted(&[0.55, 0.15, 0.15, 0.15]);
         let age = ADULT[f] as i64 + self.rng.integers(0, 12);
-        let c = self.make_character(f, self.year - age, None, NONE, NONE, NONE);
+        let k = self.realm_of_people(f);
+        let c = self.make_character(k, self.year - age, None, NONE, NONE, NONE);
         let g = gene(ELEMENT_GENE[e]);
         if !self.chars[c].has(g) { self.chars[c].genetic.push(g); }
         self.setup_speaker(c, e);

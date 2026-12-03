@@ -13,7 +13,7 @@ import math
 
 import numpy as np
 
-from .characters import make_character
+from .characters import make_character, realm_of_people
 from .data import ADULT, PEOPLES, ROMAN
 from .data2 import TONGUE_FORMS, TONGUE_TIER_NAMES, CONCORD, ELEMENT_GENE, ELEMENTS, GENE_ELEMENT, TRIBES
 from .skills import use
@@ -52,7 +52,8 @@ def new_speaker(realm, e, parent):
     rng = realm.rng
     y = realm.year
     f = int(rng.choice(4, p=[0.55, 0.15, 0.15, 0.15]))
-    c = make_character(realm, f, born=y - ADULT[f] - int(rng.integers(0, 12)))
+    age = ADULT[f] + int(rng.integers(0, 12))
+    c = make_character(realm, realm_of_people(realm, f), born=y - age)
     c.genetic.add(ELEMENT_GENE[e])
     setup_speaker(c, e, rng)
     return c

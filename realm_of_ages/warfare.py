@@ -260,7 +260,7 @@ def rebels_win(realm, a, t, routed=None):
     if r is not None:
         r.legitimacy = max(0.0, (r.legitimacy or 50) - 10)
     home = realm.by_id.get(getattr(a, "home", None))
-    if home is not None and home.alive and home.faction == k.id and home.pop > 800 and realm.rng.random() < 0.4:
+    if home is not None and home.alive and home.faction == k.id and home.pop > 200 and realm.rng.random() < 0.4:
         free_commune(realm, k, home, realm.chars.get(a.commander))
 
 

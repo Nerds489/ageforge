@@ -85,21 +85,16 @@ impl State {
     pub fn power_gate(&self, c: &Character, martial: bool) -> i64 {
         if c.custom { return 10; }
         let lv = c.level;
-        let (skill, gift) = if martial {
-            (c.prowess / PROWESS_CAP[c.people].max(1.0),
-             c.gift.is_some_and(|g| GIFTS[g] == "Iron Skin" || GIFTS[g] == "Born Captain") || c.has(gene("titanblood")) || c.has(gene("dragonblood")))
-        } else {
-            (self.eff_talent(c) / 10.0,
-             c.gift.is_some_and(|g| GIFTS[g] == "Mana Well") || c.has(gene("starblood")) || c.has(gene("abyssblood"))
-                 || c.items.iter().any(|&i| self.items[i].special == Some("tier")))
-        };
-        // The share of talent (or prowess) and the level each of the fourth, fifth and sixth tiers asks. Magic is
-        // measured where its masters live: court casters level off at 27 to 33 and none is born to a talent of 8.5.
-        let (s, l) = if martial { ([0.6, 0.85, 0.95], [22, 40, 55]) } else { ([0.45, 0.5, 0.6], [22, 27, 27]) };
+        let skill = if martial { c.prowess / PROWESS_CAP[c.people].max(1.0) } else { self.eff_talent(c) / 10.0 };
+        // The share of talent (or prowess) and the level each of the fourth, fifth and sixth tiers asks, measured
+        // where the masters live: they level off at 27 to 33, none is born to a talent of 8.5, and of the fighters
+        // who reach level 22 one in two hundred has 0.6 of their people's prowess.
+        let s = if martial { [0.5, 0.55, 0.6] } else { [0.45, 0.5, 0.6] };
+        let l = [22, 27, 27];
         let mut g = 3;
         if skill >= s[0] && lv >= l[0] {
             g = 4;
-            if skill >= s[1] && lv >= l[1] && (gift || !martial) {
+            if skill >= s[1] && lv >= l[1] {
                 g = 5;
                 if skill >= s[2] && lv >= l[2] { g = 6; }
             }

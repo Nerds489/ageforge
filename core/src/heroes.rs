@@ -217,7 +217,7 @@ impl State {
         best
     }
 
-    fn nearest_ruin(&self, pos: (usize, usize), reach: f64) -> usize {
+    pub(crate) fn nearest_ruin(&self, pos: (usize, usize), reach: f64) -> usize {
         let lid = self.map.landmass.at(pos.0, pos.1);
         let mut best = NONE;
         let mut bd = reach + 1.0;
