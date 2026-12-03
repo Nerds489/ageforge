@@ -67,7 +67,7 @@ impl State {
                          watch: vec![], corrupted: Grid::new(h, w, false), books: vec![], ledger: Default::default(), tx: vec![], tribes: vec![], concord: NONE, concord_next: 0, concord_waiting_child: false,
                          concord_line: vec![], clans: vec![], clan_rivalry: vec![], clan_war: vec![], clan_truce: vec![], first_clan: NONE, havens: vec![],
                          pirates: vec![], pirate_king: NONE, pirate_kings: vec![], piracy: vec![], sea_terror: vec![], naval_battles: vec![], dragon_riders: vec![], merges: vec![], item_names: Default::default(), greatest: vec![], stats_defaults: vec![], stats_forced: vec![], mined: 0.0,
-                         bankruptcies: vec![], risings: vec![], epidemics: vec![], last_pandemic: -999, last_plague: -999, log: vec![],
+                         bankruptcies: vec![], risings: vec![], epidemics: vec![], last_pandemic: -999, last_plague: -999, log: vec![], log_kind: vec![],
                          climate: crate::climate::Climate::setup(&Grid::new(1, 1, 0i8), &mut Pcg64::from_state(0, 1)), blight: 0,
                          cultures: (0..4).map(crate::people::Culture::new).collect(),
                          famines: vec![], migrants: 0.0, grain_moved: 0.0, policy: vec![],

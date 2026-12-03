@@ -110,8 +110,25 @@ impl State {
                 if c.home != NONE { format!("the Shield of {}", self.towns[c.home].name) } else { "the Shield".into() }
             } else { EPITHET_HERO.iter().find(|x| x.0 == best).map(|x| x.1).unwrap_or("the Bold").to_string() };
             let (name, people) = (c.name.clone(), c.people);
+            let c_home_name = if c.home != NONE { Some(self.towns[c.home].name.clone()) } else { None };
             self.chars[h].epithet = Some(ep.clone());
-            self.say(format!("{name} of the {} is called {name} {ep} now.", PEOPLES[people]), false);
+            // the deed that earned the name is told with it
+            let home = c_home_name;
+            let why = match best {
+                "calamity" => "who stood against a calamity and lived".to_string(), "dragon" => "who has hunted dragons".to_string(),
+                "troll" => "who has hunted trolls".to_string(), "wraith" => "who has laid wraiths to rest".to_string(),
+                "demon" => "who has sent demons back where they came from".to_string(), "delve" => "who has gone down into the deep places and come back".to_string(),
+                "war" => "who has fought the wars of their people".to_string(), "rite" => "who has spoken a World Rite".to_string(),
+                "study" => "who has given their years to study".to_string(),
+                _ => match &home { Some(t) => format!("who has kept watch over {t}"), None => "who has kept watch over their people".to_string() },
+            };
+            let people = PEOPLES[people];
+            let text = match crate::prose::pick(self.year, h, 0, 3) {
+                0 => format!("{name} of the {people}, {why}, is called {name} {ep} now."),
+                1 => format!("The {people} have a new name for {name}, {why}: {name} {ep}."),
+                _ => format!("{name} of the {people} has earned a name, {name} {ep}: one {why}."),
+            };
+            self.say("heroes", text, false);
         }
     }
 
@@ -149,11 +166,11 @@ impl State {
             taken += 1;
             if self.items[it].rarity >= 4 {
                 let t = format!("{} takes up {}{}.", self.who(c), self.items[it].label(), prev.map(|p| format!(", once borne by {p}")).unwrap_or_default());
-                self.say(t, false);
+                self.say("heroes", t, false);
             }
         }
         self.realms[k].treasury.extend(tr);
-        if let Some(w) = why { let minor = w.contains("calling"); let t = format!("{} {w}.", self.who(c)); self.say(t, minor); }
+        if let Some(w) = why { let minor = w.contains("calling"); let t = format!("{} {w}.", self.who(c)); self.say("heroes", t, minor); }
     }
 
     pub fn spawn_heroes(&mut self) {
@@ -344,7 +361,7 @@ impl State {
             if kind != "troll" || self.rng.random() < 0.1 {
                 let g = if hoard > 50.0 { format!(" and carries home {} gold", crate::economy::thousands(hoard)) } else { String::new() };
                 let t = format!("{} of {} slays {mname}{g}.", self.who(h), self.towns[home].name);
-                self.say(t, false);
+                self.say("heroes", t, false);
             }
             if let Some(d) = drop { if self.chars[h].alive { self.give_item(h, d, false); } }
         }
@@ -364,7 +381,7 @@ impl State {
                 if after >= 5 {
                     self.renown(h, 10.0 * after as f64);
                     let t = format!("{} breaks through to the {} tier after long study.", self.who(h), TIER_WORDS[after as usize]);
-                    self.say(t, false);
+                    self.say("magic", t, false);
                 }
             }
         }
@@ -386,7 +403,7 @@ impl State {
             let spell = SPELLS[s][t as usize];
             self.tier_events.push((self.year, h, t, spell));
             let tx = format!("**{} casts {spell}**, the first {}-tier spell in the history of the world.", self.who(h), TIER_WORDS[t as usize]);
-            self.say(tx, false);
+            self.say("magic", tx, false);
         }
     }
 
@@ -399,7 +416,7 @@ impl State {
             let hi = 3 + (n as i64) / 2 + lord as i64;
             let rar = (self.rng.integers(1, hi.max(2)) as usize).min(5);
             let it = self.make_item(rar, format!("the forge of {}", self.chars[h].name));
-            if rar >= 4 { let t = format!("{} forges {}.", self.who(h), self.items[it].label()); self.say(t, false); }
+            if rar >= 4 { let t = format!("{} forges {}.", self.who(h), self.items[it].label()); self.say("magic", t, false); }
             self.give_item(h, it, true);
         }
     }
@@ -435,7 +452,7 @@ impl State {
                 let living: Vec<usize> = party.iter().copied().filter(|&h| self.chars[h].alive).collect();
                 for &h in &living { self.deed(h, "calamity"); self.renown(h, 300.0); }
                 let born = self.monsters[m].born;
-                self.say(format!("**{mname} is slain** after {} years, by {names}. The peoples will sing of it for an age.", self.year - born), false);
+                self.say("monsters", format!("**{mname} is slain** after {}, by {names}. The peoples will sing of it for an age.", crate::prose::count(self.year - born, "year")), false);
                 if let Some(&top) = living.iter().max_by(|&&a, &&b| self.cr(&self.chars[a], true).total_cmp(&self.cr(&self.chars[b], true))) {
                     self.monsters[m].slain_by = top;
                     self.renown(top, 700.0);
@@ -444,7 +461,7 @@ impl State {
                 }
                 self.calamity_log.push((mname, born, self.year, format!("slain by heroes: {names}")));
             } else if party.len() >= 2 {
-                self.say(format!("A war-band of heroes ({names}) rides against {mname}; it still stands."), true);
+                self.say("heroes", format!("A war-band of heroes ({names}) rides against {mname}; it still stands."), true);
             }
         }
     }
@@ -516,7 +533,7 @@ impl State {
             self.rites.push((y, h, rite));
             let tier = self.tier(&self.chars[h]);
             let t = format!("**World Rite.** {}, a {}-tier caster of the {}, {tx}.", self.who(h), TIER_WORDS[tier as usize], SCHOOLS[s]);
-            self.say(t, false);
+            self.say("magic", t, false);
         }
     }
 

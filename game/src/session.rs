@@ -228,7 +228,7 @@ impl Session {
             let st = lk(&s.world);
             s.rewrite_chronicle(&st).map_err(|e| e.to_string())?;
             let mut ev = lk(&s.events);
-            for (y, minor, t) in &st.log { ev.push(Event { year: *y, cat: cat_of(t), major: !minor, text: t.clone() }); }
+            for ((y, minor, t), kind) in st.log.iter().zip(st.log_kind.iter()) { ev.push(Event { year: *y, cat: cat_of(kind, t), major: !minor, text: t.clone() }); }
             *lk(&s.ev_index) = st.log.len();
         }
         Ok(s)
@@ -281,11 +281,11 @@ impl Session {
         let open = |n: &str| OpenOptions::new().create(true).append(true).open(self.dir.join(n));
         let (mut cf, mut df) = (open("chronicle.md").ok(), open("details.md").ok());
         let mut ev = lk(&self.events);
-        for (y, minor, t) in &st.log[*idx..] {
+        for ((y, minor, t), kind) in st.log[*idx..].iter().zip(st.log_kind[*idx..].iter()) {
             let line = format!("- **Year {y}.** {t}\n");
             if *minor { if let Some(f) = df.as_mut() { let _ = f.write_all(line.as_bytes()); } }
             else if let Some(f) = cf.as_mut() { let _ = f.write_all(line.as_bytes()); }
-            ev.push(Event { year: *y, cat: cat_of(t), major: !minor, text: t.clone() });
+            ev.push(Event { year: *y, cat: cat_of(kind, t), major: !minor, text: t.clone() });
         }
         *idx = st.log.len();
     }
@@ -396,7 +396,8 @@ impl Session {
     }
 }
 
-fn cat_of(text: &str) -> &'static str { if text.starts_with("**God.**") { "god" } else { classify(text) } }
+/// An entry's kind is the one its teller gave it (`State::say`). Only an entry told as "misc" is read for its words.
+fn cat_of(kind: &'static str, text: &str) -> &'static str { if kind == "misc" { classify(text) } else { kind } }
 
 fn now_text() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);

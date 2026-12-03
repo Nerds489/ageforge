@@ -74,7 +74,7 @@ impl State {
         let text = format!("**A rising.** The peasants of {} rise against {} over {why}, led by {}.",
                            self.towns[t].name, self.realms[k].name, self.chars[leader].name);
         let minor = self.towns[t].pop < 1500.0;
-        self.say(text, minor);
+        self.say("people", text, minor);
     }
 
     pub fn plague_year(&mut self) {
@@ -95,7 +95,7 @@ impl State {
                 let land = self.towns[src].landmass;
                 let ln = if land >= 0 { self.map.lands[land as usize].name.clone() } else { "the open sea".into() };
                 let text = format!("**A great pestilence.** {} breaks out in {} on {ln}.", cap(&name), self.towns[src].name);
-                self.say(text, false);
+                self.say("people", text, false);
             }
             self.last_plague = y;
         }
@@ -149,10 +149,10 @@ impl State {
                 ep.end = Some(y);
                 if ep.deaths > 2000.0 || ep.great {
                     let b = if ep.great { "**" } else { "" };
-                    let text = format!("{b}{} burns out after {} years: {} towns, some {} dead.{b}", cap(&ep.name), y - ep.start + 1,
-                                       ep.towns.len(), thousands(ep.deaths));
+                    let text = format!("{b}{} burns out after {}: {}, some {} dead.{b}", cap(&ep.name), crate::prose::count(y - ep.start + 1, "year"),
+                                       crate::prose::count(ep.towns.len() as i64, "town"), thousands(ep.deaths));
                     let minor = !ep.great && ep.deaths < 20000.0;
-                    self.say(text, minor);
+                    self.say("people", text, minor);
                 }
             }
         }

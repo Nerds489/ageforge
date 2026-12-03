@@ -32,7 +32,7 @@ impl State {
             for _ in 0..4 { let b = self.new_speaker(e); self.join_tribe(e, b); }
         }
         let names = self.tribes.iter().map(|t| t.name).collect::<Vec<_>>().join("; ");
-        self.say(format!("Far from the kingdoms live the tribes of the Four Tongues: {names}. It is told that once in every age of need, one soul is born who can speak all four."), false);
+        self.say("magic", format!("Far from the kingdoms live the tribes of the Four Tongues: {names}. It is told that once in every age of need, one soul is born who can speak all four."), false);
     }
 
     fn new_speaker(&mut self, e: usize) -> usize {
@@ -143,15 +143,15 @@ impl State {
             self.chars[c].tongues[i].1 = after;
             let (tb, ta) = (tongue_tier(before), tongue_tier(after));
             if ta > tb && ta >= 2 {
-                let t = format!("{} becomes a {} of {}-speech, master of {}.", self.who(c), TONGUE_TIER_NAMES[ta], ELEMENTS[e], TONGUE_FORMS[e].0[ta]);
-                self.say(t, !conc);
+                let t = format!("{} becomes {} of {}-speech, master of {}.", self.who(c), crate::prose::a(TONGUE_TIER_NAMES[ta]), ELEMENTS[e], TONGUE_FORMS[e].0[ta]);
+                self.say("magic", t, !conc);
                 self.gain_fame(c, "element-speaker", 30.0 * ta as f64);
             }
             if before < 70.0 && after >= 70.0 && self.chars[c].high_art.is_none() {
                 let art = TONGUE_FORMS[e].1[self.rng.integers(0, 2) as usize];
                 self.chars[c].high_art = Some(art);
                 let t = format!("{} opens the high art of {art}.", self.who(c));
-                self.say(t, true);
+                self.say("magic", t, true);
             }
         }
         let l = self.chars[c].level as f64;
@@ -174,7 +174,7 @@ impl State {
                         let e = ELEMENTS.iter().position(|x| Some(*x) == self.chars[c].element).unwrap();
                         let lv = self.chars[c].tongues.iter().find(|x| x.0 == e).map(|x| x.1).unwrap_or(0.0);
                         let t = format!("{} of {} brings down {} with {}.", self.who(c), self.tribes[tribe].name, self.monsters[m].name, TONGUE_FORMS[e].0[tongue_tier(lv)]);
-                        self.say(t, false);
+                        self.say("magic", t, false);
                     }
                 }
             } else {
@@ -193,7 +193,7 @@ impl State {
             let cause = self.chars[c].cause.clone().unwrap_or_default();
             if let Some(rec) = self.concord_line.last_mut() { rec.died = Some((y, cause.clone())); }
             let t = format!("**{} is dead.** {} {cause}. The soul passes on, to wait for the next age of need.", cap(CONCORD[0]), self.chars[c].name);
-            self.say(t, false);
+            self.say("magic", t, false);
             self.concord = NONE;
             self.concord_waiting_child = false;
             let e = ELEMENTS.iter().position(|x| Some(*x) == self.chars[c].element).unwrap_or(0);
@@ -207,7 +207,7 @@ impl State {
                 let need = self.concord_line.last().unwrap().need.clone();
                 let t = format!("**{} returns.** In a time of need ({need}), {}, born a {}-speaker of the {}, is revealed as {}: the soul in whom all four tongues agree.",
                                 cap(CONCORD[0]), self.who(c), self.chars[c].element.unwrap(), PEOPLES[self.chars[c].people], CONCORD[0]);
-                self.say(t, false);
+                self.say("magic", t, false);
                 self.chars[c].hero = true;
                 let p = self.chars[c].people;
                 self.hero_guilds[p].heroes_total += 1;
@@ -219,8 +219,8 @@ impl State {
             let nxt = (e0 + self.chars[c].tongues.len()) % 4;
             self.chars[c].tongues.push((nxt, 20.0));
             let t = format!("{}, {}, learns {}-speech from {}.", cap(CONCORD[0]), self.chars[c].name, ELEMENTS[nxt], self.tribes[nxt].name);
-            self.say(t, true);
-            if self.chars[c].tongues.len() == 4 { let t = format!("**{} masters the fourth tongue.** {} can speak tide, stone, flame and sky.", cap(CONCORD[0]), self.chars[c].name); self.say(t, false); }
+            self.say("magic", t, true);
+            if self.chars[c].tongues.len() == 4 { let t = format!("**{} masters the fourth tongue.** {} can speak tide, stone, flame and sky.", cap(CONCORD[0]), self.chars[c].name); self.say("magic", t, false); }
         }
         let pw = self.tongue_power(&self.chars[c]);
         if self.world_need().is_none() { self.gain_fame(c, "concord", 5.0); return; }
@@ -236,7 +236,7 @@ impl State {
                     let cn = self.chars[c].name.clone();
                     self.calamity_log.push((mn.clone(), b, y, format!("ended by {}, {cn}", CONCORD[0])));
                     self.monsters[m].slain_by = c;
-                    self.say(format!("**{} ends {mn}.** {cn} speaks the Fourfold Word, all four elements at once, and the calamity is unmade.", cap(CONCORD[0])), false);
+                    self.say("magic", format!("**{} ends {mn}.** {cn} speaks the Fourfold Word, all four elements at once, and the calamity is unmade.", cap(CONCORD[0])), false);
                     self.gain_fame(c, "concord", 800.0);
                     self.chars[c].renown += 1000.0;
                 } else {
@@ -253,7 +253,7 @@ impl State {
             let rcr = self.cr(&self.chars[r], true);
             if self.rng.random() < pw / (pw + rcr * 3.0) {
                 let t = format!("**{} confronts {}** and breaks the tyrant's power. The great of {} turn on their ruler.", cap(CONCORD[0]), self.who(r), self.realms[k].name);
-                self.say(t, false);
+                self.say("magic", t, false);
                 let deed = format!("year {y}: brought down {} {}", self.chars[r].name, self.chars[r].regnal.clone().unwrap_or_default());
                 self.concord_line.last_mut().unwrap().deeds.push(deed);
                 self.kill_by(r, format!("was brought down by {}", CONCORD[0]), true, c);
@@ -272,7 +272,7 @@ impl State {
             self.relation[i][j] = 0.0; self.relation[j][i] = 0.0;
             self.truce[i][j] = y + 30; self.truce[j][i] = y + 30;
             let (pi, pj) = (self.pname(i), self.pname(j));
-            self.say(format!("{}, {}, walks between the armies of the {pi} and the {pj}, and the war ends.", cap(CONCORD[0]), self.chars[c].name), false);
+            self.say("war", format!("{}, {}, walks between the armies of the {pi} and the {pj}, and the war ends.", cap(CONCORD[0]), self.chars[c].name), false);
             self.concord_line.last_mut().unwrap().deeds.push(format!("year {y}: ended the war of the {pi} and the {pj}"));
             self.gain_fame(c, "concord", 150.0);
         }

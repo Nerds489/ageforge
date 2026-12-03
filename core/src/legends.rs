@@ -57,7 +57,7 @@ impl State {
             self.curses.push(cu);
             let iname = self.items[it].name.clone();
             self.myth(format!("The curse on {iname}"), format!("{full} poured their last breath into {iname}. It gives strength, and takes the mind."));
-            self.say(format!("**A curse.** As {full} dies, {iname} drinks their last breath. Whoever bears it now will be strong, and not themselves."), false);
+            self.say("magic", format!("**A curse.** As {full} dies, {iname} drinks their last breath. Whoever bears it now will be strong, and not themselves."), false);
             return;
         }
         if culprit != NONE { self.curse_house(culprit, &full, if betrayed { "betrayal" } else { "a dying curse" }); }
@@ -75,7 +75,7 @@ impl State {
         cu.house = hid;
         self.curses.push(cu);
         self.myth(format!("The curse of {hn}"), format!("{source} cursed {hn} for {why}: its children sicken, its lords go mad, its heirs die young."));
-        self.say(format!("**A blood curse.** {source} curses {hn} for {why}. Its children will sicken and its lords go mad, until the curse is lifted."), false);
+        self.say("magic", format!("**A blood curse.** {source} curses {hn} for {why}. Its children will sicken and its lords go mad, until the curse is lifted."), false);
     }
 
     pub fn curse_land(&mut self, pos: (usize, usize), lid: i32, source: &str, radius: f64) {
@@ -84,7 +84,7 @@ impl State {
         self.curses.push(cu);
         let ln = self.land_name(lid);
         self.myth(format!("The withering of {ln}"), format!("Where {source} fell, the land itself was cursed."));
-        self.say(format!("**The land is cursed.** Where {source} fell on {ln}, the soil withers for {} leagues around, and the dead do not lie easy.", radius as i64), false);
+        self.say("magic", format!("**The land is cursed.** Where {source} fell on {ln}, the soil withers for {} leagues around, and the dead do not lie easy.", radius as i64), false);
     }
 
     fn keeper_town(&self, lid: i32) -> usize {
@@ -118,7 +118,7 @@ impl State {
         item.rarity = item.rarity.max(5);
         item.bonus = item.bonus.max(1.0);
         self.cycles[cy].blade = it;
-        self.say(format!("{old} is sworn against {villain}; it is called {name} now."), false);
+        self.say("magic", format!("{old} is sworn against {villain}; it is called {name} now."), false);
     }
 
     pub fn make_cycle(&mut self, villain: String, lid: i32, power: f64, sworn: usize, how: &str) -> usize {
@@ -136,7 +136,7 @@ impl State {
         let blade = if self.cycles[id].blade != NONE { format!("Only {} can seal it.", self.items[self.cycles[id].blade].name) } else { "No blade is yet sworn against it.".into() };
         self.myth(format!("The curse of {villain}, {title}"), format!("{how}: in every age it will return to {ln} to take {rn}. {blade}"));
         let nr = self.cycles[id].next_return;
-        self.say(format!("**A curse of return.** {how}: in every age they will come back to {ln} to take {rn}, and only a sworn blade can seal them again. The sages reckon the next age begins in year {nr}."), false);
+        self.say("magic", format!("**A curse of return.** {how}: in every age they will come back to {ln} to take {rn}, and only a sworn blade can seal them again. The sages reckon the next age begins in year {nr}."), false);
         id
     }
 
@@ -183,7 +183,7 @@ impl State {
             let l = conts[self.rng.integers(0, conts.len() as i64) as usize];
             let ln = self.map.lands[l].name.clone();
             self.materials.push(Material { kind: "star-iron", name: mat_name("star-iron", &ln), land: l as i32, year: y, cycle: NONE, used: false });
-            self.say(format!("A star falls burning over {ln}; the smiths of the world want what it left behind."), false);
+            self.say("nature", format!("A star falls burning over {ln}; the smiths of the world want what it left behind."), false);
         }
         self.forge_legends();
         self.curse_effects();
@@ -216,12 +216,12 @@ impl State {
             if cy != NONE && self.cycles[cy].blade == NONE { self.swear(id, cy); text += &format!(", the one blade that can seal {}", self.cycles[cy].villain); }
             let iname = self.items[id].name.clone();
             self.myth(format!("The forging of {iname}"), format!("{text}."));
-            self.say(format!("**A legendary forging.** {text}."), false);
+            self.say("magic", format!("**A legendary forging.** {text}."), false);
             let k = self.chars[sm].realm;
             let p = self.chars[sm].people;
             let hero = self.living.iter().map(|&i| &self.chars[i]).filter(|h| h.alive && h.hero && h.people == p).max_by(|a, b| a.renown.total_cmp(&b.renown)).map(|h| h.id);
             match hero {
-                Some(h) => { self.give_item(h, id, true); let t = format!("{} gives {iname} to {}.", self.realms[k].name, self.who(h)); self.say(t, true); }
+                Some(h) => { self.give_item(h, id, true); let t = format!("{} gives {iname} to {}.", self.realms[k].name, self.who(h)); self.say("heroes", t, true); }
                 None => self.realms[k].treasury.push(id),
             }
         }
@@ -267,7 +267,7 @@ impl State {
                         if !self.chars[c].personality.contains(&wr) && self.rng.random() < 0.1 {
                             self.chars[c].personality.push(wr);
                             let t = format!("{} grows wrathful; {} is in their dreams.", self.who(c), self.items[it].name);
-                            self.say(t, true);
+                            self.say("magic", t, true);
                         }
                     }
                 }
@@ -291,13 +291,13 @@ impl State {
         let since = cu.since;
         if by != NONE {
             let t = format!("**A curse is lifted.** {} lifts {what}.", self.who(by));
-            self.say(t, false);
+            self.say("magic", t, false);
             self.gain_fame(by, "prophet", 200.0);
             let n = self.chars[by].name.clone();
-            self.myth(format!("The lifting of {what}"), format!("{n} lifted {what} in year {}.", self.year));
+            self.myth(format!("The lifting of {what}"), format!("{n} broke it in year {}, {} after it was laid.", self.year, crate::prose::count(self.year - since, "year")));
         } else {
             let mut w = what.clone(); w.replace_range(0..1, &what[0..1].to_uppercase());
-            self.say(format!("{w} fades at last, after {} years.", self.year - since), true);
+            self.say("magic", format!("{w} fades at last, after {}.", crate::prose::count(self.year - since, "year")), true);
         }
     }
 
@@ -312,12 +312,12 @@ impl State {
                 self.cycles[cy].hero = kid;
                 self.chars[kid].marks.push(HERO_MARK[0]);
                 let t = format!("A child, {}, is born on {ln} with {} over their heart. The old songs of {} are sung again.", self.chars[kid].name, HERO_MARK[0], self.cycles[cy].villain);
-                self.say(t, true);
+                self.say("heroes", t, true);
             } else if self.cycles[cy].seer == NONE && self.chars[kid].house != NONE && self.chars[kid].house == self.realms[k].house {
                 self.cycles[cy].seer = kid;
                 self.chars[kid].marks.push(SEER_GIFT[0]);
                 let t = format!("A royal child, {} of {}, is born with {}.", self.chars[kid].name, self.houses[self.chars[kid].house].name, SEER_GIFT[0]);
-                self.say(t, true);
+                self.say("magic", t, true);
             }
         }
     }
@@ -338,7 +338,7 @@ impl State {
                         self.cycles[cy].next_return = y + half;
                         self.cycles[cy].ages.push(format!("ended {y}: scattered by other hands, not sealed; it will be back sooner"));
                         let v = self.cycles[cy].villain.clone();
-                        self.say(format!("{v} is struck down, but not by the sworn blade. It is only scattered; the sages say it will be back within {half} years."), false);
+                        self.say("magic", format!("{v} is struck down, but not by the sworn blade. It is only scattered; the sages say it will be back within {half} years."), false);
                     }
                     return;
                 }
@@ -382,7 +382,7 @@ impl State {
         let mut text = format!("**{v} returns** to {}, {t}, in the {} age of the curse. It seeks {}.", self.land_name(lid), ordinal(n), self.items[self.cycles[cy].relic].name);
         text += &if h != NONE { format!(" {} bears {}.", self.who(h), HERO_MARK[0]) } else { " No one bearing the Oath-Scar has been born.".into() };
         if s != NONE { text += &format!(" {} carries {}.", self.who(s), SEER_GIFT[0]); }
-        self.say(text, false);
+        self.say("magic", text, false);
         let ln = self.land_name(lid);
         self.myth(format!("The {} return of {v}", ordinal(n)), format!("In year {} {v} came back to {ln}.", self.year));
     }
@@ -399,7 +399,7 @@ impl State {
             let where_ = self.take_blade(blade);
             self.give_item(h, blade, true);
             let t = format!("{} draws {}{where_}. It knows its bearer.", self.who(h), self.items[blade].name);
-            self.say(t, false);
+            self.say("heroes", t, false);
             return;
         }
         let foe = if self.cycles[cy].state == "returned" { self.monsters[self.cycles[cy].monster].power } else { self.cycles[cy].ruler_power };
@@ -412,7 +412,7 @@ impl State {
             if self.chars[h].hp <= 0.0 {
                 let v = self.cycles[cy].villain.clone();
                 let t = format!("{} falls before {v}. {} fades from their breast; it will be born again.", self.who(h), HERO_MARK[0]);
-                self.say(t, false);
+                self.say("heroes", t, false);
                 self.chars[h].items.retain(|&i| i != blade);
                 let title = self.cycles[cy].title;
                 self.kill(h, format!("fell before {v}, {title}"));
@@ -447,7 +447,7 @@ impl State {
         let mut text = format!("**{} {deed} {v}** with {bn}", self.who(h));
         if seer_alive { text += &format!(", {}'s {} holding it still", self.who(s), SEER_GIFT[0]); }
         text += &format!(". The {} age of the curse is over; the sages say it will return in year {}.", ordinal(self.cycles[cy].ages.len() + 1), y + period);
-        self.say(text, false);
+        self.say("magic", text, false);
         self.gain_fame(h, "concord", 400.0);
         self.chars[h].renown += 800.0;
         self.deed(h, "calamity");
@@ -488,7 +488,7 @@ impl State {
         self.cycles[cy].dark_center = self.towns[town].pos;
         self.cycles[cy].dark_radius = 4.0;
         let (rn, tn, kn) = (self.items[relic].name.clone(), self.towns[town].name.clone(), self.realms[f].name.clone());
-        self.say(format!("**The Fall.** {v} takes {rn} at {tn} and sits the throne of {old_name}. It is {kn} now, and the land around it begins to die."), false);
+        self.say("magic", format!("**The Fall.** {v} takes {rn} at {tn} and sits the throne of {old_name}. It is {kn} now, and the land around it begins to die."), false);
         self.myth(format!("The Fall of {old_name}"), format!("In year {y} {v} took {rn} and the throne."));
     }
 
@@ -530,6 +530,6 @@ impl State {
         if heir != NONE { self.crown(k, heir, "restored when the dark was cast down"); }
         self.cycles[cy].ruler = NONE;
         let t = format!("{} is free again.", self.realms[k].name);
-        self.say(t, false);
+        self.say("politics", t, false);
     }
 }

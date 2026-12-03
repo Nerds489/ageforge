@@ -21,7 +21,7 @@ fn opt<T: DeserializeOwned>(a: &Args, k: &str) -> Result<Option<T>, String> {
 fn ptrait(name: &str) -> Option<usize> { PERSONALITY.iter().position(|p| *p == name) }
 
 impl State {
-    fn god_say(&mut self, text: String) -> String { self.say(format!("**God.** {text}"), false); text }
+    fn god_say(&mut self, text: String) -> String { self.say("god", format!("**God.** {text}"), false); text }
 
     fn full(&self, c: usize) -> String {
         let cc = &self.chars[c];

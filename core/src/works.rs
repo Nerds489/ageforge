@@ -223,7 +223,7 @@ impl State {
             }
             let fame = q * if patron { 1.5 } else { 1.0 };
             self.gain_fame(c, if kind == "philosophy" { "scholar" } else if kind == "theology" { "prophet" } else { "artist" }, fame);
-            self.life(c, "culture", format!("Finishes {title}, a {kind}."));
+            self.life(c, "culture", format!("Finishes {title}, {}.", crate::prose::a(kind)));
             if kind == "epic" && hero != NONE && self.chars[hero].alive {
                 // a hero sung is a hero remembered: the song carries their deeds into their line's legacy
                 let top = self.chars[hero].legacy.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0).unwrap_or(0);
@@ -231,11 +231,11 @@ impl State {
                 self.chars[hero].renown += q;
             }
             if q >= 85.0 {
-                let t = format!("**A masterwork.** {} finishes {}, a {} of {}.", self.who(c), title, kind, self.works[w].subject);
-                self.say(t, false);
+                let t = format!("**A masterwork.** {} finishes {}, {} of {}.", self.who(c), title, crate::prose::a(kind), self.works[w].subject);
+                self.say("culture", t, false);
             } else if q >= 60.0 {
                 let t = format!("{} finishes {} ({}).", self.who(c), title, kind);
-                self.say(t, true);
+                self.say("culture", t, true);
             }
         }
         // books are copied by scribes where learning is kept, and travel along the roads of trade
@@ -276,7 +276,7 @@ impl State {
             let (left, stalled) = (*left, *stalled);
             if !alive || stalled > 15 {
                 let (k, at, _, title, _, _, _, _) = self.monument_works.swap_remove(p);
-                if !self.realms[k].extinct { let t = format!("Work on {title} in {} is given up, half-built.", self.towns[at].name); self.say(t, true); }
+                if !self.realms[k].extinct { let t = format!("Work on {title} in {} is given up, half-built.", self.towns[at].name); self.say("culture", t, true); }
                 continue;
             }
             if left <= 0.5 {
@@ -291,7 +291,7 @@ impl State {
                 if h != NONE { self.houses[h].prestige += q; }
                 if self.chars[b].alive { self.gain_fame(b, "artist", q * 2.0); }
                 let t = format!("**A monument.** {title} is finished in {}, to remember {subject}.", self.towns[at].name);
-                self.say(t, q < 50.0);
+                self.say("culture", t, q < 50.0);
             }
         }
         // new projects
@@ -311,7 +311,7 @@ impl State {
             let title = format!("The {} of {}", shape, title_case(&stem));
             let r = self.realms[k].ruler;
             let t = format!("{} orders {title} raised in {}, to the design of {}.", self.who(r), self.towns[at].name, self.chars[b].name);
-            self.say(t, true);
+            self.say("culture", t, true);
             self.monument_works.push((k, at, b, title, subject, q, cost, 0));
         }
     }
@@ -394,7 +394,7 @@ impl State {
                             let (hw, rn, ti) = (self.who(hero), self.ruins[r].name.clone(), self.works[w].title.clone());
                             self.note(w, format!("found again in {rn} by {hw}"));
                             let t = format!("{hw} brings {ti} out of {rn}, lost since year {}.", self.works[w].history.iter().rev().find(|h| h.1.starts_with("lost") || h.1.starts_with("scattered") || h.1.starts_with("burned") || h.1.starts_with("the last copy")).map(|h| h.0).unwrap_or(y));
-                            self.say(t, self.works[w].quality < 70.0);
+                            self.say("culture", t, self.works[w].quality < 70.0);
                         }
                     }
                 }
@@ -456,7 +456,7 @@ impl State {
                     self.works[w].lost = Some(y);
                     self.note(w, format!("pulled down by {nn} when they took {tn}"));
                     let t2 = format!("{nn} pull down {} in {tn}, raised to their old defeat.", self.works[w].title);
-                    self.say(t2, true);
+                    self.say("culture", t2, true);
                     continue;
                 }
                 if kind != "monument" && self.rng.random() < 0.4 {

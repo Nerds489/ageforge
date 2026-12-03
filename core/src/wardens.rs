@@ -49,8 +49,8 @@ impl State {
             match self.monsters[m].bounties.iter_mut().find(|b| b.0 == t) { Some(b) => b.1 += purse, None => self.monsters[m].bounties.push((t, purse)) }
             let total = before + purse;
             let (tn, mn) = (self.towns[t].name.clone(), self.monsters[m].name.clone());
-            if before < 60.0 && 60.0 <= total { self.say(format!("**A great bounty.** The towns around {tn} have put up {} gold for the head of {mn}; hunters are on the roads.", crate::economy::thousands(total)), false); }
-            else { self.say(format!("The elders of {tn} put up {} gold for whoever rids them of {mn}.", crate::economy::thousands(purse)), true); }
+            if before < 60.0 && 60.0 <= total { self.say("heroes", format!("**A great bounty.** The towns around {tn} have put up {} gold for the head of {mn}; hunters are on the roads.", crate::economy::thousands(total)), false); }
+            else { self.say("heroes", format!("The elders of {tn} put up {} gold for whoever rids them of {mn}.", crate::economy::thousands(purse)), true); }
         }
         // criminals
         let y = self.year;
@@ -64,7 +64,7 @@ impl State {
             self.chars[c].bounty += purse;
             self.chars[c].posted += purse;
             let tx = format!("The town of {} posts {} gold for {}, dead or alive.", self.towns[t].name, crate::economy::thousands(purse), self.chars[c].name);
-            self.say(tx, true);
+            self.say("crime", tx, true);
         }
     }
 
@@ -75,7 +75,7 @@ impl State {
         if purse <= 0.0 || slayer == NONE { return; }
         self.chars[slayer].gold += purse;
         let t = format!("{} collects {} gold in bounties for {}.", self.who(slayer), crate::economy::thousands(purse), self.monsters[m].name);
-        self.say(t, purse < 60.0);
+        self.say("heroes", t, purse < 60.0);
     }
 
     // ------------------------------------------------------------ the hall
@@ -105,8 +105,8 @@ impl State {
                 if s >= 5 {
                     let peers = self.living.iter().map(|&i| &self.chars[i]).filter(|o| o.alive && o.hero && o.seal.unwrap_or(0) >= s).count();
                     let t = format!("**The Wardens' Hall raises {} to the {}**; there are {} of that seal in the world.", self.who(h), SEALS[s], peers + 1);
-                    self.say(t, false);
-                } else if s >= 3 { let t = format!("The Wardens' Hall raises {} to the {}.", self.who(h), SEALS[s]); self.say(t, true); }
+                    self.say("heroes", t, false);
+                } else if s >= 3 { let t = format!("The Wardens' Hall raises {} to the {}.", self.who(h), SEALS[s]); self.say("heroes", t, true); }
                 self.chars[h].seal = Some(s);
             }
         }
@@ -120,7 +120,7 @@ impl State {
             if alive.len() < 2 {
                 for &m in &alive { self.chars[m].party = NONE; }
                 let p = self.hall.parties.remove(i);
-                self.say(format!("{} is no more; too few of them are left.", p.name), p.rank < 4);
+                self.say("heroes", format!("{} is no more; too few of them are left.", p.name), p.rank < 4);
                 continue;
             }
             let mut ranks: Vec<usize> = alive.iter().map(|&m| self.chars[m].seal.unwrap_or(0)).collect();
@@ -154,7 +154,7 @@ impl State {
             for &c in &crew { self.chars[c].party = pid; }
             let who = crew.iter().map(|&c| self.who(c)).collect::<Vec<_>>().join(", ");
             self.hall.parties.push(Party { id: pid, name: name.clone(), members: crew, rank: seal, landmass: land, formed: self.year, done: 0, lost: 0 });
-            self.say(format!("A new party, {name}: {who}."), seal < 4);
+            self.say("heroes", format!("A new party, {name}: {who}."), seal < 4);
         }
     }
 
@@ -315,7 +315,7 @@ impl State {
         let words = match outcome { "done" | "slain" => "completes", "failed" => "fails at", "driven off" => "drives off the wyrm in", _ => "is beaten back from" };
         let tail = if lost > 0 { format!("; {lost} of them do not come home") } else { String::new() };
         let b = if big && outcome != "failed" { "**" } else { "" };
-        self.say(format!("{b}{name}{b} ({}) {words} the quest: {}{tail}.", SEALS[q.rank], q.title), !(big || lost >= 2));
+        self.say("heroes", format!("{b}{name}{b} {words} the {} quest: {}{tail}.", SEALS[q.rank], q.title), !(big || lost >= 2));
     }
 
     fn fight(&mut self, m: usize, members: &[usize]) -> &'static str {
@@ -343,7 +343,7 @@ impl State {
                 for &h in &alive { self.deed(h, kind); self.renown(h, ren / members.len().max(1) as f64 * 2.0); }
                 if kind == "dragon" {
                     let who = alive.iter().map(|&h| self.who(h)).collect::<Vec<_>>().join(", ");
-                    self.say(format!("**A dragon falls.** {} dies in its lair at the hands of {who}.", self.monsters[m].name), false);
+                    self.say("monsters", format!("**A dragon falls.** {} dies in its lair at the hands of {who}.", self.monsters[m].name), false);
                 }
                 return "slain";
             }
@@ -400,7 +400,7 @@ impl State {
                             format!("a deposit of {}", RESOURCES[i].name)
                         };
                         let tx = format!("Wardens charting the wild beyond {} find {found}.", self.towns[t].name);
-                        self.say(tx, true);
+                        self.say("heroes", tx, true);
                     }
                 }
             }

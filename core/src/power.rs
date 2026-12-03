@@ -188,7 +188,7 @@ impl State {
         }
         if let Some(i) = mastered {
             let text = format!("{} masters {}, and earns the perk {}.", self.who(cid), SKILLS[s], PERKS[s][i]);
-            self.say(text, true);
+            self.say("heroes", text, true);
         }
     }
 

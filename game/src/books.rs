@@ -6,6 +6,7 @@ use std::path::Path;
 
 use world::people::{Character, NONE};
 use world::power::level_of;
+use world::prose::{cap, count};
 use world::state::State;
 use world::tables::*;
 use world::works::sector_name;
@@ -279,13 +280,13 @@ fn dynasties(st: &State) -> Vec<String> {
     hs.sort_by_key(|h| std::cmp::Reverse(h.reign_years));
     for h in hs.iter().take(12) {
         if h.rulers == 0 { continue; }
-        l.push(format!("- **The dynasty of {}** ({} rulers, {} years on thrones, prestige {})", h.name, h.rulers, h.reign_years, nf(h.prestige)));
+        l.push(format!("- **The dynasty of {}** ({}, {} on thrones, prestige {})", h.name, count(h.rulers as i64, "ruler"), count(h.reign_years as i64, "year"), nf(h.prestige)));
     }
     l.push(String::new());
     for k in &st.realms {
         let f = k.people.min(3);
         let broke = if k.parent != NONE { format!(" Broke from {} in year {}.", realm_name(st, k.parent), k.founded_year) } else { String::new() };
-        l.extend([format!("## {}{}", k.name, if k.extinct { " (no more)" } else { "" }), "".into(),
+        l.extend([format!("## {}{}", cap(&k.name), if k.extinct { " (no more)" } else { "" }), "".into(),
                   format!("People: {}. Rank: {}.{broke} Succession law: **{}**. Succession wars: {}.", PEOPLES[f], k.rank, k.law, k.civil_wars),
                   "".into(), "| # | Ruler | House | Reign | Years | Legitimacy | Tyranny | How it ended |".into(),
                   "|---|---|---|---|---|---|---|---|".into()]);
@@ -293,11 +294,14 @@ fn dynasties(st: &State) -> Vec<String> {
         for (i, r) in k.reigns.iter().enumerate() {
             if r.id >= st.chars.len() { continue; }
             let c = &st.chars[r.id];
-            let end = r.end.map(|e| e.to_string()).unwrap_or_else(|| "...".into());
-            let yrs = r.end.unwrap_or(st.year) - r.start;
+            // a realm that is no more has no one reigning: its last reign ended when it fell, or when its ruler died
+            let fell = if k.extinct { match (k.ended, c.died) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) } } else { None };
+            let last = r.end.or(fell);
+            let end = last.map(|e| e.to_string()).unwrap_or_else(|| if k.extinct { "?".into() } else { "...".into() });
+            let yrs = last.unwrap_or(st.year) - r.start;
             let house = if c.house != NONE && c.house < st.houses.len() { ruled.insert(c.house); st.houses[c.house].name.clone() } else { "-".into() };
             l.push(format!("| {} | {} {} | {house} | {}-{end} | {yrs} | {:.0} | {:.0} | {} |", i + 1, title_of(c), full_name(c), r.start,
-                           r.legit.or(c.legitimacy).unwrap_or(0.0), r.tyranny, r.how.clone().unwrap_or_else(|| "reigning".into())));
+                           r.legit.or(c.legitimacy).unwrap_or(0.0), r.tyranny, r.how.clone().unwrap_or_else(|| if k.extinct { "the realm fell".into() } else { "reigning".into() })));
         }
         let mut hs: Vec<&world::people::House> = ruled.iter().map(|&h| &st.houses[h]).collect();
         hs.sort_by_key(|h| std::cmp::Reverse(h.reign_years));
@@ -349,7 +353,8 @@ fn walk(st: &State, id: usize, depth: usize, max_depth: usize, rulers: &BTreeSet
     if let Some(&(s, e)) = reign.get(&id) {
         tag = format!("**{tag}** [{s}-{}]", e.map(|e| e.to_string()).unwrap_or_default());
     }
-    let life = format!("{}-{}", c.born, if c.alive { String::new() } else { c.died.map(|d| d.to_string()).unwrap_or_default() });
+    // "born 123", "123 to 177", "-83 to 56": a hyphen between years reads as a sum once a year is before the founding
+    let life = match (c.alive, c.died) { (false, Some(d)) => format!("{} to {d}", c.born), _ => format!("born {}", c.born) };
     let sp = if c.spouse != NONE && c.spouse < st.chars.len() { Some(full_name(&st.chars[c.spouse])) } else { None };
     let mut extra = vec![];
     if c.hero || c.renown >= 100.0 { extra.push(format!("renown {}", nf(c.renown))); }
@@ -375,11 +380,11 @@ fn legends(st: &State, n: usize) -> Vec<String> {
     let mut l = vec!["# Legends of the realm".to_string(), "".into(), format!("The {n} greatest names of {} years.", st.year), "".into()];
     for (i, c) in top.iter().take(n).enumerate() {
         let t = tier_of_char(st, c);
-        let house = if c.house != NONE && c.house < st.houses.len() { st.houses[c.house].name.as_str() } else { "no house" };
-        l.push(format!("{}. **{}** ({} {}, {house}), level {}, {}; tier {}; renown {}; born {}; {}.", i + 1, full_name(c),
+        let house = if c.house != NONE && c.house < st.houses.len() { st.houses[c.house].name.as_str() } else { "of no house" };
+        l.push(format!("{}. **{}** ({} {}, {house}), level {}, {}; {}; renown {}; born {}; {}.", i + 1, full_name(c),
                        SINGULAR[c.people.min(3)], if c.female { "woman" } else { "man" }, c.level,
                        { let k = classes_of(c); if k.is_empty() { "no class".to_string() } else { k } },
-                       if t >= 0 { t.to_string() } else { "-".into() }, nf(c.renown), c.born, fate(c)));
+                       match t { i64::MIN..=-1 => "no magic".to_string(), 0 => "cantrips only".to_string(), _ => format!("{} tier of magic", tier_word(t)) }, nf(c.renown), c.born, fate(c)));
     }
     // and each of them in full, as their sheets read
     l.push(String::new());
@@ -402,7 +407,7 @@ fn magic(st: &State) -> Vec<String> {
     let mut any = false;
     for &g in BLOODLINES.iter() {
         let n = st.chars.iter().filter(|c| c.alive && c.genetic.contains(&g)).count();
-        if n > 0 { any = true; l.push(format!("- {}: {n} living bearers", GENETIC[g])); }
+        if n > 0 { any = true; l.push(format!("- {}: {}", GENETIC[g], count(n as i64, "living bearer"))); }
     }
     if !any { l.push("- none".into()); }
     l.extend(["".into(), "## Highest tier reached among each people".into(), "".into(),
@@ -480,7 +485,10 @@ fn world_book(st: &State) -> Vec<String> {
             let key = (best / eco.ew / 4, best % eco.ew / 4);
             where_ = match eco.region_names.iter().find(|r| r.0 == key) {
                 Some(r) => r.1.clone(),
-                None => format!("the {} lands", eco.biome.get(best).map(|&b| BIOMES[b.min(8)]).unwrap_or("wild")),
+                None => match eco.biome.get(best).map(|&b| BIOMES[b.min(8)]).unwrap_or("wild") {
+                    "forest" => "the forests".to_string(), "swamp" => "the swamps".to_string(), "desert" => "the deserts".to_string(), "mountain" => "the mountains".to_string(),
+                    "wild" => "the wilds".to_string(), b => format!("the {b}"),      // the plains, the hills, the shallows, the deep sea, the tundra
+                },
             };
         }
         let kind = match sp.troph { 1 => "grazer", 2 => "predator", _ => "apex" };
@@ -495,6 +503,7 @@ fn world_book(st: &State) -> Vec<String> {
 fn myths_book(st: &State) -> Vec<String> {
     let item = |i: usize| if i != NONE && i < st.items.len() { st.items[i].name.clone() } else { "none".to_string() };
     let mut l: Vec<String> = vec!["# Myths, curses and legends".into(), "".into(), "## The curses of return".into(), "".into()];
+    if st.cycles.is_empty() { l.extend(["- none yet".into(), "".into()]); }
     for cy in &st.cycles {
         let sealed = cy.state == "sealed";
         l.extend([format!("### {}, {}", cy.villain, cy.title), "".into(),
@@ -521,16 +530,19 @@ fn myths_book(st: &State) -> Vec<String> {
         l.push(format!("| {} | {on} | {} | {} | {} |", cu.kind, cu.source, cu.since, cu.lifted.map(|y| y.to_string()).unwrap_or_else(|| "no".into())));
     }
     l.extend(["".into(), "## Legendary weapons".into(), "".into()]);
+    if !st.items.iter().any(|it| it.rarity == 5 && it.special == Some("vs_monster") && it.origin.starts_with("forged by")) { l.push("- none forged yet".into()); }
     for it in st.items.iter().filter(|it| it.rarity == 5 && it.special == Some("vs_monster") && it.origin.starts_with("forged by")) {
         let b = it.bearers.iter().filter(|&&b| b < st.chars.len()).map(|&b| full_name(&st.chars[b])).collect::<Vec<_>>().join(", ");
         l.push(format!("- **{}** ({}, year {}): borne by {}", it.name, it.origin, it.year, if b.is_empty() { "none yet".to_string() } else { b }));
     }
     l.extend(["".into(), "## Dragonriders and merged blood".into(), "".into()]);
+    if st.dragon_riders.is_empty() && st.merges.is_empty() { l.push("- none yet".into()); }
     for (y, c, n, how) in &st.dragon_riders {
         if *c < st.chars.len() { l.push(format!("- Year {y}: {} ({}) {how} the dragon {n}", full_name(&st.chars[*c]), PEOPLES[st.chars[*c].people.min(3)])); }
     }
     for (y, c, k, n) in &st.merges { l.push(format!("- Year {y}: {} merged blood with {n} the {k}", nm(st, *c))); }
     l.extend(["".into(), "## The tales".into(), "".into()]);
+    if st.myths.is_empty() { l.push("- none told yet".into()); }
     for (y, t, x) in &st.myths { l.push(format!("- **{t}** (year {y}): {x}")); }
     l
 }
@@ -547,7 +559,7 @@ fn dungeons_book(st: &State) -> Vec<String> {
                        r.boss.0, match r.conquered { Some(y) => format!("conquered {y}"), None => "unconquered".into() }, r.conquests.len()));
     }
     l.extend(["".into(), "## Conquests".into(), "".into()]);
-    for (y, h, n, b, f) in &st.dungeon_log { l.push(format!("- Year {y}: {} cleared {n} ({f} floors), killing {b}", nm(st, *h))); }
+    for (y, h, n, b, f) in &st.dungeon_log { l.push(format!("- Year {y}: {} cleared {n} ({}), killing {b}", nm(st, *h), count(*f as i64, "floor"))); }
     l
 }
 
@@ -580,7 +592,7 @@ fn pirates_book(st: &State) -> Vec<String> {
     l.extend(["".into(), "## The most infamous, and their records".into(), "".into()]);
     for p in pir.iter().take(15) {
         l.extend([format!("### {} ({}), infamy {}", full_name(p), SINGULAR[p.people.min(3)], nf(p.infamy)), "".into(),
-                  format!("Ship: {} ({}, {} hands). Fate: {}.", p.ship.0, clip(&SHIP_NAMES, p.ship.1.min(4)), p.ship.2, fate(p)), "".into()]);
+                  format!("Ship: {} ({}, {}). Fate: {}.", p.ship.0, clip(&SHIP_NAMES, p.ship.1.min(4)), count(p.ship.2, "hand"), fate(p)), "".into()]);
         for line in &p.resume { l.push(format!("- {line}")); }
         l.push(String::new());
     }
@@ -595,6 +607,7 @@ fn society_book(st: &State) -> Vec<String> {
     rs.sort_by(|a, b| b.followers.total_cmp(&a.followers));
     for r in rs { l.push(format!("| {} | {} | {} | {} | {} | {} |", r.name, r.deity, r.founded, nm_or(st, r.founder, "of old"), nf(r.followers), r.tenets.join(", "))); }
     l.extend(["".into(), "## The greatest of the age".into(), "".into()]);
+    if st.greatest.is_empty() { l.push("- no one has been named the greatest of any craft yet".into()); }
     for (w, i) in &st.greatest { l.push(format!("- The greatest {w}: {}", nm(st, *i))); }
     l.extend(["".into(), "## Crime".into(), "".into()]);
     for (k, rm) in st.realms.iter().enumerate() {
@@ -611,7 +624,8 @@ fn society_book(st: &State) -> Vec<String> {
     for t in &st.tribes {
         l.push(format!("- **{}** ({}): {} speakers, chief {}", t.name, ELEMENTS[t.element.min(3)], t.members.len(), nm_or(st, t.chief, "-")));
     }
-    l.extend(["".into(), format!("## {}", CONCORD[0]), "".into()]);
+    l.extend(["".into(), format!("## {}", cap(CONCORD[0])), "".into()]);
+    if st.concord_line.is_empty() { l.push("- not yet born".into()); }
     for rec in &st.concord_line {
         if rec.id >= st.chars.len() { continue; }
         l.push(format!("- {} ({}), born year {} in a time of need ({}); revealed {}; {}{}", full_name(&st.chars[rec.id]), ELEMENTS[rec.element.min(3)], rec.born, rec.need,
@@ -671,7 +685,7 @@ fn works_book(st: &State) -> Vec<String> {
     l.extend(["## The great makers".into(), "".into()]);
     for (m, ws) in ms.iter().take(15) {
         let best = ws.iter().fold(ws[0], |b, w| if w.quality > b.quality { w } else { b });
-        l.push(format!("- {}: {} works, best *{}*", wh(*m), ws.len(), best.title));
+        l.push(format!("- {}: {}, best *{}*", wh(*m), count(ws.len() as i64, "work"), best.title));
     }
     l
 }
@@ -764,6 +778,7 @@ fn realms_book(st: &State) -> Vec<String> {
         l.push(String::new());
     }
     l.extend(["".into(), "## Royal courts".into(), "".into()]);
+    if !live.iter().any(|&k| st.realms[k].court.is_some()) { l.push("- no realm keeps a royal court yet".into()); }
     for &k in &live {
         let rm = &st.realms[k];
         let Some(ct) = &rm.court else { continue };
@@ -802,16 +817,19 @@ fn realms_book(st: &State) -> Vec<String> {
         l.push(format!("- Year {y}: the Battle of {w}: {wn} ({}) against {ln} ({}); {} fell", int(*wm), int(*lm), int(*d)));
     }
     l.extend(["".into(), "## Famines, plagues, risings, bankruptcies".into(), "".into()]);
-    let fam: Vec<String> = st.famines.iter().filter(|f| f.2 > 1000.0).map(|&(y, n, d)| format!("- Famine, year {y}: {n} towns, {} dead", nf(d))).collect();
+    let hard_times = l.len();
+    let fam: Vec<String> = st.famines.iter().filter(|f| f.2 > 1000.0).map(|&(y, n, d)| format!("- Famine, year {y}: {}, {} dead", count(n as i64, "town"), nf(d))).collect();
     l.extend(fam[fam.len().saturating_sub(15)..].iter().cloned());
     let epi: Vec<String> = st.epidemics.iter().filter(|e| e.deaths > 2000.0 || e.great).map(|e| {
-        format!("- {}{}, {}-{}: {} towns, {} dead", e.name, if e.great { " (a great pandemic)" } else { "" }, e.start, e.end.map(|x| x.to_string()).unwrap_or_else(|| "...".into()), e.towns.len(), nf(e.deaths))
+        format!("- {}{}, {} to {}: {}, {} dead", cap(&e.name), if e.great { " (a great pandemic)" } else { "" }, e.start, e.end.map(|x| x.to_string()).unwrap_or_else(|| "...".into()), count(e.towns.len() as i64, "town"), nf(e.deaths))
     }).collect();
     l.extend(epi[epi.len().saturating_sub(15)..].iter().cloned());
     let from = st.risings.len().saturating_sub(15);
     for &(y, t, k, w) in &st.risings[from..] { l.push(format!("- Rising, year {y}: {} against {} over {w}", town_name(st, t), realm_name(st, k))); }
     for &(y, k) in &st.bankruptcies { l.push(format!("- Bankruptcy, year {y}: {}", realm_name(st, k))); }
+    if l.len() == hard_times { l.push("- none great enough to be remembered".into()); }
     l.extend(["".into(), "## Great works".into(), "".into()]);
+    if st.realms.iter().all(|k| k.great_works.is_empty()) { l.push("- none yet".into()); }
     for k in &st.realms { for n in &k.great_works { l.push(format!("- {n} ({})", k.name)); } }
     l.extend(["".into(), "## Culture history".into(), "".into()]);
     for cu in &st.cultures {

@@ -99,7 +99,7 @@ impl State {
         let hooks = &mut self.chars[r].hooks;
         match hooks.iter_mut().find(|h| h.0 == c) { Some(h) => h.1 = strength, None => hooks.push((c, strength)) }
         let text = format!("{} gains a {strength} hook on {}{why}.", self.who(r), self.who(c));
-        self.say(text, true);
+        self.say("politics", text, true);
     }
 
     /// Friends and rivals at court, and leverage over vassals (opinion.opinion_year). Vassals arrive with titles.
@@ -122,7 +122,7 @@ impl State {
                     self.chars[a].relations.push((b, friend));
                     self.chars[b].relations.push((a, friend));
                     let text = format!("{} and {} become {}.", self.who(a), self.who(b), if friend { "friends" } else { "rivals" });
-                    self.say(text, true);
+                    self.say("heart", text, true);
                 }
             }
         }

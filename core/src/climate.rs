@@ -231,7 +231,8 @@ impl Climate {
             .filter(|t| (t.0 .0 as i64 - pos.0).pow(2) + (t.0 .1 as i64 - pos.1).pow(2) <= r2).collect();
         if let Some(t) = hit.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
             let lead = if locusts { "Locusts darken the sky over" } else { "The blight and the black rye spread through" };
-            said.push((format!("{lead} the fields around {}; {} towns lose their harvest.", t.2, hit.len()), hit.len() < 8));
+            let lost = if hit.len() == 1 { "1 town loses its harvest".to_string() } else { format!("{} towns lose their harvest", hit.len()) };
+            said.push((format!("{lead} the fields around {}; {lost}.", t.2), hit.len() < 8));
         }
     }
 

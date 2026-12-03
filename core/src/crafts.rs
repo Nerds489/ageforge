@@ -33,7 +33,7 @@ impl State {
         if let Some(kind) = kind { self.gain_legacy(c, kind, amount * 0.5); }
         let Some(&(_, word)) = FAME_WORD.iter().find(|x| x.0 == specialty) else { return };
         for (at, text) in [(500.0, "known in their own country as a fine"), (2000.0, "spoken of across the land as a great")] {
-            if before < at && at <= after { let t = format!("{} is {text} {word}.", self.who(c)); self.say(t, true); }
+            if before < at && at <= after { let t = format!("{} is {text} {word}.", self.who(c)); self.say("lives", t, true); }
         }
         let holder = self.greatest.iter().find(|g| g.0 == word).map(|g| g.1).unwrap_or(NONE);
         let hf = if holder != NONE && self.chars[holder].alive { self.chars[holder].fame.iter().find(|x| x.0 == specialty).map(|x| x.1).unwrap_or(0.0) } else { 0.0 };
@@ -42,7 +42,7 @@ impl State {
             self.greatest.retain(|g| g.0 != word);
             self.greatest.push((word, c));
             let t = format!("**{} is called the greatest {word} of the age**{was}.", self.who(c));
-            self.say(t, false);
+            self.say("lives", t, false);
         }
     }
 
@@ -78,7 +78,7 @@ impl State {
         if !quiet && self.items[it].rarity >= 4 {
             let note = if self.items[it].note.is_empty() { String::new() } else { format!(": {}", self.items[it].note) };
             let t = format!("{} claims {}{note}.", self.who(c), self.items[it].label());
-            self.say(t, false);
+            self.say("heroes", t, false);
         }
     }
 
@@ -113,7 +113,7 @@ impl State {
             it.desc = Some(it.name.clone());
             it.name = self.master_name();
             let t = format!("{} forges {}, a {}.", self.who(smith), it.name, it.desc.clone().unwrap());
-            self.say(t, bonus < 1.2);
+            self.say("economy", t, bonus < 1.2);
             self.gain_fame(smith, "Smithing", 40.0 + 100.0 * bonus);
         } else {
             self.gain_fame(smith, "Smithing", 1.0 + 8.0 * bonus);
@@ -144,7 +144,7 @@ impl State {
         self.use_skill(ench, skill_ix("Enchanting"), 1.5);
         if t >= 3 {
             let text = format!("{} lays a {} {} enchantment on {}.", self.who(ench), ENCHANT_TIERS[t].0, effects.join(" and "), self.items[it].name);
-            self.say(text, t < 4);
+            self.say("magic", text, t < 4);
             self.gain_fame(ench, "Enchanting", 30.0 * t as f64);
         } else {
             self.gain_fame(ench, "Enchanting", 4.0 * (t + 1) as f64);
@@ -171,7 +171,7 @@ impl State {
                 let kin = kin.map(|c| (c, true)).or_else(|| self.chosen_trade(&members, pname, y).map(|c| (c, false)));
                 let (c, why) = match kin {
                     Some((c, true)) => (c, Some(format!("takes up the trade of {}", self.chars[self.chars[c].father].name))),
-                    Some((c, false)) => (c, Some(format!("becomes a {pname}, as they always meant to"))),
+                    Some((c, false)) => (c, Some(format!("becomes {}, as they always meant to", crate::prose::a(pname)))),
                     None => {
                         let age = ADULT[self.realms[f].people] as i64 + self.rng.integers(0, 15);
                         let c = self.make_character(f, y - age, None, NONE, NONE, NONE);
@@ -184,7 +184,7 @@ impl State {
                 self.life(c, "economy", format!("Takes up the trade of {pname}."));
                 for &s in prim { let add = self.rng.integers(20, 40) as f64; self.chars[c].skills[s] = (self.chars[c].skills[s] + add).min(100.0); }
                 if pname == "tamer" && !self.chars[c].has(gene("beastspeaker")) { self.chars[c].genetic.push(gene("beastspeaker")); }
-                if let Some(w) = why { let t = format!("{} {w}.", self.who(c)); self.say(t, true); }
+                if let Some(w) = why { let t = format!("{} {w}.", self.who(c)); self.say("lives", t, true); }
             }
         }
     }
@@ -264,7 +264,7 @@ impl State {
             self.give_item(c, it, true);
             if self.items[it].rarity >= 4 {
                 let t = format!("{} buys {} for {} gold.", self.who(c), self.items[it].label(), crate::economy::thousands(value));
-                self.say(t, true);
+                self.say("economy", t, true);
             }
         }
     }
@@ -278,7 +278,7 @@ impl State {
         if items.is_empty() { return; }
         let best = *items.iter().max_by_key(|&&i| self.items[i].rarity).unwrap();
         if let Some(m) = killer_hoard {
-            if self.items[best].rarity >= 4 { let t = format!("{} is dragged into the hoard of {}.", self.items[best].label(), self.monsters[m].name); self.say(t, true); }
+            if self.items[best].rarity >= 4 { let t = format!("{} is dragged into the hoard of {}.", self.items[best].label(), self.monsters[m].name); self.say("monsters", t, true); }
             self.monsters[m].items.extend(items);
             return;
         }
@@ -309,7 +309,7 @@ impl State {
             if self.items[best].rarity >= 4 {
                 let kn = if g != NONE { self.who(g) } else { "the crown".into() };
                 let t = format!("{} passes from {} to their heir {}, a child; {kn} keeps it until they come of age.", self.items[best].label(), self.chars[c].name, self.chars[heir].name);
-                self.say(t, true);
+                self.say("lives", t, true);
             }
             return;
         }
@@ -318,7 +318,7 @@ impl State {
             if self.items[best].rarity >= 4 {
                 let rel = if self.chars[c].children.contains(&heir) { "child" } else if self.chars[c].spouse == heir { "spouse" } else { "kin" };
                 let t = format!("{} passes from {} to their {rel}, {}.", self.items[best].label(), self.chars[c].name, self.who(heir));
-                self.say(t, false);
+                self.say("lives", t, false);
             }
         } else if k < self.realms.len() && !self.realms[k].extinct {
             self.realms[k].treasury.extend(items);

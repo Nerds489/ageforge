@@ -19,7 +19,66 @@ fn rank_vassals(r: &str) -> f64 { match r { "tribe" => 0.0, "chiefdom" => 2.0, "
 fn rank_domain_limit(r: &str) -> f64 { match r { "tribe" => 2.0, "chiefdom" => 3.0, "duchy" => 4.0, "kingdom" => 5.0, "empire" => 6.0, _ => 4.0 } }
 fn rank_domain(r: &str) -> f64 { match r { "tribe" => 0.0, "chiefdom" => 1.0, "duchy" => 2.0, "kingdom" => 3.0, "empire" => 4.0, _ => 1.0 } }
 fn dist(a: (usize, usize), b: (usize, usize)) -> f64 { (a.0 as f64 - b.0 as f64).hypot(a.1 as f64 - b.1 as f64) }
-fn cap1(s: &str) -> String { let mut c = s.chars(); match c.next() { Some(f) => f.to_uppercase().collect::<String>() + c.as_str(), None => String::new() } }
+fn cap1(s: &str) -> String { crate::prose::cap(s) }
+
+/// Why a war is declared, as the clause that follows "declares war on X": the casus belli and what it is for.
+/// `v` chooses between wordings of the same facts.
+fn war_cause(cb: &str, duchy: Option<&str>, subj: bool, claimant: Option<&str>, v: usize) -> String {
+    let one = |opts: &[String]| opts[v % opts.len()].clone();
+    if let Some(whom) = cb.strip_prefix("vengeance for ") {
+        return match duchy {
+            Some(d) => one(&[format!(", to avenge their {whom}; {d} is the price"), format!(" in vengeance for their {whom}, and means to take {d}")]),
+            None => one(&[format!(", to avenge their {whom}"), format!(" in vengeance for their {whom}")]),
+        };
+    }
+    if let Some(res) = cb.strip_prefix("resource war for ") {
+        return match duchy {
+            Some(d) => one(&[format!(" for the {res} of {d}"), format!(", to take {d} and its {res}"), format!(", wanting the {res} that {d} holds")]),
+            None => format!(", a war for {res}"),
+        };
+    }
+    match (cb, duchy) {
+        ("de jure claim", Some(d)) => one(&[format!(", claiming {d} by old right"), format!(": {d} is theirs by right, they say"), format!(" over {d}, which the old titles give them")]),
+        ("holy war", Some(d)) => one(&[format!(", a holy war for {d}"), format!(": a holy war, with {d} as its prize"), format!(" for the faith, and for {d}")]),
+        ("conquest", Some(d)) => one(&[format!(", to take {d} by conquest"), format!(", a war of conquest for {d}"), format!("; {d} is what they mean to take")]),
+        ("border war", Some(d)) => one(&[format!(", a border war for {d}"), format!(" over the border, with {d} at stake"), format!(", a border war over {d}")]),
+        ("divine decree", Some(d)) => format!(" by divine decree, for {d}"),
+        ("divine decree", None) => " by divine decree".into(),
+        ("independence", _) => one(&[", to be free of its tribute".into(), " for its independence".into()]),
+        _ if subj => one(&[", to make it a tributary".into(), ", demanding its tribute".into(), ", to bring it under tribute".into()]),
+        _ => match (claimant, duchy) {
+            (Some(c), _) => one(&[format!(", to put {c} on its throne"), format!(" in the name of {c}, who claims its throne"), format!(", pressing the claim of {c} to its throne")]),
+            (None, Some(d)) => format!(" ({cb} for {d})"),
+            (None, None) => format!(" ({cb})"),
+        },
+    }
+}
+
+/// A casus belli as the name of the war fought over it: "conquest" is a "war of conquest".
+fn war_noun(cb: &str) -> String {
+    if let Some(whom) = cb.strip_prefix("vengeance for ") { return format!("war of vengeance for their {whom}"); }
+    if let Some(res) = cb.strip_prefix("resource war for ") { return format!("war for {res}"); }
+    match cb {
+        "conquest" => "war of conquest".into(), "subjugation" => "war of subjugation".into(), "independence" => "war of independence".into(),
+        "claim" => "war for the throne".into(), "de jure claim" => "war over a de jure claim".into(), "divine decree" => "war by divine decree".into(),
+        _ => cb.to_string(),
+    }
+}
+
+/// "after 3 years", "after 1 year", "within the year".
+fn after_years(yrs: i64) -> String {
+    if yrs <= 0 { "within the year".into() } else { format!("after {}", crate::prose::count(yrs, "year")) }
+}
+
+/// What a victor does, said of a name that is plural ("the Doldun Clans take ...", not "takes").
+fn plural_verbs(what: &str) -> String {
+    let mut s = what.to_string();
+    for (a, b) in [("takes ", "take "), ("finds ", "find "), ("makes ", "make "), ("wins ", "win "), ("puts ", "put "), ("forces its ", "force their "),
+                   ("has no one", "have no one"), ("throws off its ", "throw off their "), (" its tributary", " their tributary")] {
+        s = s.replace(a, b);
+    }
+    s
+}
 
 impl State {
     pub fn pname(&self, f: usize) -> String {
@@ -105,7 +164,7 @@ impl State {
             self.absorb(b, small);
             size[b] += size[small];
             let text = format!("{} beats {sname} into the warband{lname}", self.who(self.realms[b].ruler));
-            self.say(text, size[b] < 20);
+            self.say("war", text, size[b] < 20);
         }
     }
 
@@ -136,7 +195,7 @@ impl State {
             let leader = self.duchies[&dk].holder;
             let text = format!("**The realm frays.** {} has grown past what {} can hold; {} takes {} and goes their own way.",
                                self.realms[k].name, self.who(r), self.who(leader), self.duchies[&dk].name);
-            self.say(text, false);
+            self.say("politics", text, false);
             self.secede(k, &[dk], leader, 0);
         }
     }
@@ -154,8 +213,8 @@ impl State {
             let (n, top) = (held[p], self.people_peak[p]);
             let stand = top >= 10 && (n as f64) <= (8.0f64).max(0.2 * top as f64);
             if stand && !self.realms[k].last_stand {
-                let text = format!("**A last stand.** The {} hold only {n} towns of the {top} their people once held; in {} every hand takes up a spear.", self.pname(k), self.realms[k].name);
-                self.say(text, false);
+                let text = format!("**A last stand.** The {} hold only {} of the {top} their people once held; in {} every hand takes up a spear.", self.pname(k), crate::prose::count(n as i64, "town"), self.realms[k].name);
+                self.say("war", text, false);
             }
             self.realms[k].last_stand = stand;
             if stand { self.realms[k].battle_mult *= 1.6; }
@@ -222,10 +281,14 @@ impl State {
         self.war_since[a][b] = y; self.war_since[b][a] = y;
         self.weariness[a][b] = 0.0; self.weariness[b][a] = 0.0;
         let (name, duchy, subj, claimant) = cb;
-        let goal_txt = if let Some(dk) = duchy.filter(|d| self.duchies.contains_key(d)) { format!(" for {}", self.duchies[&dk].name) }
+        let goal_duchy: Option<String> = duchy.filter(|d| self.duchies.contains_key(d)).map(|dk| self.duchies[&dk].name.clone());
+        let goal_txt = if let Some(d) = &goal_duchy { format!(" for {d}") }
             else if subj { " to make it a tributary".into() }
             else if claimant != NONE { format!(" to put {} on its throne", self.chars[claimant].name) } else { String::new() };
+        // `txt` is the key that pairs a declaration with those who join it within fifteen years; it is no longer shown
         let txt = format!(" ({name}{goal_txt})");
+        let cause = war_cause(&name, goal_duchy.as_deref(), subj, if claimant != NONE { Some(self.chars[claimant].name.as_str()) } else { None },
+                              crate::prose::pick(y, a, b, 3));
         self.wars.retain(|w| !((w.attacker == a && w.defender == b) || (w.attacker == b && w.defender == a)));
         self.wars.push(War { attacker: a, defender: b, cb: name, goal_duchy: duchy, subjugate: subj, freedom, claimant, start: y, score: 0.0, avenge: NONE });
         let r = self.realms[a].ruler;
@@ -237,9 +300,9 @@ impl State {
         let joined = self.recent_decl.iter().any(|d| d.0 == key && y - d.1 <= 15);
         self.recent_decl.retain(|d| d.0 != key && y - d.1 <= 15);
         self.recent_decl.push((key, y));
-        let text = if joined { format!("{} of {} joins the fight against {}{txt}.", self.who(r), self.realms[a].name, self.realms[b].name) }
-                   else { format!("**War.** {} of {} declares war on {}{txt}.", self.who(r), self.realms[a].name, self.realms[b].name) };
-        self.say(text, joined);
+        let text = if joined { format!("{} of {} joins the fight against {}{cause}.", self.who(r), self.realms[a].name, self.realms[b].name) }
+                   else { format!("**War.** {} of {} declares war on {}{cause}.", self.who(r), self.realms[a].name, self.realms[b].name) };
+        self.say("war", text, joined);
         self.raise_for_war(a, b);
         for t in 0..self.realms.len() {
             if self.realms[t].overlord == a && !self.realms[t].extinct && t != b {
@@ -334,7 +397,7 @@ impl State {
                 let towns: Vec<usize> = self.alive_towns_of(b).into_iter().filter(|&t| self.towns[t].duchy == Some(dk)).collect();
                 if !towns.is_empty() {
                     for &t in &towns { self.lose_lordship(t); self.towns[t].realm = a; self.towns[t].capital = false; }
-                    format!("takes {} ({} towns)", self.duchies[&dk].name, towns.len())
+                    format!("takes {} ({})", self.duchies[&dk].name, crate::prose::count(towns.len() as i64, "town"))
                 } else {
                     let pay = self.indemnity(b);
                     self.realms[b].gold -= pay; self.realms[a].gold += pay;
@@ -372,13 +435,22 @@ impl State {
                 self.avenged(ra, av, &whom);
                 what += &format!(", and {} pays with their life", self.chars[av].name);
             }
-            self.say(format!("**{an} wins its {}** against {bn} after {yrs} years and {what}.", w.cb), false);
+            let (cbn, after) = (war_noun(&w.cb), after_years(yrs));
+            // the sentence says what the table's outcome column says, in the victor's grammatical number
+            let said = what.replace("wins its freedom", "throws off its overlord").replace("wins, but has no one", "has no one");
+            let said = if crate::prose::is_plural_name(&an) { plural_verbs(&said) } else { said };
+            let text = match crate::prose::pick(y, a, b, 3) {
+                0 => format!("**{an} {} {} {cbn}** against {bn} {after} and {said}.", crate::prose::agree(&an, "wins", "win"), crate::prose::agree(&an, "its", "their")),
+                1 => format!("**{bn} {} the {cbn} brought by {an}.** {}, {an} {said}.", crate::prose::agree(&bn, "loses", "lose"), cap1(&after)),
+                _ => format!("**The {cbn} of {an} against {bn} is won** {after}: {an} {said}."),
+            };
+            self.say("war", text, false);
             if ra != NONE && self.chars[ra].alive {
                 self.honour(ra, 100.0 + 10.0 * yrs as f64, "war");
                 if self.chars[ra].rival == rb && rb != NONE {
                     self.honour(ra, 300.0, "rival");
                     let text = format!("{} has humbled their rival, {}.", self.who(ra), self.chars[rb].name);
-                    self.say(text, false);
+                    self.say("war", text, false);
                 }
             }
             what
@@ -389,11 +461,18 @@ impl State {
             self.books.push((a, "indemnity out", -pay, String::new(), NONE)); self.books.push((b, "indemnity in", pay, String::new(), NONE));
             if rb != NONE && self.chars[rb].alive { self.honour(rb, 80.0 + 5.0 * yrs as f64, "war"); }
             if w.freedom { self.realms[a].overlord = b; }
-            let paid = if pay >= 1.0 { format!("{an} pays {} gold", crate::economy::thousands(pay)) } else { format!("{an} has nothing left to pay") };
-            self.say(format!("{bn} throws back the {} of {an} after {yrs} years; {paid}.", w.cb), false);
+            let (cbn, after) = (war_noun(&w.cb), after_years(yrs));
+            let pays = if pay >= 1.0 { format!("{} {} gold", crate::prose::agree(&an, "pays", "pay"), crate::economy::thousands(pay)) }
+                       else { format!("{} nothing left to pay", crate::prose::agree(&an, "has", "have")) };
+            let text = match crate::prose::pick(y, b, a, 3) {
+                0 => format!("{bn} {} back the {cbn} of {an} {after}; {an} {pays}.", crate::prose::agree(&bn, "throws", "throw")),
+                1 => format!("The {cbn} of {an} against {bn} fails {after}; {an} {pays}."),
+                _ => format!("{an} {} up {} {cbn} against {bn} {after}, and {pays}.", crate::prose::agree(&an, "gives", "give"), crate::prose::agree(&an, "its", "their")),
+            };
+            self.say("war", text, false);
             if pay >= 1.0 { format!("defender won; {} gold paid", crate::economy::thousands(pay)) } else { "defender won; nothing paid".into() }
         } else if outcome == "white" {
-            self.say(format!("The {} between {an} and {bn} ends in a white peace after {yrs} years.", w.cb), true);
+            self.say("war", format!("The {} between {an} and {bn} ends in a white peace {}.", war_noun(&w.cb), after_years(yrs)), true);
             "white peace".into()
         } else { "dissolved".into() };
         self.war_log.push((y, an, bn, result, yrs, outcome, w.cb.clone()));
@@ -441,7 +520,7 @@ impl State {
                 self.realms[k].overlord = NONE;
                 self.start_war(k, ov, ("independence".into(), None, false, NONE), true);
                 let text = format!("{} refuses tribute and fights to be free of {}.", self.realms[k].name, self.realms[ov].name);
-                self.say(text, false);
+                self.say("war", text, false);
             }
         }
     }
@@ -482,7 +561,7 @@ impl State {
                     self.realms[k].name = format!("the Great Empire of {place}");
                     self.honour(r, 2000.0, "unification");
                     let text = format!("**{} unites {place}.** From shore to shore it answers to one throne: {}.", self.who(r), self.realms[k].name);
-                    self.say(text, false);
+                    self.say("politics", text, false);
                 }
             }
             let p = self.realms[k].people;
@@ -493,7 +572,7 @@ impl State {
                 self.honour(r, 800.0, "unification");
                 self.chars[r].titles.push(format!("High Sovereign of the {} from year {y}", PEOPLES[p]));
                 let text = format!("**{} is High Sovereign of all the {}**: every realm of their people kneels or pays tribute.", self.who(r), PEOPLES[p]);
-                self.say(text, false);
+                self.say("politics", text, false);
             }
             let mine = self.alive_towns_of(k).len() + subs.iter().map(|&o| self.alive_towns_of(o).len()).sum::<usize>();
             if !self.realms[k].done.contains(&("hegemony", -1)) && total > 200 && mine as f64 >= 0.35 * total as f64 {
@@ -503,7 +582,7 @@ impl State {
                 self.realms[k].name = format!("the Hegemony of {place}");
                 self.honour(r, 4000.0, "hegemony");
                 let text = format!("**A hegemony.** {}: a third of the world's towns answer to {}.", self.realms[k].name, self.who(r));
-                self.say(text, false);
+                self.say("politics", text, false);
             }
         }
     }
@@ -650,10 +729,20 @@ impl State {
         self.battle_sides.push((self.armies[win].realm, self.armies[lose].realm));
         let big = total > 3000.0;
         let (wn, ln) = (self.armies[win].name.clone(), self.armies[lose].name.clone());
-        let text = format!("{}The Battle of {where_}{} {} ({} men) breaks {ln} ({}); {} fall.", if big { "**" } else { "" }, if big { ".**" } else { "." }, cap1(&wn),
-                           crate::economy::thousands(self.armies[win].men + lost_w), crate::economy::thousands(self.armies[lose].men + lost_l), crate::economy::thousands(total));
-        self.say(text, !big);
         let (cl, cw) = (self.armies[lose].commander, self.armies[win].commander);
+        // the same facts three ways: plainly, led by the victor's commander, or naming the commander who lost.
+        // Every form opens "The Battle of", holds ") breaks" and ends "fall." (tools/reference_check.py counts on it).
+        let (wmen, lmen, dead) = (crate::economy::thousands(self.armies[win].men + lost_w), crate::economy::thousands(self.armies[lose].men + lost_l), crate::economy::thousands(total));
+        let wmen = if wmen == "1" { "1 man".to_string() } else { format!("{wmen} men") };
+        let fall = match dead.as_str() { "0" => "none fall".to_string(), "1" => "only one is seen to fall".to_string(), _ => format!("{dead} fall") };
+        let named = |c: usize| c != NONE && self.chars[c].alive;
+        let (lead, under) = match crate::prose::pick(self.year, self.armies[win].id, self.armies[lose].id, 3) {
+            1 if named(cw) => (format!("Led by {}, {wn}", self.who(cw)), String::new()),      // not "Under Under-Queen Gerny"
+            2 if named(cl) => (cap1(&wn), format!(" led by {}", self.who(cl))),
+            _ => (cap1(&wn), String::new()),
+        };
+        let text = format!("{}The Battle of {where_}{} {lead} ({wmen}) breaks {ln} ({lmen}){under}; {fall}.", if big { "**" } else { "" }, if big { ".**" } else { "." });
+        self.say("war", text, !big);
         if cl != NONE && self.chars[cl].alive && self.rng.random() < 0.08 { self.kill_by(cl, format!("fell at the Battle of {where_}"), false, cw); }
         if cw != NONE && self.chars[cw].alive { self.honour(cw, 20.0 + total / 400.0, "war"); }
         for (side, lost) in [(lose, lost_l), (win, lost_w)] {
@@ -693,9 +782,18 @@ impl State {
         if k != NONE { self.realms[k].gold += loot; self.books.push((k, "loot", loot, format!("sacks {}", self.towns[t].name), NONE)); }
         self.battle_result(k, old, t);
         self.sieges_won += 1;
-        let text = format!("{} takes {} after a siege.", cap1(&self.armies[ai].name), self.towns[t].name);
-        let minor = !self.towns[t].capital;
-        self.say(text, minor);
+        // whose town it was and what was carried off are told as well; every form ends "after a siege."
+        let (host, tn, seat) = (self.armies[ai].name.clone(), self.towns[t].name.clone(), self.towns[t].capital);
+        let of = if old < self.realms.len() && old != k { Some(self.realms[old].name.clone()) } else { None };
+        let text = match (crate::prose::pick(self.year, t, self.armies[ai].id, 4), of) {
+            (1, Some(o)) => format!("{} takes {tn} from {o} after a siege.", cap1(&host)),
+            (2, Some(o)) => format!("{tn}, {} {o}, falls to {host} after a siege.", if seat { "seat of" } else { "a town of" }),
+            (3, Some(o)) if loot >= 1.0 => format!("{} takes {tn} from {o}, and {} gold with it, after a siege.", cap1(&host), crate::economy::thousands(loot)),
+            (_, Some(o)) if seat => format!("{} takes {tn}, seat of {o}, after a siege.", cap1(&host)),
+            _ => format!("{} takes {tn} after a siege.", cap1(&host)),
+        };
+        let minor = !seat;
+        self.say("war", text, minor);
     }
 
     /// The crown must treat with a rising: it broke the royal host in the field (`routed` names the host) or took
@@ -708,7 +806,7 @@ impl State {
         let who = if r != NONE { self.who(r) } else { self.realms[k].name.clone() };
         let deed = match routed { Some(host) => format!("routs {host}"), None => format!("takes {}", self.towns[t].name) };
         let text = format!("**The rising wins.** {} {deed}; {who} must grant what the people demanded ({}).", cap1(&self.armies[ai].name), self.armies[ai].why);
-        self.say(text, false);
+        self.say("people", text, false);
         if r != NONE { let l = self.chars[r].legitimacy.unwrap_or(50.0); self.chars[r].legitimacy = Some((l - 10.0).max(0.0)); }
         let home = self.armies[ai].home;
         if home != NONE && self.towns[home].alive && self.towns[home].realm == k && self.towns[home].pop > 200.0 && self.rng.random() < 0.4 {
@@ -733,7 +831,7 @@ impl State {
         self.truce[k][nid] = self.year + 15; self.truce[nid][k] = self.year + 15;
         self.breakaways.push((self.year, nid, k, leader));
         let text = format!("**A free commune.** {} throws off {} and governs itself.", self.towns[town].name, self.realms[k].name);
-        self.say(text, false);
+        self.say("people", text, false);
     }
 
     /// Four seasons of marching, fighting and besieging (warfare.armies_year).
@@ -844,8 +942,11 @@ impl State {
                         self.truce[i][j] = t; self.truce[j][i] = t;
                         let towns: Vec<usize> = self.alive_towns_of(i).into_iter().chain(self.alive_towns_of(j)).collect();
                         let place = if towns.is_empty() { "the border".into() } else { self.towns[towns[self.rng.integers(0, towns.len() as i64) as usize]].name.clone() };
-                        let text = format!("**Peace.** The Peace of {place} ends {long} years of war between the {} and the {}.", self.pname(i), self.pname(j));
-                        self.say(text, false);
+                        let (pi, pj) = (self.pname(i), self.pname(j));
+                        let text = if long <= 0 { format!("**Peace.** The Peace of {place} ends the war between the {pi} and the {pj} within a year of its start.") }
+                            else if crate::prose::pick(self.year, i, j, 2) == 0 { format!("**Peace.** The Peace of {place} ends {} of war between the {pi} and the {pj}.", crate::prose::count(long, "year")) }
+                            else { format!("**Peace.** After {} of war the {pi} and the {pj} make the Peace of {place}.", crate::prose::count(long, "year")) };
+                        self.say("war", text, false);
                     }
                 }
             }
@@ -905,14 +1006,14 @@ impl State {
                     let seat = if was_cap { format!(", seat of {kn}") } else { String::new() };
                     if self.rng.random() < if ca == 3 { 0.4 } else { 0.05 } + if cruel { 0.2 } else { 0.0 } {
                         let text = format!("The {} of {an} sack and burn {dn}{seat}.", self.pname(fa));
-                        self.say(text, !was_cap);
+                        self.say("war", text, !was_cap);
                         self.destroy(de);
                         self.realms[fd].lost += 1;
                         if cruel { self.add_tyranny(ruler, 4.0, &format!("the burning of {dn}")); }
                     } else {
                         let seat = if was_cap { format!(", seat of {kn},") } else { String::new() };
                         let text = format!("{dn}{seat} falls to the {} of {an}.", self.pname(fa));
-                        self.say(text, !was_cap);
+                        self.say("war", text, !was_cap);
                         self.lose_lordship(de);
                         let s = &mut self.towns[de];
                         s.realm = fa; s.capital = false; s.pop *= 0.6; s.walls = s.walls.saturating_sub(1);
@@ -950,7 +1051,7 @@ impl State {
         else if self.rng.random() < 0.008 {
             self.blight = self.rng.integers(1, 4);
             let text = format!("Blight. The harvests fail across the land for {} year{}.", self.blight, if self.blight > 1 { "s" } else { "" });
-            self.say(text, false);
+            self.say("nature", text, false);
         }
     }
 
@@ -960,7 +1061,7 @@ impl State {
         if !gone.is_empty() {
             let names: Vec<String> = gone.iter().map(|&s| format!("{} ({})", self.towns[s].name, self.pname(self.towns[s].realm))).collect();
             let text = format!("{} town{} abandoned: {}.", gone.len(), if gone.len() > 1 { "s are" } else { " is" }, names.join(", "));
-            self.say(text, true);
+            self.say("people", text, true);
         }
         for f in 0..self.realms.len() {
             if self.realms[f].extinct { continue; }
@@ -970,8 +1071,13 @@ impl State {
                 for i in 0..self.realms.len() { self.war[f][i] = false; self.war[i][f] = false; }
                 let p = self.realms[f].people;
                 let still = self.towns.iter().any(|t| t.alive && t.culture == p);
-                let text = format!("**{} is no more.** Its last town has fallen.{}", self.realms[f].name, if still { String::new() } else { format!(" The {} are gone from the world.", PEOPLES[p]) });
-                self.say(text, false);
+                self.realms[f].ended = Some(self.year);
+                let stood = self.year - self.realms[f].founded_year;
+                let name = self.realms[f].name.clone();
+                let text = format!("**{name} {} no more.** {} last town has fallen.{}{}", crate::prose::agree(&name, "is", "are"), crate::prose::agree(&name, "Its", "Their"),
+                                   if stood >= 2 { format!(" {} had stood {stood} years.", crate::prose::agree(&name, "It", "They")) } else { String::new() },
+                                   if still { String::new() } else { format!(" The {} are gone from the world.", PEOPLES[p]) });
+                self.say("politics", text, false);
                 let alive: Vec<usize> = (0..self.realms.len()).filter(|&k| !self.realms[k].extinct).collect();
                 let same: Vec<usize> = alive.iter().copied().filter(|&k| self.realms[k].people == p).collect();
                 let pool = if same.is_empty() { &alive } else { &same };
@@ -988,7 +1094,7 @@ impl State {
                 let s = *towns.iter().max_by(|&&a, &&b| self.towns[a].pop.total_cmp(&self.towns[b].pop)).unwrap();
                 self.towns[s].capital = true;
                 let text = format!("{} makes {} its new seat.", self.realms[f].name, self.towns[s].name);
-                self.say(text, false);
+                self.say("politics", text, false);
             }
         }
     }

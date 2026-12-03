@@ -60,7 +60,7 @@ impl State {
                 let who = wrights.iter().copied().max_by(|&a, &b| self.skill_val(&self.chars[a], skill_ix("Seamanship")).total_cmp(&self.skill_val(&self.chars[b], skill_ix("Seamanship"))));
                 if let (true, Some(w)) = (tier >= 2, who) {
                     let t = format!("{} lays down the first {} of {}.", self.who(w), SHIPS[tier as usize].0, self.realms[k].name);
-                    self.say(t, tier < 3);
+                    self.say("sea", t, tier < 3);
                     self.gain_fame(w, "shipwright", 80.0 * tier as f64);
                 }
             }
@@ -133,12 +133,17 @@ impl State {
         if by != NONE { self.gain_fame(by, "explorer", if first { 150.0 } else { 40.0 } * if kind == "continent" { 2.0 } else { 1.0 }); }
         if kind == "continent" || (first && kind == "great isle") {
             let tail = if first { ", where no one of any people has ever set foot.".to_string() } else {
-                let others: Vec<String> = self.map.lands[land].found_by.iter().filter(|x| x.0 != f as i64).map(|x| if x.0 >= 0 { self.pname(x.0 as usize) } else { "pirates".into() }).collect();
-                format!(", already known to {}.", others.join(", "))
+                let mut others: Vec<String> = vec![];
+                for x in self.map.lands[land].found_by.iter().filter(|x| x.0 != f as i64) {
+                    let o = if x.0 >= 0 { format!("the {}", self.pname(x.0 as usize)) } else { "pirates".to_string() };
+                    if !others.contains(&o) { others.push(o); }
+                }
+                // their own people may have been here before them, and then no one else has
+                if others.is_empty() { ", a shore their own charts already show.".to_string() } else { format!(", already known to {}.", crate::prose::list(&others)) }
             };
             let lead = if first && kind == "continent" { "**A new world.** " } else { "" };
-            self.say(format!("{lead}{who} sights {name}, a {kind} of {} leagues{tail}", crate::economy::thousands(size as f64)), !first);
-        } else { self.say(format!("{who} charts {name}."), true); }
+            self.say("sea", format!("{lead}{who} sights {name}, a {kind} of {} leagues{tail}", crate::economy::thousands(size as f64)), !first);
+        } else { self.say("sea", format!("{who} charts {name}."), true); }
     }
 
     fn colonize_year(&mut self) {
@@ -175,7 +180,7 @@ impl State {
             self.realms[k].colonies += 1;
             let first_here = self.alive_towns_of(k).iter().filter(|&&s| self.towns[s].landmass == lid).count() == 1;
             let tx = format!("{}Settlers from {} sail for {} and found {}, a colony of {}.", if first_here { "**A colony.** " } else { "" }, self.towns[src].name, self.land_name(lid), self.towns[t].name, self.realms[k].name);
-            self.say(tx, !first_here);
+            self.say("sea", tx, !first_here);
         }
     }
 
@@ -199,9 +204,10 @@ impl State {
                 let big = self.realms[i].warships + self.realms[j].warships > 40.0;
                 let (ws, ls) = (SHIPS[self.realms[win].ship_tier as usize].0, SHIPS[self.realms[lose].ship_tier as usize].0);
                 self.naval_battles.push((self.year, where_.clone(), self.realms[win].short.clone(), self.realms[lose].short.clone(), ws, ls));
-                let title = crate::place_title(&where_.replacen("the ", "", 1));
-                let t = format!("**The Battle of {title}.** The {}s of {} break the fleet of {}; its ports are blockaded.", ws.to_lowercase(), self.realms[win].name, self.realms[lose].name);
-                self.say(t, !big);
+                // "the Battle of the Straits of Normar", "the Battle of the Open Sea": the article stays, the small words stay small
+                let title = crate::prose::title_case(&where_).replacen("The ", "the ", 1);
+                let t = format!("**The Battle of {title}.** The {} of {} break the fleet of {}; its ports are blockaded.", crate::prose::plural(&ws.to_lowercase()), self.realms[win].name, self.realms[lose].name);
+                self.say("sea", t, !big);
                 for (k, won) in [(win, true), (lose, false)] {
                     let adm = self.realms[k].council[5];
                     if adm != NONE && self.chars[adm].alive {
@@ -216,7 +222,7 @@ impl State {
                     if force > self.towns[tgt].pop * 0.5 * (1.0 + 0.3 * self.towns[tgt].walls as f64) {
                         self.lose_lordship(tgt);
                         let t = format!("A host lands from the ships of {} and takes {} on {}.", self.realms[win].name, self.towns[tgt].name, self.land_name(self.towns[tgt].landmass));
-                        self.say(t, true);
+                        self.say("war", t, true);
                         self.towns[tgt].realm = win; self.towns[tgt].capital = false; self.towns[tgt].pop *= 0.7;
                         self.realms[win].taken += 1; self.realms[lose].lost += 1;
                     } else { self.towns[tgt].pop *= 0.92; self.towns[tgt].wealth *= 0.8; }
@@ -240,7 +246,7 @@ impl State {
                 let m = self.new_monster(kind, pos, p, Some(name.clone()), &[], true, false);
                 self.monsters[m].sea = true;
                 self.monsters[m].lifespan = life * self.rng.uniform(0.7, 1.2);
-                if kind != "sea serpent" { let t = format!("Sailors of {} speak of {name} rising from the deep.", self.sea_name_at(pos)); self.say(t, kind == "kraken"); }
+                if kind != "sea serpent" { let t = format!("Sailors of {} speak of {name} rising from the deep.", self.sea_name_at(pos)); self.say("sea", t, kind == "kraken"); }
             }
         }
         self.deep_sea = deep;
@@ -270,7 +276,7 @@ impl State {
                             self.on_monster_slain(m, slayer);
                             let t = format!("The fleet of {} hunts down {}.", self.realms[k].name, self.monsters[m].name);
                             let minor = self.monsters[m].kind == "sea serpent";
-                            self.say(t, minor);
+                            self.say("sea", t, minor);
                             if slayer != NONE { let ren = SEA_MONSTERS.iter().find(|s| s.0 == self.monsters[m].kind).unwrap().3; self.gain_fame(slayer, "admiral", ren); }
                             break;
                         }
@@ -330,10 +336,10 @@ impl State {
         c.resume = vec![format!("Born year {}, {origin}.", c.born)];
         for (s, add) in [("Seamanship", 30.0), ("Navigation", 15.0), ("Blade", 15.0)] { let i = skill_ix(s); c.skills[i] = (c.skills[i] + add).min(100.0); }
         let hn = self.havens[hv].name.clone();
-        self.plog(p, format!("takes {ship}, a {} with {crew} hands, and runs up the black flag at {hn}.", SHIPS[0].0.to_lowercase()));
+        self.plog(p, format!("takes {ship}, {} with {}, and runs up the black flag at {hn}.", crate::prose::a(&SHIPS[0].0.to_lowercase()), crate::prose::count(crew, "hand")));
         self.pirates.push(p);
         let t = format!("{} turns pirate, sailing {ship} out of {hn}.", self.who(p));
-        self.say(t, true);
+        self.say("sea", t, true);
         p
     }
 
@@ -390,7 +396,7 @@ impl State {
                     self.infamy(p, loot / 40.0);
                     let at = { let c = self.capital_of(k); if c != NONE { c } else { self.alive_towns_of(k)[0] } };
                     let sea = self.sea_name_at(self.sea_cell(self.towns[at].pos));
-                    self.plog(p, format!("takes a {} merchantman off {sea}{}: {} gold.", SINGULAR[self.realms[k].people].to_lowercase(), if marque != NONE { " under letters of marque" } else { "" }, crate::economy::thousands(loot)));
+                    self.plog(p, format!("takes {} merchantman off {sea}{}: {} gold.", ["a human", "an elven", "a dwarven", "an orcish"][self.realms[k].people.min(3)], if marque != NONE { " under letters of marque" } else { "" }, crate::economy::thousands(loot)));
                 } else {
                     self.chars[p].ship.2 = (self.chars[p].ship.2 as f64 * 0.8) as i64;
                     let kn = self.realms[k].name.clone();
@@ -411,9 +417,10 @@ impl State {
                     self.infamy(p, loot / 20.0 + if burn { 40.0 } else { 0.0 });
                     let (tn, pn) = (self.towns[tt].name.clone(), self.pname(self.towns[tt].realm));
                     let b = if burn { " and burns it to the waterline" } else { "" };
-                    self.plog(p, format!("sacks the port of {tn} ({pn}){b}: {} gold.", crate::economy::thousands(loot)));
+                    let took = crate::economy::thousands(loot);
+                    self.plog(p, if took == "0" { format!("sacks the port of {tn} ({pn}){b} and finds nothing worth the taking.") } else { format!("sacks the port of {tn} ({pn}){b}: {took} gold.") });
                     let tx = format!("{}, captain of {}, sacks {tn}{b}.", self.who(p), self.chars[p].ship.0);
-                    self.say(tx, !burn && loot < 400.0);
+                    self.say("sea", tx, !burn && loot < 400.0);
                     if burn { self.destroy(tt); }
                 } else {
                     self.chars[p].ship.2 = (self.chars[p].ship.2 as f64 * 0.7) as i64;
@@ -429,9 +436,9 @@ impl State {
                     self.map.lands[l].found_by.push((-1, self.year));
                     self.infamy(p, 30.0);
                     let (ln, lk) = (self.map.lands[l].name.clone(), self.map.lands[l].kind);
-                    self.plog(p, format!("finds an unknown shore: {ln}, a {lk} no chart has ever shown."));
+                    self.plog(p, format!("finds an unknown shore: {ln}, {} no chart has ever shown.", crate::prose::a(lk)));
                     let tx = format!("The pirate {} is the first to see {ln}, and tells no one but the crew.", self.who(p));
-                    self.say(tx, lk != "continent");
+                    self.say("sea", tx, lk != "continent");
                 } else if !ruins.is_empty() {
                     let r = ruins[self.rng.integers(0, ruins.len() as i64) as usize];
                     if !self.ruins[r].loot.is_empty() {
@@ -441,7 +448,7 @@ impl State {
                         self.infamy(p, 20.0 + 40.0 * b);
                         let (lb, rn) = (self.items[it].label(), self.ruins[r].name.clone());
                         self.plog(p, format!("digs {lb} out of {rn}."));
-                        if self.items[it].rarity >= 4 { let tx = format!("{} digs {lb} out of {rn}.", self.who(p)); self.say(tx, false); }
+                        if self.items[it].rarity >= 4 { let tx = format!("{} digs {lb} out of {rn}.", self.who(p)); self.say("sea", tx, false); }
                     } else {
                         self.ruins[r].riches -= 1;
                         let g = 100.0 * self.ruins[r].depth;
@@ -466,7 +473,8 @@ impl State {
                 self.chars[p].gold -= amt;
                 let ln = self.map.lands[l].name.clone();
                 let what = if mine.is_empty() { String::new() } else { format!(" and {}", mine.iter().map(|&i| self.items[i].label()).collect::<Vec<_>>().join(", ")) };
-                self.plog(p, format!("buries {} gold{what} on {ln}, and draws a map.", crate::economy::thousands(amt)));
+                let gold = crate::economy::thousands(amt);
+                self.plog(p, format!("buries {}{what} on {ln}, and draws a map.", if gold == "0" { "a near-empty chest".to_string() } else { format!("{gold} gold") }));
             }
             "marque" => {
                 let n = self.realms.len();
@@ -477,7 +485,7 @@ impl State {
                     let (kn, pj) = (self.realms[i].name.clone(), self.pname(j));
                     self.plog(p, format!("takes letters of marque from {kn}: a privateer now, licensed to prey on the {pj}."));
                     let tx = format!("{} sails as a privateer for {kn}.", self.who(p));
-                    self.say(tx, true);
+                    self.say("sea", tx, true);
                 }
             }
             "beast" => {
@@ -494,7 +502,7 @@ impl State {
                         self.plog(p, format!("kills {mn} and hangs its teeth from the yards."));
                         let tx = format!("The pirate {} kills {mn}.", self.who(p));
                         let minor = self.monsters[m].kind == "sea serpent";
-                        self.say(tx, minor);
+                        self.say("sea", tx, minor);
                     } else { self.plog(p, format!("wounds {mn} and lives to tell it.")); }
                 } else {
                     self.chars[p].ship.2 /= 2;
@@ -517,7 +525,7 @@ impl State {
                 self.chars[win].ship.2 += crew;
                 if win == p { self.infamy(p, 30.0); }
                 let tx = format!("{} defeats the pirate {ln} and takes {ls}.", self.who(win));
-                self.say(tx, true);
+                self.say("sea", tx, true);
                 self.kill(lose, format!("was killed by the pirate {wn}"));
                 if !self.chars[p].alive { return; }
             }
@@ -542,13 +550,13 @@ impl State {
                     let who = if self.chars[p].female { "woman" } else { "man" };
                     self.plog(p, format!("buys a royal pardon and the lordship of {tn}, and goes ashore an honest {who}."));
                     let tx = format!("The pirate {} buys a pardon and becomes {} of {tn}.", self.who(p), if self.chars[p].female { "Lady" } else { "Lord" });
-                    self.say(tx, false);
+                    self.say("sea", tx, false);
                 } else {
                     self.chars[p].pirate = false;
                     self.chars[p].profession = None;
                     self.plog(p, "sails off the edge of the charts with a hold full of gold, and is never seen again.".into());
                     let tx = format!("{} sails away with a fortune and is never seen again.", self.who(p));
-                    self.say(tx, true);
+                    self.say("sea", tx, true);
                 }
                 return;
             }
@@ -567,7 +575,7 @@ impl State {
         let tx = if b >= 1.0 { format!("{}, the pirate, is taken by the navy of {kn} and hanged; the bounty was {} gold.", self.who(p), crate::economy::thousands(b)) }
                  else { format!("{}, the pirate, is taken by the navy of {kn} and hanged.", self.who(p)) };
         let minor = self.chars[p].infamy < 300.0;
-        self.say(tx, minor);
+        self.say("sea", tx, minor);
         let adm = self.realms[k].council[5];
         if adm != NONE && self.chars[adm].alive { let f = 20.0 + self.chars[p].infamy / 10.0; self.gain_fame(adm, "admiral", f); }
         self.kill(p, format!("was hanged by {kn}"));
@@ -591,7 +599,7 @@ impl State {
         let s = skill_ix("Seamanship");
         qc.skills[s] = (qc.skills[s] + 30.0).min(100.0);
         let tx = format!("Mutiny aboard {}: {} turns the crew on {pn}.", old.0, self.who(q));
-        self.say(tx, true);
+        self.say("sea", tx, true);
         if survived {
             self.chars[p].ship = ("a stolen fishing boat".into(), 0, 5);
             self.chars[p].gold = 0.0;
@@ -609,6 +617,6 @@ impl State {
         self.pirate_kings.push((self.year, top));
         let in_place = if old != NONE && self.chars[old].alive { format!(", in place of {}", self.chars[old].name) } else { String::new() };
         let tx = format!("**{} is acclaimed Pirate King** by the Brethren of the havens{in_place}.", self.who(top));
-        self.say(tx, false);
+        self.say("sea", tx, false);
     }
 }

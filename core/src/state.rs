@@ -110,6 +110,8 @@ pub struct State {
     pub last_pandemic: i64,
     pub last_plague: i64,
     pub log: Vec<(i64, bool, String)>, // (year, minor, text)
+    /// The kind of each entry of `log`, index for index (`prose::KINDS`).
+    pub log_kind: Vec<&'static str>,
     pub climate: Climate,
     pub blight: i64,
     pub cultures: Vec<crate::people::Culture>,
@@ -144,11 +146,15 @@ impl State {
         let towns: Vec<((usize, usize), f64, String)> =
             self.towns.iter().filter(|t| t.alive).map(|t| (t.pos, t.pop, t.name.clone())).collect();
         let said = self.climate.year(self.year, &mut self.rng, &towns, self.blight > 0);
-        for (text, minor) in said { self.say(text, minor); }
+        for (text, minor) in said { self.say("nature", text, minor); }
     }
 
-    pub fn say(&mut self, text: String, minor: bool) {
-        self.log.push((self.year, minor, text));
+    /// Record an event under its kind (one of `prose::KINDS`). The kind is the teller's, given where the line is
+    /// written, so the chronicle's filter never has to guess it from the words.
+    pub fn say(&mut self, kind: &'static str, text: String, minor: bool) {
+        debug_assert!(crate::prose::KINDS.contains(&kind), "unknown kind of event: {kind}");
+        self.log.push((self.year, minor, crate::prose::sentence(text)));
+        self.log_kind.push(kind);
     }
 
     /// A fresh name from syllables, never used before in this world (world.Realm.name).
@@ -430,12 +436,12 @@ impl State {
                     let a = if "AEIOU".contains(&name[..1]) { "an" } else { "a" };
                     let text = format!("{} reaches level {} and becomes {a} {name}.", self.who(cid), self.chars[cid].level);
                     self.life(cid, "heroes", format!("Reaches level {} and becomes {a} {name}.", self.chars[cid].level));
-                    self.say(text, false);
+                    self.say("heroes", text, false);
                     if name == "Lich" {
                         self.chars[cid].undead = true;
                         let text = format!("**{} casts off the flesh.** A Lich now walks among the {}, and does not age.",
                                            self.who(cid), PEOPLES[self.chars[cid].people]);
-                        self.say(text, false);
+                        self.say("magic", text, false);
                     }
                 } else {
                     let have: Vec<usize> = self.chars[cid].classes.iter().map(|x| x.0).collect();
@@ -446,7 +452,7 @@ impl State {
             }
             if self.chars[cid].level == LEVEL_CAP_T[1] as u32 {
                 let text = format!("**{} reaches the hundred-and-thirtieth level.** The dragon blood has carried them past the summit of mortals.", self.who(cid));
-                self.say(text, false);
+                self.say("heroes", text, false);
             }
             self.tier_rose(cid, before_tier);
         }
@@ -554,9 +560,15 @@ impl State {
         self.chars[cid].legitimacy = Some(leg.clamp(0.0, 100.0));
         let c = &self.chars[cid];
         let title = if c.female { RULER_TITLE_F[c.people] } else { RULER_TITLE_M[c.people] };
-        let text = format!("{lead}{} {} of {} is crowned {} of {}, {} (legitimacy {:.0}).", c.name, c.regnal.as_ref().unwrap(),
-                           self.houses[h].name, title, self.realms[k].name, reason, c.legitimacy.unwrap());
-        self.say(text, false);
+        // `reason` also sets the legitimacy above, so it is told word for word; only the sentence around it varies
+        let (who, realm, leg) = (format!("{} {} of {}", c.name, c.regnal.as_ref().unwrap(), self.houses[h].name), self.realms[k].name.clone(), c.legitimacy.unwrap());
+        let text = match crate::prose::pick(self.year, cid, k, 3) {
+            0 => format!("{lead}{who} is crowned {title} of {realm}, {reason} (legitimacy {leg:.0})."),
+            1 => format!("{lead}{}, {who} takes the crown of {realm} as {title} (legitimacy {leg:.0}).", crate::prose::cap(reason)),
+            _ => format!("{lead}{} {} a new {title}: {who}, {reason} (legitimacy {leg:.0}).", if lead.is_empty() { crate::prose::cap(&realm) } else { realm.clone() },
+                         crate::prose::agree(&realm, "has", "have")),
+        };
+        self.say("politics", text, false);
     }
 
     /// The peoples begin on three continents (two share the greatest) as scattered tribes (world.place_capitals).
@@ -700,7 +712,7 @@ impl State {
                 c.talent = (c.talent + fx[7]).min(10.0);
                 c.life *= fx[8];
                 let hn = self.houses[self.chars[cid].house].name.clone();
-                self.say(format!("It is whispered that {} runs in {}.", trait_.replace("blood", " blood"), hn), false);
+                self.say("magic", format!("It is whispered that {} runs in {}.", trait_.replace("blood", " blood"), hn), false);
             } else if !self.chars[cid].latent.contains(&g) {
                 self.chars[cid].latent.push(g);
             }

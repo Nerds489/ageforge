@@ -196,7 +196,7 @@ impl State {
                 sp.extinct = Some(y);
                 let (name, minor) = (sp.name.clone(), !sp.mythic && sp.troph == 1);
                 for v in self.eco.pop[i].iter_mut() { *v = 0.0; }
-                self.say(format!("**An extinction.** The last {name} dies; there will be no more in the world."), minor);
+                self.say("nature", format!("**An extinction.** The last {name} dies; there will be no more in the world."), minor);
                 self.eco.events.push((y, format!("the {name} goes extinct")));
             }
         }
@@ -238,8 +238,8 @@ impl State {
         self.eco.pop.push(seed);
         let (ey, ex) = (j / self.eco.ew, j % self.eco.ew);
         let where_ = self.region_name(ey, ex);
-        let t = format!("**A new breed.** In {where_}, where the ley lines run strong, the first {name}s are seen, kin to the {} and not the same.", base.name);
-        self.say(t, base.troph <= 1);
+        let t = format!("**A new breed.** In {where_}, where the ley lines run strong, the first {} are seen, kin to the {} and not the same.", crate::prose::plural(&name), base.name);
+        self.say("nature", t, base.troph <= 1);
         self.eco.events.push((self.year, format!("the {name} appears in {where_}")));
     }
 
@@ -291,7 +291,7 @@ impl State {
         self.monsters[m].species = Some(sname.clone());
         self.monsters[m].eco_cell = j;
         self.eco.alphas.push((m, i));
-        self.say(format!("{title} rises, alpha of the {sname}s of {where_}; travellers go round."), troph < 3);
+        self.say("nature", format!("{title} rises, alpha of the {} of {where_}; travellers go round.", crate::prose::plural(&sname)), troph < 3);
     }
 
     /// What kinds a tamer could find around their home.

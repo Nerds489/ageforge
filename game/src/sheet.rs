@@ -477,7 +477,7 @@ pub fn sheet(st: &State, cid: usize) -> String {
         bits.push(format!("{} of {}", c.guild_rank.unwrap_or("member"), gs.join(", ")));
     }
     if let Some(r) = st.religions.get(c.religion) { bits.push(format!("follows {}", r.name)); }
-    bits.push(format!("{} gold", commas(c.gold, 0)));
+    bits.push(match commas(c.gold, 0).as_str() { "0" | "-0" => "no gold in hand".to_string(), g => format!("{g} gold") });
     if c.bounty > 0.0 && matches!(c.profession, Some("thief" | "assassin" | "bandit")) { bits.push(format!("bounty {}", commas(c.bounty, 0))); }
     lines.push(format!("- **Life:** {}", bits.join("; ")));
 

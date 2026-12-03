@@ -217,9 +217,10 @@ impl State {
         lands.dedup();
         let names: Vec<String> = lands.iter().map(|&l| if l >= 0 { self.map.lands[l as usize].name.clone() } else { "the open sea".into() }).collect();
         let lead = if dead > 3000.0 { "**Famine.** " } else { "" };
-        let text = format!("{lead}The harvest fails across {}; {} towns go hungry and some {} starve, worst in {}.",
-                           names.join(", "), towns.len(), thousands(dead), self.towns[worst].name);
-        self.say(text, dead < 3000.0);
+        // "go hungry and some" is the phrase tools/reference_check.py counts famines by, so it stands for one town as for many
+        let text = format!("{lead}The harvest fails across {}; the people of {} go hungry and some {} starve, worst in {}.",
+                           names.join(", "), crate::prose::count(towns.len() as i64, "town"), thousands(dead), self.towns[worst].name);
+        self.say("economy", text, dead < 3000.0);
         self.famines.push((self.year, towns.len(), dead));
     }
 
@@ -495,7 +496,7 @@ impl State {
             let n = self.alive_towns_of(f).len();
             let text = if self.founded_by[f] <= 3 { Some((format!("The {} found {}.", self.pname(f), self.towns[t].name), true)) }
                 else if n.is_multiple_of(25) { Some((format!("With the founding of {}, the {} now hold {n} towns.", self.towns[t].name, self.pname(f)), false)) } else { None };
-            if let Some((text, minor)) = text { self.say(text, minor); }
+            if let Some((text, minor)) = text { self.say("people", text, minor); }
         }
     }
 }

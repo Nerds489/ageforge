@@ -4,28 +4,31 @@ import re
 CATEGORIES = ["god", "war", "politics", "economy", "people", "lives", "culture", "heart", "magic", "monsters", "heroes",
               "sea", "faith", "crime", "nature", "misc"]
 RULES = [
-    ("god", r"\*\*god\b|by the gods' hand|divine"),
-    ("politics", r"is crowned|a new dynasty|new seat|succession war|swears fealty|is born\b.*realm|regent"),
-    ("crime", r"heist|quiet hand|assassin|bounty|hanged|thieves|shinobi|needle-mark|black feather"),
-    ("sea", r"pirate|colony|sights |charts |naval|fleet|privateer|mutiny|the battle of (the )?(sea|gulf|straits|deeps|shallows)|kraken|serpent|leviathan|haven"),
-    ("people", r"rising|commune|pestilence|burns out|plague|sickness|fever|cough|flux|pox|wasting|migrat"),
-    ("war", r"\*\*war\.\*\*|battle of|siege|host of|white peace|wins its|throws back|warscore|musters|"
-            r"declares war|peace\.\*\*|vengeance for"),
-    ("economy", r"famine|harvest|bankrupt|buys |forges|great work|market|treasury|gold"),
-    ("heart", r"love|lovers|marry|married|scandal|swears vengeance|vengeance on|grief|goes mad|cracks under|"
-              r"friends|rivals|affair|a child is born"),
-    ("magic", r"tier|rite|spell|blood wakes|curse|legendary forging|returns\*\*|seals|casts down|concord|lich|"
-              r"the fall\.|(tide|stone|flame|sky|element)-(speech|speaker)|four tongues|sworn against"),
-    ("nature", r"extinction|new breed|alpha of|species"),
-    ("monsters", r"dragon|troll|wraith|demon|calamity|clutch|wyrm|beast|sinks back"),
-    ("heroes", r"slays|\bdelves?\b|the delver|bottom of|floors? |\bhero|oath-scar|artifact|relic|dungeon|masters |level"),
-    ("faith", r"faith|proclaims|prophet|religion|holy war|temple|heresy"),
-    ("culture", r" learn |tradition|lifestyle|golden age|dark age|new era|saga|thinkers|old ways|masterwork|monument|finishes .* \(|pull down|brings .* out of"),
-    ("lives", r"died of|died in|is born|midwives|comes of age|aged \d+"),
-    ("politics", r"crown|dynasty|faction|ultimatum|new realm|duke|duchess|council|regent|succession|throne|is no more|"
-                 r" found |guildmaster|cadet branch|hook on|"
-                 r"nobility|royal court|empire|unites|tributary|new order|reform|charter|tyrant|purge|rises|"
-                 r"chiefdom|realm|kingdom|alliance|abdicat|deposed|usurp"),
+    ("god", r"\*\*god\b|\bby the gods' hand\b|\bdivine\b"),
+    ("politics", r"\bis crowned\b|\btakes the crown\b|\(legitimacy \d+\)|\ba new dynasty\b|\bnew seat\b|\bsuccession war\b|\bswears fealty\b|\*\*a new realm\.\*\*|\bregents?\b|"
+                 r"\bhook on\b|\bguildmaster\b|\bby grant of the crown\b"),
+    ("heroes", r"\bthe quest:|\bquest\b|\bto seek glory\b|\bfor whoever rids\b|\bfor the head of\b|\ba great bounty\b|\bis called .* now\b|\bnew name for\b|\bhas earned a name\b"),
+    ("crime", r"\bheists?\b|\bquiet hand\b|\bassassins?\b|\bbount(?:y|ies)\b|\bhanged\b|\bthieves\b|\bshinobi\b|\bneedle-mark\b|\bblack feather\b|\bdead or alive\b|\bhidden clans?\b|\bspy\b"),
+    ("sea", r"\bpirates?\b|\bcolon(?:y|ies)\b|\bsights |\bcharts |\bnaval\b|\bfleets?\b|\bprivateers?\b|\bmutiny\b|\bthe battle of the (?:sea|gulf|straits|deeps|shallows|open sea)\b|"
+            r"\bkraken\b|\bserpents?\b|\bleviathan\b|\bhavens?\b|\bcaptain of\b"),
+    ("people", r"\*\*a rising\.\*\*|\bthe rising\b|\bcommune\b|\bpestilence\b|\bburns out\b|\bplague\b|\bsickness\b|\bfever\b|\bcough\b|\bflux\b|\bpox\b|\bwasting\b|\bmigrat\w*|"
+               r"\bfound (?-i:[A-Z])|\bthe founding of\b"),
+    ("war", r"\*\*war\.\*\*|\bbattle of\b|\bsiege\b|\bhost of\b|\bwhite peace\b|\bwins? (?:its|their)\b|\bthrows? back\b|\bwarscore\b|\bmusters\b|\bdeclares? war\b|\bjoins? the fight\b|"
+            r"peace\.\*\*|\bvengeance for\b|\bwalks between the armies\b|\bwar of\b.*\bagainst\b|\bkneels or dies\b"),
+    ("nature", r"\bextinction\b|\bnew breed\b|\balpha of\b|\bspecies\b|\bcold age\b|\bwarm age\b|\bwinters\b|\bblight\b|\bblack rye\b|\ba star falls\b|\bdrought\b|\bfloods?\b|\btames?\b|\bdies of age\b"),
+    ("economy", r"\bfamine\b|\bharvest\b|\bbankrupt\w*|\bbuys |\bforges\b|\bgreat work\b|\bmarkets?\b|\btreasury\b|\bbuilds .* \(level \d+\)|\bgo unpaid\b|\bgranaries\b|\bforced loan\b|\bgold\b"),
+    ("heart", r"\blove\b|\blovers?\b|\bmarry\b|\bmarrie[ds]\b|\bscandal\b|\bswears vengeance\b|\bvengeance on\b|\bgrief\b|\bgoes mad\b|\bcracks under\b|\bfriends\b|\brivals\b|\baffair\b|\ba child is born\b"),
+    ("magic", r"\btier\b|\brites?\b|\bspells?\b|\bblood wakes\b|\bcurses?\b|\blegendary forging\b|returns\*\*|\bseals\b|\bcasts down\b|\bconcord\b|\blich\b|\bthe fall\.|"
+              r"\b(?:tide|stone|flame|sky|element)-(?:speech|speaker)\b|\bfour tongues\b|\bsworn against\b|\benchantment\b|\bit is whispered\b"),
+    ("monsters", r"\bdragons?\b|\btrolls?\b|\bwraiths?\b|\bdemons?\b|\bcalamity\b|\bclutch\b|\bwyrms?\b|\bbeasts?\b|\bsinks back\b|\bmoved into the ruins\b"),
+    ("heroes", r"\bslays\b|\bdelves?\b|\bthe delver\b|\bbottom of\b|\bfloors?\b|\bhero(?:es)?\b|\boath-scar\b|\bartifacts?\b|\brelics?\b|\bdungeons?\b|\bmasters |\blevel\b"),
+    ("faith", r"\bfaith\b|\bproclaims\b|\bprophet\b|\breligion\b|\bholy war\b|\btemple\b|\bheresy\b|\bholy book\b|\bscripture\b"),
+    ("culture", r" learn |\btradition\b|\blifestyle\b|\bgolden age\b|\bdark age\b|\bnew era\b|\bsaga\b|\bthinkers\b|\bold ways\b|\bmasterwork\b|\bmonument\b|\bfinishes .* \(|\bpull down\b|"
+                r"\bbrings .* out of\b|\bthe songs of\b|\borders .* raised\b|\ba legacy of\b"),
+    ("lives", r"\bdied of\b|\bdied in\b|\bis born\b|\bborn this year\b|\bhas a child\b|\bmidwives\b|\bcomes of age\b|\baged \d+|\bas they always meant to\b|\btakes up the trade\b"),
+    ("politics", r"\bcrowns?\b|\bdynasty\b|\bfaction\b|\bultimatum\b|\bnew realm\b|\bdukes?\b|\bduchess\b|\bcouncil\b|\bsuccession\b|\bthrone\b|\b(?:is|are) no more\b|"
+                 r"\bcadet branch\b|\bnobility\b|\broyal court\b|\bempire\b|\bunites\b|\btributary\b|\bnew order\b|\breforms?\b|\bcharter\b|\btyrant\b|\bpurge\b|\brises\b|"
+                 r"\bchiefdom\b|\brealm\b|\bkingdom\b|\balliance\b|\babdicat\w*|\bdeposed\b|\busurp\w*|\bsteward\b|\boffice of\b"),
 ]
 COMPILED = [(c, re.compile(p, re.I)) for c, p in RULES]
 

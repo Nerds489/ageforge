@@ -31,7 +31,7 @@ impl State {
         if after > before && after >= 2 {
             let name = LEGACY_NAMES[kix];
             let text = format!("The songs of {} spread; theirs is now a legacy of {name} {}.", self.who(c), ROMAN[after as usize]);
-            self.say(text, after < 5);
+            self.say("culture", text, after < 5);
         }
         let h = self.chars[c].house;
         if h != NONE {
@@ -57,7 +57,7 @@ impl State {
         if before < 60.0 && self.chars[c].tyranny >= 60.0 {
             let w = if why.is_empty() { String::new() } else { format!(", after {why}") };
             let text = format!("{} is called a tyrant now{w}. Men lower their eyes when the crown rides by.", self.who(c));
-            self.say(text, false);
+            self.say("politics", text, false);
         }
     }
 
@@ -133,13 +133,13 @@ impl State {
                     corrupt.push(seat);
                     if !was {
                         let text = format!("{}, {} of {}, has grown corrupt; coin goes missing from the treasury.", self.who(c), SEAT_NAMES[seat], self.realms[k].name);
-                        self.say(text, true);
+                        self.say("politics", text, true);
                     }
                     if self.chars[r].legitimacy.unwrap() >= 60.0 && honest_or_diligent && self.rng.random() < 0.3 {
                         self.chars[c].disgraced_until = y + 25;
                         self.realms[k].council[seat] = NONE;
                         let text = format!("{} strips {} of the office of {} for corruption.", self.who(r), self.chars[c].name, SEAT_NAMES[seat]);
-                        self.say(text, false);
+                        self.say("politics", text, false);
                     }
                 }
             }
@@ -168,7 +168,7 @@ impl State {
         if victims.is_empty() { return; }
         let v = victims[self.rng.integers(0, victims.len() as i64) as usize];
         let text = format!("{} purges the court: {} is dragged out and put to death.", self.who(r), self.who(v));
-        self.say(text, false);
+        self.say("politics", text, false);
         self.remember_kin(v, r, "purged my kin", -60.0);
         self.reluct(r, "execute", "the purges");
         let why = format!("was put to death in the purges of {} {}", self.chars[r].name, self.chars[r].regnal.clone().unwrap_or_default());
@@ -189,7 +189,7 @@ impl State {
         self.chars[r].legitimacy = Some(clamp(l - 4.0));
         let text = format!("The common folk of {} rise against {}; the rising is put down in blood.", self.towns[t].name, self.who(r));
         let minor = self.chars[r].tyranny < 50.0;
-        self.say(text, minor);
+        self.say("people", text, minor);
         self.add_tyranny(r, 3.0, "the risings");
     }
 
@@ -201,7 +201,7 @@ impl State {
         let rival = best.1;
         let why = if self.chars[r].tyranny >= 50.0 { "tyranny" } else { "corruption" };
         let text = format!("**The realm rises.** {} will no longer suffer the {why} of {}; the great lords raise the banner of {}.", self.realms[k].name, self.who(r), self.who(rival));
-        self.say(text, false);
+        self.say("politics", text, false);
         let win = self.civil_war_of(k, r, rival);
         if win == rival {
             if self.chars[r].alive { self.kill_by(r, format!("was overthrown for {why}"), true, NONE); }
@@ -224,7 +224,7 @@ impl State {
             let cc = &self.chars[c];
             self.chars[c].legitimacy = Some(clamp(55.0 + 10.0 * cc.has_trait("honest") as u8 as f64 - 10.0 * cc.has_trait("greedy") as u8 as f64));
         }
-        if !why.is_empty() { let text = format!("{} is made {title}{why}.", self.who(c)); self.say(text, true); }
+        if !why.is_empty() { let text = format!("{} is made {title}{why}.", self.who(c)); self.say("politics", text, true); }
     }
 
     pub fn lose_lordship(&mut self, s: usize) {

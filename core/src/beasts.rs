@@ -9,6 +9,17 @@ use crate::tables::*;
 
 fn order(kind: &str) -> usize { BEASTS.iter().position(|b| b.0 == kind).unwrap_or(0) }
 
+/// A beast's name without the tally `State::name` appends once its eighty short names and eight hundred long ones
+/// are all taken ("Swiftfang 5991"): the number becomes a byname. Beasts need not be the only one of their name,
+/// and the world's dice and its list of used names are untouched, since the tallied name is still what was drawn.
+fn beast_name(drawn: String) -> String {
+    const BYNAMES: [&str; 12] = ["the Grey", "the Younger", "the Lame", "the Bold", "One-Ear", "the Quiet", "the Old", "the White", "the Lean", "Red-Eye", "the Swift", "the Scarred"];
+    match drawn.rsplit_once(' ') {
+        Some((base, tally)) if !tally.is_empty() && tally.bytes().all(|b| b.is_ascii_digit()) => format!("{base} {}", BYNAMES[tally.parse::<usize>().unwrap_or(0) % BYNAMES.len()]),
+        _ => drawn,
+    }
+}
+
 impl State {
     fn gifted(c: &Character) -> bool { c.has(gene("beastspeaker")) || MERGED.iter().any(|m| c.has(gene(m.1))) }
     fn dragonbound(c: &Character) -> bool { c.has(gene("dragon-merged")) }
@@ -25,8 +36,8 @@ impl State {
             if !self.chars[c].alive { continue; }
             if let Some(b) = self.chars[c].beast.clone() {
                 if (y - b.3) as f64 > b.4 {
-                    let t = format!("{}'s {}, {}, dies of age.", self.who(c), b.0, b.1);
-                    self.say(t, b.0 != "dragon");
+                    let t = format!("{}, the {} of {}, dies of age.", b.1, b.0, self.who(c));
+                    self.say(if b.0 == "dragon" { "monsters" } else { "nature" }, t, b.0 != "dragon");
                     self.chars[c].beast = None;
                 } else if b.0 == "dragon" { riders[self.chars[c].realm] += 1; }
             }
@@ -73,13 +84,14 @@ impl State {
             self.chars[c].beast = Some(("dragon", name.clone(), self.monsters[m].adult_base, self.year, life));
             self.dragon_riders.push((self.year, c, name.clone(), "tamed"));
             let t = format!("**{} tames the young dragon {name}** and rides it over {}.", self.who(c), self.land_name(lid));
-            self.say(t, false);
+            self.say("monsters", t, false);
         } else {
             let (_, _, power, life) = BEASTS[order(best)];
             let name = self.name(&["Ash", "Storm", "Grey", "Night", "Ember", "Frost", "Swift", "Iron", "Moon", "Blood"], &["fang", "claw", "wing", "mane", "heart", "eye", "talon", "hide"]);
+            let name = beast_name(name);
             self.chars[c].beast = Some((BEASTS[order(best)].0, name.clone(), power * (0.8 + sk / 250.0), self.year, life));
-            let t = format!("{} tames a {best}, {name}.", self.who(c));
-            self.say(t, !matches!(best, "griffin" | "wyvern"));
+            let t = format!("{} tames {}, {name}.", self.who(c), crate::prose::a(best));
+            self.say("nature", t, !matches!(best, "griffin" | "wyvern"));
             self.gain_fame(c, "tamer", power / 20.0);
         }
     }
@@ -106,7 +118,7 @@ impl State {
         let house = if self.chars[c].house != NONE { format!(" {} will carry it.", self.houses[self.chars[c].house].name) } else { String::new() };
         let what = POWER_GENES.iter().find(|p| p.0 == gname).map(|p| p.1.replace("carries", "carry")).unwrap_or_default();
         let t = format!("**{} merges blood with {} the {}.** The beast is gone into them for good; they will never tame another. They {what}.{house}", self.who(c), b.1, b.0);
-        self.say(t, false);
+        self.say("magic", t, false);
         self.gain_fame(c, "tamer", 300.0);
     }
 
@@ -124,7 +136,7 @@ impl State {
         let cc = &self.chars[c];
         let royal = cc.house != NONE && self.realms[cc.realm].house == cc.house;
         let t = format!("{}The hatchling {name} bonds to {}, who has dragon in the blood.", if royal { "**Dragon royalty.** " } else { "" }, self.who(c));
-        self.say(t, !royal);
+        self.say("monsters", t, !royal);
     }
 
     /// A dragon outlives its rider: to a dragon-blooded heir, or back to the wild.
@@ -135,7 +147,7 @@ impl State {
         if heir != NONE && self.chars[heir].alive && (Self::dragonbound(&self.chars[heir]) || self.skill_val(&self.chars[heir], skill_ix("Beast Taming")) >= 90.0) && self.chars[heir].beast.is_none() {
             self.chars[heir].beast = Some(b.clone());
             let t = format!("The dragon {} accepts {} after {} dies.", b.1, self.who(heir), self.chars[c].name);
-            self.say(t, false);
+            self.say("monsters", t, false);
             self.dragon_riders.push((self.year, heir, b.1, "inherited"));
         } else {
             let home = if self.chars[c].home != NONE { self.chars[c].home } else { self.capital_of(self.chars[c].realm) };
@@ -143,7 +155,7 @@ impl State {
                 let m = self.new_monster("dragon", self.towns[home].pos, b.2, Some(b.1.clone()), &[], true, false);
                 self.monsters[m].adult_base = b.2;
                 let t = format!("With {} dead, the dragon {} goes wild over {}.", self.chars[c].name, b.1, self.towns[home].name);
-                self.say(t, false);
+                self.say("monsters", t, false);
             }
         }
     }

@@ -87,19 +87,19 @@ impl State {
             None => match kind {
                 "dragon" => {
                     let n = format!("{} {}", self.name(&DRAGON_SYL_A, &DRAGON_SYL_B), DRAGON_EPITHET[self.rng.integers(0, DRAGON_EPITHET.len() as i64) as usize]);
-                    if !quiet { self.say(format!("**A dragon.** {n} comes down out of the peaks and makes a lair near {near}."), false); }
+                    if !quiet { self.say("monsters", format!("**A dragon.** {n} comes down out of the peaks and makes a lair near {near}."), false); }
                     n
                 }
                 "demon" => {
                     power = self.demon_cap(power);
                     let n = format!("{}, a demon of the {} tier", self.name(&DEMON_SYL_A, &DEMON_SYL_B), TIER_WORDS[tier_of(power) as usize]);
-                    if !quiet { self.say(format!("A ley-nexus tears near {near} and {n} steps through."), false); }
+                    if !quiet { self.say("monsters", format!("A ley-nexus tears near {near} and {n} steps through."), false); }
                     n
                 }
                 "wraith" => {
                     let b = WILD_B.iter().find(|x| x.0 == SWAMP).unwrap().1;
                     let n = format!("the Wraith of the {} {}", WILD_A[self.rng.integers(0, WILD_A.len() as i64) as usize], b[self.rng.integers(0, b.len() as i64) as usize]);
-                    if !quiet { self.say(format!("Something stirs in the marshes near {near}: {n} rises."), true); }
+                    if !quiet { self.say("monsters", format!("Something stirs in the marshes near {near}: {n} rises."), true); }
                     n
                 }
                 "calamity" => {
@@ -107,7 +107,7 @@ impl State {
                     let where_ = self.land_name(self.map.landmass.at(pos.0, pos.1));
                     let t = if world { format!("**A world calamity wakes.** Beneath {where_}, near {near}, {n} opens its eyes, and every shore of the world feels it. No continent is safe while it lives.") }
                             else { format!("**A calamity wakes on {where_}.** Beneath the land near {near}, {n} opens its eyes. Its strength is beyond any single hero living, and the wars of {where_} falter.") };
-                    if !quiet { self.say(t, false); }
+                    if !quiet { self.say("monsters", t, false); }
                     n
                 }
                 _ => {
@@ -278,7 +278,7 @@ impl State {
         }
         if names.is_empty() { return; }
         let who = if mate != NONE { format!("{} and {}", self.monsters[m].name, self.monsters[mate].name) } else { self.monsters[m].name.clone() };
-        self.say(format!("A clutch hatches in the lair of {who}: {}.", names.join(", ")), false);
+        self.say("monsters", format!("A clutch hatches in the lair of {who}: {}.", names.join(", ")), false);
     }
 
     fn split_band(&mut self, m: usize) {
@@ -311,7 +311,7 @@ impl State {
         self.chars[kid].personality.retain(|&p| p != kind);
         let who = self.monsters[m].name.split(',').next().unwrap().to_string();
         let t = format!("A child is born in {} with eyes like coals. The midwives will not say whose it is; the {} whisper the name of {who}.", self.towns[t].name, self.pname(f));
-        self.say(t, false);
+        self.say("monsters", t, false);
     }
 
     fn die_of_age(&mut self, m: usize) {
@@ -335,11 +335,11 @@ impl State {
                 let mut r = Ruin::new(format!("the lair of {}", name.split(',').next().unwrap()), pos, 2 + ((hoard / 300.0) as i64).min(6), 2.5);
                 let n = items.len();
                 r.loot = items;
-                tale += &format!("; its lair lies open now, {}{}", r.name, if n > 0 { format!(", with {n} relics of the heroes it slew") } else { String::new() });
+                tale += &format!("; its lair lies open now, {}{}", r.name, if n > 0 { format!(", with {} of the heroes it slew", crate::prose::count(n as i64, "relic")) } else { String::new() });
                 self.ruins.push(r);
             }
             let minor = self.monsters[m].kind != "dragon";
-            self.say(format!("{tale}."), minor);
+            self.say("monsters", format!("{tale}."), minor);
         }
         self.monsters[m].items.clear();
         self.monsters[m].hoard = 0.0;
@@ -353,7 +353,7 @@ impl State {
         self.monsters[best].title = Some(SOVEREIGN);
         let n = self.monsters[best].name.clone();
         self.sovereign_line.push((self.year, n.clone(), "the greatest of the dragons".into()));
-        self.say(format!("**{n} is the {SOVEREIGN}** now, eldest power among the dragons of the world."), false);
+        self.say("monsters", format!("**{n} is the {SOVEREIGN}** now, eldest power among the dragons of the world."), false);
     }
 
     /// A slain monster: purses, parts and soulstones, its title to its eldest child, its relics to the slayer.
@@ -378,7 +378,7 @@ impl State {
             self.monsters[h].title = Some(t);
             let (hn, mn) = (self.monsters[h].name.clone(), self.monsters[m].name.clone());
             self.sovereign_line.push((self.year, hn.clone(), format!("inherited when {mn} was slain")));
-            self.say(format!("{hn} takes up the title of {t} from its slain parent, and remembers who killed it."), false);
+            self.say("monsters", format!("{hn} takes up the title of {t} from its slain parent, and remembers who killed it."), false);
         }
         if slayer != NONE && self.chars[slayer].alive && !self.monsters[m].items.is_empty() {
             let items = std::mem::take(&mut self.monsters[m].items);
@@ -386,7 +386,7 @@ impl State {
             for it in items { self.give_item(slayer, it, true); }
             if self.items[best].rarity >= 3 {
                 let t = format!("{} takes back {} from the hoard of {}.", self.who(slayer), self.items[best].label(), self.monsters[m].name);
-                self.say(t, false);
+                self.say("monsters", t, false);
             }
         }
     }
@@ -440,7 +440,7 @@ impl State {
             let x = self.rng.random();
             self.towns[s].pop *= 1.0 - 0.01 * x;
             self.monsters[m].hungry = 0;
-            if self.rng.random() < 0.15 { let t = format!("{} takes the cattle of {} and is gone before the bells stop.", self.monsters[m].name, self.towns[s].name); self.say(t, true); }
+            if self.rng.random() < 0.15 { let t = format!("{} takes the cattle of {} and is gone before the bells stop.", self.monsters[m].name, self.towns[s].name); self.say("monsters", t, true); }
             return;
         }
         if rm > rd {
@@ -458,12 +458,12 @@ impl State {
             let (kind, mname) = (self.monsters[m].kind, self.monsters[m].name.clone());
             if self.towns[s].pop < 15.0 {
                 let t = format!("{} of the {} is laid waste by {mname}.", self.towns[s].name, self.pname(f));
-                self.say(t, false);
+                self.say("monsters", t, false);
                 self.destroy(s);
             } else if self.towns[s].capital && matches!(kind, "dragon" | "demon" | "calamity") && self.year - self.monsters[m].last_said >= 30 {
                 self.monsters[m].last_said = self.year;
                 let t = format!("{mname} falls upon {}, seat of {}.", self.towns[s].name, self.realms[f].name);
-                self.say(t, false);
+                self.say("monsters", t, false);
             }
             if self.towns[s].capital && matches!(kind, "dragon" | "calamity") && self.rng.random() < 0.1 {
                 let r = self.realms[f].ruler;
@@ -485,7 +485,7 @@ impl State {
                 let (kind, mname) = (self.monsters[m].kind, self.monsters[m].name.clone());
                 if kind != "troll" {
                     let t = format!("The defenders of {} ({}) bring down {mname}.", self.towns[s].name, self.pname(f));
-                    self.say(t, !matches!(kind, "dragon" | "calamity"));
+                    self.say("monsters", t, !matches!(kind, "dragon" | "calamity"));
                 }
                 if kind == "calamity" { let b = self.monsters[m].born; self.calamity_log.push((mname, b, self.year, format!("brought down by the defenders of {}", self.towns[s].name))); }
             }
@@ -498,7 +498,7 @@ impl State {
         let items = std::mem::take(&mut self.chars[c].items);
         if !items.is_empty() {
             let best = *items.iter().max_by_key(|&&i| self.items[i].rarity).unwrap();
-            if self.items[best].rarity >= 4 { let t = format!("{} is dragged into the hoard of {}.", self.items[best].label(), self.monsters[m].name); self.say(t, true); }
+            if self.items[best].rarity >= 4 { let t = format!("{} is dragged into the hoard of {}.", self.items[best].label(), self.monsters[m].name); self.say("monsters", t, true); }
             self.monsters[m].items.extend(items);
         }
         self.monsters[m].kills += 1;
@@ -512,7 +512,7 @@ impl State {
             self.last_cal.retain(|x| x.0 != lid);
             self.last_cal.push((lid, self.year));
             self.calamity_log.push((name.clone(), born, self.year, "sank back into slumber, unbeaten".into()));
-            self.say(format!("**{name} sinks back into the deep**, unbeaten, after {} years. It will dream, and one day it will wake.", self.year - born), false);
+            self.say("monsters", format!("**{name} sinks back into the deep**, unbeaten, after {}. It will dream, and one day it will wake.", crate::prose::count(self.year - born, "year")), false);
             self.on_slumber(m);
             return;
         }
@@ -534,7 +534,7 @@ impl State {
             let p = self.clip(pos.0 as i64 + dr, pos.1 as i64 + dc);
             let nl = self.map.landmass.at(p.0, p.1);
             if self.map.terrain.at(p.0, p.1) != OCEAN && (world || nl == lid) {
-                if world && nl != lid { let t = format!("{} crosses the sea to {}.", self.monsters[m].name, self.land_name(nl)); self.say(t, false); }
+                if world && nl != lid { let t = format!("{} crosses the sea to {}.", self.monsters[m].name, self.land_name(nl)); self.say("monsters", t, false); }
                 self.monsters[m].pos = p;
                 self.monsters[m].landmass = nl;
             }
@@ -577,7 +577,7 @@ impl State {
                     mo.fled_told = Some(f);
                     let st = dragon_stage(self.year - mo.born);
                     let t = format!("{}, torn and bleeding, breaks off the fight and takes wing; it will remember who hurt it.", mo.name);
-                    self.say(t, !matches!(st, "adult" | "elder" | "ancient"));
+                    self.say("monsters", t, !matches!(st, "adult" | "elder" | "ancient"));
                 }
             }
         }
@@ -620,7 +620,7 @@ impl State {
         let why = match reason { "hunger" => "the herds are gone, and it follows them", "wounded" => "wounded near to death, it flies to the far peaks to heal", _ => "a greater dragon has come, and it gives way" };
         let minor = reason == "hunger" && self.monsters[m].power < 2500.0;
         let t = format!("{} leaves its lair near {old}: {why}. It settles near {}.", self.monsters[m].name, self.nearest_town_name(np));
-        self.say(t, minor);
+        self.say("monsters", t, minor);
     }
 
     fn tribute_year(&mut self, dragons: &[usize]) {
@@ -656,8 +656,8 @@ impl State {
                         self.monsters[m].tributaries.retain(|x| x.0 != kid);
                         self.monsters[m].wrath.push((kid, y + 8));
                         let why = if refuse { format!("{} will not bow to a wyrm", self.who(r)) } else { "The treasury is empty".into() };
-                        let t = format!("**{} stops paying {}.** {why}; the dragon remembers {} years of gold, and comes for it in fire.", self.realms[kid].name, self.monsters[m].name, y - since);
-                        self.say(t, false);
+                        let t = format!("**{} stops paying {}.** {why}; the dragon remembers {} of gold, and comes for it in fire.", self.realms[kid].name, self.monsters[m].name, crate::prose::count(y - since, "year"));
+                        self.say("monsters", t, false);
                         continue;
                     }
                     self.realms[kid].gold -= price;
@@ -678,7 +678,7 @@ impl State {
                     self.monsters[m].hoard += price;
                     let t = format!("**A bargain with a dragon.** {} sends a tithe of cattle and gold up the mountain to {} every year, and {} is spared its fire.",
                                     self.who(r), self.monsters[m].name, self.realms[kid].name);
-                    self.say(t, false);
+                    self.say("monsters", t, false);
                     let l = self.chars[r].legitimacy.unwrap_or(50.0);
                     self.chars[r].legitimacy = Some((l - if self.realms[kid].people == 3 { 6.0 } else { 2.0 }).max(0.0));
                     let holders: Vec<usize> = self.duchies.values().filter(|d| d.ctrl == kid && d.holder != NONE && d.holder != r).map(|d| d.holder).collect();
@@ -690,7 +690,7 @@ impl State {
 
     fn freed(&mut self, m: usize) {
         for (kid, _, _) in std::mem::take(&mut self.monsters[m].tributaries) {
-            if !self.realms[kid].extinct { let t = format!("With {} dead, {} pays no more tribute to the mountain.", self.monsters[m].name, self.realms[kid].name); self.say(t, true); }
+            if !self.realms[kid].extinct { let t = format!("With {} dead, {} pays no more tribute to the mountain.", self.monsters[m].name, self.realms[kid].name); self.say("monsters", t, true); }
         }
     }
 
@@ -750,7 +750,7 @@ impl State {
         let g = self.gates.as_mut().unwrap();
         g.lord = lord;
         g.end = end;
-        self.say(format!("**The Sundering.** {why}. Wounds open along the ley lines of every land, and {name}, a demon of the seventh tier, walks out of the first of them."), false);
+        self.say("monsters", format!("**The Sundering.** {why}. Wounds open along the ley lines of every land, and {name}, a demon of the seventh tier, walks out of the first of them."), false);
         if k != NONE {
             for o in 0..self.realms.len() { if o != k && !self.realms[o].extinct { self.relation[k][o] = -100.0; self.relation[o][k] = -100.0; } }
             let l = self.chars[r].legitimacy.unwrap_or(50.0);
@@ -771,7 +771,7 @@ impl State {
         let m = self.new_monster("demon", pos, p, None, &[], true, false);
         self.monsters[m].gate = true;
         self.gates.as_mut().unwrap().count += 1;
-        if t >= 5 { let tx = format!("A wound tears open near {}, and {} comes through.", self.nearest_town_name(pos), self.monsters[m].name); self.say(tx, false); }
+        if t >= 5 { let tx = format!("A wound tears open near {}, and {} comes through.", self.nearest_town_name(pos), self.monsters[m].name); self.say("monsters", tx, false); }
     }
 
     fn close_gates(&mut self, how: &str) {
@@ -779,7 +779,7 @@ impl State {
         g.open = false;
         let (s, n, c) = (g.start, g.lord_name.clone(), g.count);
         self.gate_history.push((s, self.year, n, c));
-        self.say(format!("**The wounds close.** After {} years and {c} wounds, {how}.", self.year - s), false);
+        self.say("monsters", format!("**The wounds close.** After {} and {}, {how}.", crate::prose::count(self.year - s, "year"), crate::prose::count(c as i64, "wound")), false);
     }
 
     // ------------------------------------------------------------ arcana
@@ -812,7 +812,7 @@ impl State {
             self.monsters[m].crashed = true;
             let lid = self.monsters[m].landmass;
             let t = format!("**The markets of {} collapse.** With {} abroad no caravan moves, no lender lends, and the merchants bury their gold.", self.land_name(lid), self.monsters[m].name);
-            self.say(t, false);
+            self.say("economy", t, false);
             for k in 0..self.realms.len() {
                 if !self.realms[k].extinct && self.alive_towns_of(k).iter().any(|&t| self.towns[t].landmass == lid) {
                     if let Some(c) = self.realms[k].credit { self.realms[k].credit = Some((c - 15.0).max(0.0)); }
@@ -856,7 +856,7 @@ impl State {
             self.monsters[m].hoard = 0.0;
             if hoard > 50.0 {
                 let t = format!("The hoard of {}, {} gold, comes back into the world; {} keeps a third.", self.monsters[m].name, crate::economy::thousands(hoard), self.who(slayer));
-                self.say(t, false);
+                self.say("economy", t, false);
             }
         }
     }
@@ -884,7 +884,7 @@ impl State {
             if tt >= 4 && self.rng.random() < 0.25 {
                 let part = ["hide", "ash", "horn", "scale"][PART_FOR_TIER[tt]];
                 let tx = format!("{} writes a scroll of the {} tier on {part} from a slain monster.", self.who(c), TIER_WORDS[tt]);
-                self.say(tx, true);
+                self.say("magic", tx, true);
             }
         }
         for k in 0..self.realms.len() {
@@ -907,14 +907,14 @@ impl State {
         if willing {
             if share == 0.0 {
                 let t = format!("**The dead rise to work.** {} binds the dead of {} to the plough and the mine; they need no bread and take no wage, and the living watch them with dread.", self.who(r), self.realms[k].name);
-                self.say(t, false);
+                self.say("magic", t, false);
             }
             self.realms[k].bound_share = (share + 0.01).min(0.15);
             for t in self.alive_towns_of(k) { if let Some(m) = self.towns[t].mood_p { self.towns[t].mood_p = Some(m - 3.0); } }
             for o in 0..self.realms.len() { if o != k && !self.realms[o].extinct && self.relation[k][o] > -60.0 { self.relation[k][o] -= 0.5; self.relation[o][k] -= 0.5; } }
         } else if share > 0.0 {
             self.realms[k].bound_share = (share - 0.03).max(0.0);
-            if self.realms[k].bound_share == 0.0 { let t = format!("The bound dead of {} are laid to rest at last.", self.realms[k].name); self.say(t, true); }
+            if self.realms[k].bound_share == 0.0 { let t = format!("The bound dead of {} are laid to rest at last.", self.realms[k].name); self.say("magic", t, true); }
         }
     }
 
@@ -927,14 +927,14 @@ impl State {
             let n = ((cc.level / if gate >= 4 { 5 } else { 8 }) as usize).min(match gate { 3 => 3, 4 => 4, 5 => 5, _ => 7 });
             if (cc.battle_arts as usize) < n {
                 self.chars[c].battle_arts = n as u32;
-                if n >= 5 && self.rng.random() < 0.3 { let t = format!("{} masters {}.", self.who(c), ARTS[n - 1]); self.say(t, true); }
+                if n >= 5 && self.rng.random() < 0.3 { let t = format!("{} masters {}.", self.who(c), ARTS[n - 1]); self.say("heroes", t, true); }
             }
             let cc = &self.chars[c];
             if gate >= 6 && cc.battle_arts as usize >= 5 && !cc.lost_art && cc.prowess >= 0.6 * PROWESS_CAP[cc.people] && self.rng.random() < 0.05 {
                 self.chars[c].lost_art = true;
                 let art = LOST_ARTS[self.rng.integers(0, 3) as usize];
                 let t = format!("**A lost art.** {} rediscovers {art}, unseen for an age.", self.who(c));
-                self.say(t, false);
+                self.say("magic", t, false);
             }
         }
     }
@@ -972,7 +972,7 @@ impl State {
                 self.chars[c].beyond_ready = y + 40;
                 self.chars[c].renown += 300.0;
                 let t = format!("**Beyond the tenth tier.** {} {tx}.", self.who(c));
-                self.say(t, false);
+                self.say("magic", t, false);
             }
         }
     }
@@ -993,7 +993,7 @@ impl State {
             let left = self.monsters[m].lifespan - (self.year - self.monsters[m].born) as f64;
             let t = format!("**Wild magic.** {}, ancient beyond the reckoning of the tiers, speaks a word in the old tongue and {what}; it pays with {WILD_COST} years of its life{}",
                             self.monsters[m].name, if left < 60.0 { ", and has little left to give." } else { "." });
-            self.say(t, false);
+            self.say("magic", t, false);
         }
     }
 
@@ -1060,7 +1060,7 @@ impl State {
                 self.give_item(h, it, true);
                 let t = format!("{} finds {} in {}.", self.who(h), self.items[it].label(), self.ruins[r].name);
                 let minor = self.items[it].rarity < 4;
-                self.say(t, minor);
+                self.say("heroes", t, minor);
             }
             return;
         }
@@ -1079,8 +1079,8 @@ impl State {
                 self.chars[h].gold += 30.0 * depth * nxt as f64;
                 self.renown(h, 2.0 + nxt as f64 + if guard.is_some() { 8.0 } else { 0.0 });
                 if let Some(g) = &guard {
-                    let t = format!("{} kills {} on the {nxt}th floor of {}.", self.who(h), g.1, self.ruins[r].name);
-                    self.say(t, true);
+                    let t = format!("{} kills {} on the {} floor of {}.", self.who(h), g.1, crate::prose::ordinal(nxt as i64), self.ruins[r].name);
+                    self.say("heroes", t, true);
                     self.ruins[r].minis.retain(|m| m.0 != nxt);
                 }
                 if self.rng.random() < 0.12 + 0.03 * nxt as f64 + if guard.is_some() { 0.3 } else { 0.0 } {
@@ -1090,7 +1090,7 @@ impl State {
                 }
             } else {
                 let dmg = self.rng.uniform(20.0, 70.0) * (1.0 + nxt as f64 * 0.1);
-                let why = format!("died on the {nxt}th floor of {}{}", self.ruins[r].name, guard.map(|g| format!(", killed by {}", g.1)).unwrap_or_default());
+                let why = format!("died on the {} floor of {}{}", crate::prose::ordinal(nxt as i64), self.ruins[r].name, guard.map(|g| format!(", killed by {}", g.1)).unwrap_or_default());
                 self.hurt(h, dmg, why, NONE, NONE);
             }
             return;
@@ -1117,8 +1117,8 @@ impl State {
             let rn = ru.name.clone();
             self.dungeon_log.push((y, h, rn.clone(), bname.clone(), floors));
             let b = if grand { "**" } else { "" };
-            let t = format!("{b}{} reaches the bottom of {rn}, {floors} floors down, and kills {bname}{b}.", self.who(h));
-            self.say(t, !grand);
+            let t = format!("{b}{} reaches the bottom of {rn}, {} down, and kills {bname}{b}.", self.who(h), crate::prose::count(floors as i64, "floor"));
+            self.say("heroes", t, !grand);
         } else {
             let dmg = self.rng.uniform(40.0, 110.0);
             let why = format!("was killed by {bname} at the bottom of {}", self.ruins[r].name);
@@ -1135,7 +1135,7 @@ impl State {
                 self.stock(r);
                 let t = format!("Something new has moved into {}: {} rules its depths now.", self.ruins[r].name, self.ruins[r].boss.0);
                 let minor = !self.ruins[r].grand;
-                self.say(t, minor);
+                self.say("monsters", t, minor);
             }
             if self.ruins[r].grand && self.ruins[r].conquered.is_none() && self.rng.random() < 0.002 && self.monsters.iter().filter(|m| m.alive && m.spilled).count() < 60 {
                 let kind = ["troll", "wraith", "demon"][self.rng.integers(0, 3) as usize];
@@ -1158,9 +1158,9 @@ impl State {
                 self.ruins.push(Ruin::new(name, pos, riches, depth));
                 let r = self.ruins.len() - 1;
                 self.ensure_dungeon(r);
-                let t = format!("A way into the earth opens on {}: {}, {} floors deep, and {} waits at the bottom.", self.land_name(self.map.landmass.at(pos.0, pos.1)),
-                                self.ruins[r].name, self.ruins[r].floors, self.ruins[r].boss.0);
-                self.say(t, true);
+                let t = format!("A way into the earth opens on {}: {}, {} deep, and {} waits at the bottom.", self.land_name(self.map.landmass.at(pos.0, pos.1)),
+                                self.ruins[r].name, crate::prose::count(self.ruins[r].floors as i64, "floor"), self.ruins[r].boss.0);
+                self.say("heroes", t, true);
             }
         }
     }

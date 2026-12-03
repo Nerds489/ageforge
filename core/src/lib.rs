@@ -40,6 +40,7 @@ pub mod opinion;
 pub mod people;
 pub mod populace;
 pub mod power;
+pub mod prose;
 pub mod sea;
 pub mod shinobi;
 pub mod society;

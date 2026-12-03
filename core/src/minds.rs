@@ -280,9 +280,9 @@ impl State {
         }
         if turns.is_empty() { return; }
         let what = turns.join(", and ");
-        let text = format!("**A change of doctrine.** Under {}, {} of {} turns {what}.", self.who(ruler), self.houses[h].name, self.realms[k].name);
+        let text = format!("**A change of doctrine.** In the reign of {}, {} of {} turns {what}.", self.who(ruler), self.houses[h].name, self.realms[k].name);
         self.doctrine_turns.push((y, h, k, what));
-        self.say(text, true);
+        self.say("politics", text, true);
     }
 
     /// What a realm's ruling house sees this year (`POLICY_INPUTS`).
