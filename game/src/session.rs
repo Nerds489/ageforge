@@ -140,9 +140,15 @@ pub fn list_worlds() -> Vec<(PathBuf, Value)> {
     out
 }
 
+/// The most years a record may claim. A step is replayed in full before the world opens, so a damaged count (a
+/// stray digit, 9223372036854775807) would otherwise replay for ever with no word to the player.
+pub const MAX_RECORD_YEARS: i64 = 1_000_000;
+
 fn found(meta: &Value) -> Result<State, String> {
-    let seed = meta["seed"].as_u64().unwrap_or(1);
-    let (w, h) = (meta["width"].as_u64().unwrap_or(480), meta["height"].as_u64().unwrap_or(270));
+    // The seed and the size are the world: with any of them unreadable there is no telling which world this was, and
+    // guessing (seed 1, 480 x 270) would open a different one and write its chronicle and books over the real ones.
+    let whole = |k: &str| meta[k].as_u64().ok_or_else(|| format!("its meta.json has no readable {k} ({}); nothing was changed", meta[k]));
+    let (seed, w, h) = (whole("seed")?, whole("width")?, whole("height")?);
     if !(16..=4096).contains(&w) || !(16..=4096).contains(&h) { return Err(format!("its size, {w} x {h}, is outside 16 to 4096 a side")); }
     let (s, i) = world::engine::seed_state(seed);
     let st = State::new_world(w as usize, h as usize, s, i);
@@ -196,11 +202,16 @@ impl Session {
                                 world from the one its chronicle tells. Its books and maps are still in its folder; a new world with the same seed \
                                 shows that seed under the new rules"));
         }
+        // The record is read whole before a year of it is replayed: a record that is not a list, or that claims more
+        // years than any world has run, is refused here, with the folder untouched.
+        let Some(ops) = meta["ops"].as_array().cloned() else { return Err(format!("its meta.json has no readable record (ops is {}); nothing was changed", meta["ops"])) };
+        let claimed = ops.iter().filter(|op| op[0] == "step").fold(0i64, |n, op| n.saturating_add(op[1].as_i64().unwrap_or(0).max(0)));
+        if claimed > MAX_RECORD_YEARS { return Err(format!("its record claims {claimed} years, more than the {MAX_RECORD_YEARS} a world can hold; nothing was changed")); }
         let mut st = found(&meta)?;
         // Acts are recorded as they were attempted, so one that failed in play fails the same way here and the world
         // comes out the same. Only a record that does not parse is an error.
         let mut failed = 0;
-        for op in meta["ops"].as_array().cloned().unwrap_or_default() {
+        for op in ops {
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
                 match op[0].as_str() {
                     Some("step") => match op[1].as_i64() {
@@ -513,5 +524,98 @@ mod tests {
                 Err(_) => panic!("record {n} panicked"),
             }
         }
+    }
+
+    // -----------------------------------------------------------------------------------------------------------
+    // Regressions from the crash, number and determinism hunt (QA-002, against main f2a018b).
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ageforge-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// A save whose seed, size or record cannot be read is refused and nothing in its folder is rewritten. Each of
+    /// these used to open as another world (seed 1, 480 x 270, or year 0) and write that world's chronicle over the real one.
+    #[test]
+    fn a_save_with_no_readable_seed_size_or_record_is_refused_and_untouched() {
+        let dir = scratch("unreadable");
+        fs::create_dir_all(&dir).unwrap();
+        let s = Session::create(&dir, "unreadable", 8, 64, 36).unwrap();
+        s.advance(6);
+        wait(&s);
+        drop(s);
+        let good = fs::read_to_string(dir.join("meta.json")).unwrap();
+        let chronicle = fs::read(dir.join("chronicle.md")).unwrap();
+        let details = fs::read(dir.join("details.md")).unwrap();
+        assert!(chronicle.len() > 100, "six years left no chronicle to protect");
+        let damage: Vec<(&str, Value)> = vec![("seed", json!("eight")), ("seed", Value::Null), ("seed", json!(-8)), ("seed", json!(8.5)), ("seed", json!(1e19)),
+            ("width", Value::Null), ("width", json!("64")), ("height", json!(-36)), ("height", json!([36])),
+            ("ops", Value::Null), ("ops", json!("step")), ("ops", json!({"step": 6})), ("ops", json!(6))];
+        let mut cases: Vec<(String, Value)> = damage.into_iter().map(|(k, v)| { let mut m: Value = serde_json::from_str(&good).unwrap(); m[k] = v.clone(); (format!("{k} = {v}"), m) }).collect();
+        for k in ["width", "height"] { let mut m: Value = serde_json::from_str(&good).unwrap(); m.as_object_mut().unwrap().remove(k); cases.push((format!("{k} missing"), m)); }
+        for (what, m) in cases {
+            fs::write(dir.join("meta.json"), m.to_string()).unwrap();
+            let r = std::panic::catch_unwind(|| Session::load(&dir).map(|_| ()));
+            assert!(matches!(r, Ok(Err(_))), "a save with {what} was not refused: {:?}", r.map(|x| x.is_ok()));
+            assert_eq!(fs::read(dir.join("chronicle.md")).unwrap(), chronicle, "the chronicle was rewritten for a save with {what}");
+            assert_eq!(fs::read(dir.join("details.md")).unwrap(), details, "the details were rewritten for a save with {what}");
+        }
+        // and the save as it was still opens, at the year it stopped
+        fs::write(dir.join("meta.json"), &good).unwrap();
+        let r = Session::load(&dir).unwrap();
+        assert_eq!(lk(&r.world).year, 6);
+        drop(r);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A record that claims more years than a world can hold is refused at once. `["step", 9223372036854775807]` used
+    /// to be replayed: the game sat silent for ever. The load runs on a thread so a regression fails here, not hangs CI.
+    #[test]
+    fn a_record_claiming_endless_years_is_refused_not_replayed() {
+        for (n, ops) in [json!([["step", i64::MAX]]), json!([["step", 1_000_000_000]]), json!([["step", 3], ["step", MAX_RECORD_YEARS]]), json!([["step", i64::MAX], ["step", i64::MAX]])].into_iter().enumerate() {
+            let dir = scratch(&format!("endless-{n}"));
+            fs::create_dir_all(&dir).unwrap();
+            drop(Session::create(&dir, "endless", 3, 64, 36).unwrap());
+            let mut m: Value = serde_json::from_str(&fs::read_to_string(dir.join("meta.json")).unwrap()).unwrap();
+            m["ops"] = ops;
+            fs::write(dir.join("meta.json"), m.to_string()).unwrap();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let d = dir.clone();
+            std::thread::spawn(move || { let _ = tx.send(Session::load(&d).map(|_| ())); });
+            let r = rx.recv_timeout(Duration::from_secs(30));
+            let _ = fs::remove_dir_all(&dir);
+            match r {
+                Ok(Err(e)) => assert!(e.contains("years"), "record {n} was refused for another reason: {e}"),
+                Ok(Ok(())) => panic!("record {n} loaded"),
+                Err(_) => panic!("record {n} was still replaying after 30 seconds"),
+            }
+        }
+    }
+
+    /// A small world (three realms at 60 x 30) saved, reopened and run on is the world a single run grows: seed 6 broke
+    /// in year 19 before the clans and tribes were given a realm that exists.
+    #[test]
+    fn a_small_world_resumes_as_a_single_run() {
+        let (a, b) = (scratch("small-straight"), scratch("small-resumed"));
+        for d in [&a, &b] { fs::create_dir_all(d).unwrap(); }
+        let s = Session::create(&a, "small", 6, 60, 30).unwrap();
+        s.advance(40);
+        wait(&s);
+        assert!(!s.broken.load(Ordering::SeqCst), "the world broke: {:?}", lk(&s.message));
+        let straight = print(&lk(&s.world));
+        drop(s);
+        let s = Session::create(&b, "small", 6, 60, 30).unwrap();
+        s.advance(17);
+        wait(&s);
+        drop(s);
+        let s = Session::load(&b).unwrap();
+        s.advance(23);
+        wait(&s);
+        let resumed = print(&lk(&s.world));
+        assert_eq!(lk(&s.world).year, 40);
+        drop(s);
+        for d in [&a, &b] { let _ = fs::remove_dir_all(d); }
+        assert_eq!(straight, resumed, "the resumed world differs from the single run");
     }
 }

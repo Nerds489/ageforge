@@ -119,3 +119,118 @@ fn a_millennium_runs_clean() {
     for p in &st.policy { for x in p { assert!(x.is_finite()); } }
     assert!(st.towns.iter().any(|t| t.alive), "nobody left after a thousand years");
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Regressions from the crash, number and determinism hunt (QA-002, against main f2a018b).
+
+fn world_of(seed: u64, w: usize, h: usize, years: i64) -> State {
+    let (s, i) = seed_state(seed);
+    let mut st = State::new_world(w, h, s, i);
+    st.run_years(years);
+    st
+}
+
+fn act(st: &mut State, name: &str, args: Value) -> Result<String, String> {
+    st.god_act(name, args.as_object().expect("an act's arguments are an object"))
+}
+
+fn assert_numbers_hold(st: &State, after: &str) {
+    for t in st.towns.iter().filter(|t| t.alive) {
+        assert!(t.pop.is_finite() && t.pop >= 0.0 && t.pop < 5e7, "{after}: {} has {} people", t.name, t.pop);
+        assert!(t.wealth.is_finite() && t.food.is_finite(), "{after}: {} has wealth {} and food {}", t.name, t.wealth, t.food);
+    }
+    for k in st.realms.iter().filter(|k| !k.extinct) { assert!(k.gold.is_finite() && k.income.is_finite(), "{after}: {} has gold {} and income {}", k.name, k.gold, k.income); }
+    for &c in &st.living { let c = &st.chars[c]; assert!(c.gold.is_finite() && c.renown.is_finite() && c.prowess.is_finite(), "{after}: {} has gold {}, renown {}, prowess {}", c.name, c.gold, c.renown, c.prowess); }
+    for m in st.monsters.iter().filter(|m| m.alive) { assert!(m.power.is_finite() && m.hoard.is_finite() && m.hoard >= 0.0, "{after}: {} has power {} and hoard {}", m.name, m.power, m.hoard); }
+}
+
+/// A map with room for fewer than four realms: the clans and tribes still draw their people from all four, and every
+/// one of them must belong to a realm that exists. These five worlds broke between years 17 and 25 (monsters.rs:847,
+/// `realms[people]` out of bounds) when a speaker of no realm slew a monster.
+#[test]
+fn a_world_of_fewer_than_four_realms_runs() {
+    for (seed, w, h) in [(6, 60, 30), (20, 60, 30), (31, 60, 30), (1, 16, 16), (2, 16, 16)] {
+        let st = world_of(seed, w, h, 40);
+        assert!(!st.realms.is_empty(), "seed {seed} at {w} x {h} founded no realm");
+        for &c in &st.living { assert!(st.chars[c].realm < st.realms.len(), "seed {seed}: {} belongs to realm {} of {}", st.chars[c].name, st.chars[c].realm, st.realms.len()); }
+        assert_numbers_hold(&st, &format!("seed {seed} at {w} x {h}"));
+    }
+}
+
+/// 16 x 16 with seed 24 has no room for a seat. Founding used to stop on a remainder by zero (state.rs:675); now it
+/// founds a world with no realm, which the game refuses by name (session.rs `found`).
+#[test]
+fn a_map_with_no_room_for_a_seat_founds_no_realm() {
+    let st = world_of(24, 16, 16, 0);
+    assert!(st.realms.is_empty() && st.houses.is_empty(), "seed 24 at 16 x 16 was expected to have no room for a seat");
+}
+
+/// War and peace by the gods' hand need two different realms that still stand, and a war needs a ruler to declare it.
+/// Seed 3801 at 96 x 54, year 34: `declare_war` from realm 4 used to index the people by a ruler of nobody
+/// (stewardship.rs:610 through start_war). Refused now, and the world runs on.
+#[test]
+fn war_by_the_gods_needs_two_standing_realms_and_a_ruler() {
+    let mut st = world_of(3801, 96, 54, 34);
+    assert!(act(&mut st, "declare_war", json!({"a": 4, "b": 3})).is_err(), "a realm with no ruler declared a war");
+    assert!(act(&mut st, "declare_war", json!({"a": 3, "b": 3})).is_err(), "a realm went to war with itself");
+    assert!(act(&mut st, "impose_peace", json!({"a": 3, "b": 3})).is_err(), "a realm made peace with itself");
+    // a realm struck from the map: every town smitten, then a year for the world to notice
+    let live: Vec<usize> = (0..st.realms.len()).filter(|&k| !st.realms[k].extinct && st.realms[k].ruler != _core::people::NONE).collect();
+    let (gone, other) = (live[0], live[1]);
+    for t in st.towns.iter().filter(|t| t.alive && t.realm == gone).map(|t| t.id).collect::<Vec<_>>() { act(&mut st, "smite_town", json!({"town": t})).unwrap(); }
+    st.run_years(1);
+    assert!(st.realms[gone].extinct, "the realm outlived its last town");
+    for (a, b) in [(gone, other), (other, gone)] {
+        assert!(act(&mut st, "declare_war", json!({"a": a, "b": b})).is_err(), "war was declared with a realm that is no more");
+        assert!(act(&mut st, "impose_peace", json!({"a": a, "b": b})).is_err(), "peace was imposed on a realm that is no more");
+    }
+    st.run_years(5);
+    assert_numbers_hold(&st, "after the refused wars");
+}
+
+/// Numbers no world can hold are refused before the act touches anything: each of these used to be taken, and within a
+/// few years turned a town's food to infinity, a purse to NaN or a population past fifty million.
+#[test]
+fn numbers_no_world_can_hold_are_refused() {
+    let mut st = world(9, 10);
+    let before = fingerprint(&st);
+    let k = (0..st.realms.len()).find(|&k| !st.realms[k].extinct).unwrap();
+    let c = st.realms[k].ruler;
+    let person = |extra: Value| { let mut p = json!({"name": "Mira", "people": 0, "female": true, "age": 20, "realm": k}); p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone()); p };
+    let bad: Vec<(&str, Value)> = vec![
+        ("set_harvest", json!({"kid": k, "mult": 1.7976931348623157e308})), ("set_harvest", json!({"kid": k, "mult": -1.0})),
+        ("set_harvest", json!({"kid": k, "mult": 1.5, "years": i64::MAX})), ("set_harvest", json!({"kid": k, "mult": 1.5, "years": i64::MIN})),
+        ("grant_gold", json!({"kid": k, "amount": 1e308})), ("grant_gold", json!({"kid": k, "amount": -1e308})),
+        ("set_stat", json!({"c": c, "key": "prowess", "value": 1e18})), ("set_stat", json!({"c": c, "key": "gold", "value": 1e308})),
+        ("set_stat", json!({"c": c, "key": "dip", "value": -1e9})), ("set_stat", json!({"c": c, "key": "life", "value": 1e300})),
+        ("create_character", person(json!({"prowess": 1e18, "hero": true}))), ("create_character", person(json!({"age": i64::MIN}))),
+        ("create_character", person(json!({"age": i64::MAX}))), ("create_character", person(json!({"gold": 1e308}))),
+        ("create_character", person(json!({"attrs": {"ste": -1e9}}))), ("create_character", person(json!({"skills": {"Blade": 1e9}}))),
+        ("create_character", person(json!({"talent": 99.0}))), ("wake_calamity", json!({"lid": -1})), ("break_realm", json!({"kid": k, "lid": i64::MAX})), ("give_item", json!({"c": c, "name": "x", "rarity": 7})),
+    ];
+    for (name, args) in bad {
+        let people = st.chars.len();
+        assert!(act(&mut st, name, args.clone()).is_err(), "{name} took {args}");
+        assert_eq!(st.chars.len(), people, "{name} made someone before refusing {args}");
+    }
+    assert_eq!(fingerprint(&st), before, "a refused act changed the world");
+    // and the same acts with numbers a world can hold are still done
+    assert!(act(&mut st, "set_harvest", json!({"kid": k, "mult": 1.6, "years": 10})).is_ok());
+    assert!(act(&mut st, "grant_gold", json!({"kid": k, "amount": 1000.0})).is_ok());
+    assert!(act(&mut st, "set_stat", json!({"c": c, "key": "prowess", "value": 40.0})).is_ok());
+    assert!(act(&mut st, "create_character", person(json!({"prowess": 30.0, "talent": 9.5, "hero": true, "level": 12}))).is_ok());
+    assert_eq!(st.chars.last().unwrap().talent, 9.5);
+    st.run_years(8);
+    assert_numbers_hold(&st, "after the acts that were done");
+}
+
+/// Marriage and love by the gods' hand take two people.
+#[test]
+fn nobody_is_wed_to_themself() {
+    let mut st = world(9, 10);
+    let c = st.living.iter().copied().find(|&c| st.chars[c].alive && st.chars[c].spouse == _core::people::NONE).unwrap();
+    assert!(act(&mut st, "marry", json!({"a": c, "b": c})).is_err());
+    assert!(act(&mut st, "make_love", json!({"a": c, "b": c})).is_err());
+    assert_eq!(st.chars[c].spouse, _core::people::NONE);
+    st.run_years(3);
+}
