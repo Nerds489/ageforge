@@ -425,7 +425,8 @@ impl Ui {
 // ---------------------------------------------------------------- painting helpers
 pub fn fill(buf: &mut Buffer, r: Rect, bg: Color) {
     let r = r.intersection(buf.area);
-    for y in r.y..r.y + r.height { for x in r.x..r.x + r.width { buf[(x, y)].set_symbol(" ").set_style(Style::default().bg(bg)); } }
+    // reset first: set_style patches colours but keeps bold and underline, which then bled through a dialog's border
+    for y in r.y..r.y + r.height { for x in r.x..r.x + r.width { buf[(x, y)].reset(); buf[(x, y)].set_symbol(" ").set_style(Style::default().bg(bg)); } }
 }
 
 /// Textual's "tall" border: thin bars above and below, thick on the left.

@@ -108,6 +108,8 @@ pub struct Session {
     /// Raised by a screen that wants to read the world while years run. The years thread then waits a moment
     /// between years, because a plain mutex is not fair and it would otherwise take the world back at once.
     pub want_view: AtomicBool,
+    /// An act of the gods has changed the world since its books were last written; they are written when it closes.
+    pub books_stale: AtomicBool,
 }
 
 /// Where worlds are kept: $AGEFORGE_WORLDS, else the repository's worlds/ (next to target/), else ./worlds.
@@ -162,7 +164,7 @@ impl Session {
         let year = st.year;
         Arc::new(Session { dir, meta: Mutex::new(meta), world: Mutex::new(st), events: Mutex::new(vec![]), ev_index: Mutex::new(0),
                            running: AtomicBool::new(false), stop: AtomicBool::new(false), done: AtomicI64::new(0), total: AtomicI64::new(0),
-                           year_now: AtomicI64::new(year), message: Mutex::new(None), broken: AtomicBool::new(false), want_view: AtomicBool::new(false) })
+                           year_now: AtomicI64::new(year), message: Mutex::new(None), broken: AtomicBool::new(false), want_view: AtomicBool::new(false), books_stale: AtomicBool::new(false) })
     }
 
     /// A new world in the worlds folder, named after `name`.
@@ -370,6 +372,7 @@ impl Session {
         let _ = crate::map::write_png(&st, &self.dir.join("maps").join("latest.png"), self.seed());
         let _ = crate::books::write_all(&st, &self.dir, self.seed());
         let _ = self.write_tracked(&st);
+        self.books_stale.store(false, Ordering::SeqCst);
     }
 
     fn write_tracked(&self, st: &State) -> std::io::Result<()> {
@@ -393,6 +396,7 @@ impl Session {
         self.flush(&st);
         drop(st);
         self.save();
+        if out.is_ok() { self.books_stale.store(true, Ordering::SeqCst); }
         out
     }
 
@@ -404,6 +408,14 @@ impl Session {
         { let mut m = lk(&self.meta); m["ended"] = json!(true); m["ended_at"] = json!(year); }
         self.save();
         self.write_books();
+    }
+}
+
+/// A world closed after an act of the gods leaves books that tell what it now is: the summary named a deposed queen
+/// and tracked.md stayed empty for a life tracked since the last run, until the next run of years rewrote them.
+impl Drop for Session {
+    fn drop(&mut self) {
+        if self.books_stale.load(Ordering::SeqCst) && !self.broken.load(Ordering::SeqCst) { self.write_books(); }
     }
 }
 
@@ -445,6 +457,24 @@ mod tests {
         let err = Session::create(&dir, "tiny", 24, 16, 16).err().expect("a world with no realm was founded");
         assert!(err.to_string().contains("no land"), "{err}");
         assert!(!dir.exists(), "a refused world left a folder behind");
+    }
+
+    /// A world closed after an act of the gods writes its books again, so they tell the world as it now is.
+    #[test]
+    fn closing_a_world_after_an_act_of_the_gods_writes_its_books() {
+        let dir = std::env::temp_dir().join(format!("ageforge-stale-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let s = Session::create(&dir, "stale", 8, 96, 54).unwrap();
+        s.advance(3);
+        wait(&s);
+        fs::remove_file(dir.join("summary.md")).unwrap();
+        let mut a = serde_json::Map::new();
+        a.insert("text".into(), json!("A sign in the sky."));
+        s.god("god_note", a).unwrap();
+        assert!(s.books_stale.load(Ordering::SeqCst));
+        drop(s);
+        assert!(dir.join("summary.md").exists(), "the books were not written when the world closed");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// A world with acts of the gods in its record, some of which fail, reopens as the same world.

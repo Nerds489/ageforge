@@ -979,7 +979,8 @@ fn people_list(st: &State, query: &str) -> Vec<(usize, String)> {
         let ch = &st.chars[c];
         let tag = if ch.tracked { " ★" } else { "" };
         let ruler = if ch.ruled.is_some_and(|r| r.2.is_none()) { " ♛" } else { "" };
-        (c, format!("{}{ruler}{tag}  ({}, {}, lv {}, #{c})", crate::sheet::full_name(st, c), PEOPLES[ch.people], ch.age(st.year), ch.level))
+        (c, format!("{}{ruler}{tag}  ({}, {}, lv {}, #{c})", crate::sheet::full_name(st, c), PEOPLES[ch.people],
+                    if ch.alive { ch.age(st.year).to_string() } else { format!("died {}", ch.died.unwrap_or(0)) }, ch.level))
     }).collect()
 }
 
@@ -1072,6 +1073,21 @@ mod tests {
         s.stop.store(true, Ordering::SeqCst);
         while s.running.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(20)); }
         assert!(landed >= 1, "the Wars tab was never rebuilt during a six-second run");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The People list gives the dead the year they died, not an age that kept counting after it.
+    #[test]
+    fn the_dead_do_not_age_in_the_people_list() {
+        let dir = std::env::temp_dir().join(format!("ageforge-dead-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = Session::create(&dir, "dead", 3, 96, 54).unwrap();
+        s.advance(30);
+        while s.running.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(20)); }
+        let st = s.world.lock().unwrap();
+        let (dead, line) = people_list(&st, "dead:").into_iter().find(|(c, _)| !st.chars[*c].alive).expect("no dead in the dead: list");
+        assert!(line.contains(&format!("died {}", st.chars[dead].died.unwrap_or(0))), "{line}");
+        drop(st);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

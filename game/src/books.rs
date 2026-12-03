@@ -34,7 +34,9 @@ fn int(x: i64) -> String {
 /// A float rounded to a whole number, with thousands separators.
 fn nf(x: f64) -> String { int(x.round() as i64) }
 
-fn pct(x: f64) -> String { format!("{:.0}%", 100.0 * x) }
+/// A number that prints as zero at `places` decimals is zero: a small negative printed "-0", "-0%" or "-0.00".
+pub fn nz(x: f64, places: i32) -> f64 { let m = 10f64.powi(places); if (x * m).round() == 0.0 { 0.0 } else { x } }
+fn pct(x: f64) -> String { format!("{:.0}%", nz(100.0 * x, 0)) }
 
 fn clip<T: Copy>(v: &[T], i: usize) -> T { v[i.min(v.len() - 1)] }
 
@@ -803,7 +805,7 @@ fn realms_book(st: &State) -> Vec<String> {
     l.extend(["".into(), "## Wars now".into(), "".into()]);
     if st.wars.is_empty() { l.push("- none".into()); }
     for w in &st.wars {
-        l.push(format!("- {} against {} ({}, since {}, warscore {:+.0})", realm_name(st, w.attacker), realm_name(st, w.defender), w.cb, w.start, w.score));
+        l.push(format!("- {} against {} ({}, since {}, warscore {:+.0})", realm_name(st, w.attacker), realm_name(st, w.defender), w.cb, w.start, nz(w.score, 0)));
     }
     l.extend(["".into(), "## Hosts in the field".into(), "".into()]);
     if st.armies.is_empty() { l.push("- none".into()); }
@@ -957,7 +959,7 @@ fn calibration(st: &State) -> Vec<String> {
 /// What the world's minds have learnt: the guilds, the great houses' doctrines and the peoples' ambitions.
 pub fn minds_book(st: &State) -> Vec<String> {
     use world::minds::*;
-    let f = |x: f64| format!("{x:+.2}");
+    let f = |x: f64| format!("{:+.2}", nz(x, 2));
     let mut l = vec![format!("# Minds, year {}", st.year), String::new(),
         "Small networks lean the world's choices. They are grown from the seed and learn as the world runs, so the same record always grows the same minds.".into(), String::new()];
 
