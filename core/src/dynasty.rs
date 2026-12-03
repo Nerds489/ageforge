@@ -43,8 +43,18 @@ impl State {
         self.inherit(cid, None);
         let k = self.chars[cid].realm;
         if k < self.realms.len() && self.realms[k].ruler == cid && !self.chars[cid].hero && !quiet {
-            let text = format!("{} {}, aged {}.", self.who(cid), cause, self.chars[cid].age(y));
-            self.say(text, false);
+            // the cause is the record's own word (calibration reads it); the reign is told with it
+            let (who, age) = (self.who(cid), self.chars[cid].age(y));
+            let reign = self.chars[cid].ruled.map(|r| y - r.1).unwrap_or(0);
+            let text = if reign <= 0 { format!("{who} {cause}, aged {age}, within a year of the crowning.") } else {
+                let yrs = crate::prose::count(reign, "year");
+                match crate::prose::pick(y, cid, k, 3) {
+                    0 => format!("{who} {cause}, aged {age}, after {yrs} on the throne."),
+                    1 => format!("After a reign of {yrs}, {who} {cause}, aged {age}."),
+                    _ => format!("{who} {cause}, aged {age}; the reign had lasted {yrs}."),
+                }
+            };
+            self.say("lives", text, false);
         }
         // an ambition not yet reached dies with its holder, and the people's mind learns from that too (otherwise
         // it would hear only from those who lived long enough to be judged late in life)
@@ -54,7 +64,7 @@ impl State {
     /// A year's chance of death, calibrated on the medieval elite and scaled to a lifespan.
     fn mortality(&self, c: &Character, a: i64) -> f64 {
         let h = a as f64 * 75.0 / c.life.max(1.0);
-        let mut q = if h < 5.0 { 0.03 } else if h < 15.0 { 0.008 } else { 0.004 + 0.0025 * (0.085 * (h - 30.0)).exp() };
+        let mut q = if h < 5.0 { 0.045 } else if h < 15.0 { 0.011 } else { 0.008 + 0.004 * (0.085 * (h - 30.0)).exp() };
         q *= 1.0 + (5.0 - c.health).max(0.0) / 3.0;
         let k = &self.realms[c.realm.min(self.realms.len() - 1)];
         if k.physician && c.house != NONE && c.house == k.house { q *= 0.7; }
@@ -163,7 +173,7 @@ impl State {
         c.life *= fx[8];
         let what = POWER_GENES.iter().find(|p| p.0 == GENETIC[g]).map(|p| p.1).unwrap_or("");
         let text = format!("**The {} wakes in {}** {why}. It {what}.", GENETIC[g].replace("blood", " blood"), self.who(cid));
-        self.say(text, false);
+        self.say("magic", text, false);
         self.tier_rose(cid, before_tier);
     }
 
@@ -186,7 +196,8 @@ impl State {
                 fec *= 0.85;
             }
             let older = if a as f64 > adult as f64 + (end - adult) as f64 * 0.7 { 0.5 } else { 1.0 };
-            let p = FERTILITY[mum.people] * fec * older * 0.9f64.powi(mum.children.len() as i32);
+            // (0.92 a child, not 0.9: more marriages are now cut short by a death, and no one remarries)
+            let p = FERTILITY[mum.people] * fec * older * 0.92f64.powi(mum.children.len() as i32);
             if self.rng.random() >= p { continue; }
             let hs: Vec<(f64, usize)> = [dad, m].iter().filter(|&&p| self.chars[p].house != NONE)
                 .map(|&p| (self.houses[self.chars[p].house].prestige, self.chars[p].house)).collect();
@@ -201,15 +212,20 @@ impl State {
             self.born_speaker(kid);
             self.legends_on_birth(kid);
             if !self.chars[m].undead && self.rng.random() < 0.012 { self.kill(m, "died in childbirth".into()); }
-            if self.rng.random() < 0.16 { self.kill(kid, "died in infancy".into()); }
+            if self.rng.random() < 0.27 { self.kill(kid, "died in infancy".into()); }
             if pid < self.realms.len() {
                 let r = self.realms[pid].ruler;
                 if r != NONE && (dad == r || m == r) {
                     let rare: Vec<&str> = self.chars[kid].genetic.iter().map(|&g| GENETIC[g])
                         .filter(|g| ["dragonblood", "starblood", "genius", "spellborn"].contains(g)).collect();
                     if !rare.is_empty() {
-                        let text = format!("A child, {}, is born to {}; the midwives speak of {}.", self.chars[kid].name, self.who(r), rare.join(", "));
-                        self.say(text, false);
+                        let (kn, parent, gift) = (self.chars[kid].name.clone(), self.who(r), rare.join(", "));
+                        let text = match crate::prose::pick(y, kid, r, 3) {
+                            0 => format!("A child, {kn}, is born to {parent}; the midwives speak of {gift}."),
+                            1 => format!("{parent} has a child, {kn}: {gift}, by the midwives' telling."),
+                            _ => format!("{kn}, born this year to {parent}, is marked from the cradle: {gift}, the midwives say."),
+                        };
+                        self.say("lives", text, false);
                     }
                 }
             }
@@ -281,7 +297,7 @@ impl State {
                     if mate != NONE {
                         self.marry(c, mate);
                         let text = format!("**Alliance.** {} of {} weds {} of {}.", self.who(c), self.realms[k].name, self.who(mate), self.realms[o].name);
-                        self.say(text, false);
+                        self.say("politics", text, false);
                         self.relation[k][o] += 25.0;
                         self.relation[o][k] += 25.0;
                         continue;
@@ -310,7 +326,7 @@ impl State {
         if self.chars[r].adult(y) {
             if self.realms[k].regent != NONE {
                 let text = format!("{} comes of age and takes the rule of {} into their own hands.", self.who(r), self.realms[k].name);
-                self.say(text, false);
+                self.say("politics", text, false);
                 self.realms[k].regent = NONE;
             }
             return;
@@ -326,12 +342,12 @@ impl State {
             }).unwrap();
             self.realms[k].regent = reg;
             let text = format!("{} is a child; {} rules {} as regent.", self.who(r), self.who(reg), self.realms[k].name);
-            self.say(text, false);
+            self.say("politics", text, false);
         }
         let rc = &self.chars[reg];
         if rc.has_trait("ambitious") && (rc.has_trait("cruel") || rc.has_trait("deceitful")) && self.rng.random() < 0.04 {
             let text = format!("The child-ruler {} dies in the night. No one asks the regent, {}, any questions.", self.who(r), self.who(reg));
-            self.say(text, false);
+            self.say("politics", text, false);
             self.kill_by(r, "died in mysterious circumstances".into(), false, reg);
             self.end_reign(k, "died in mysterious circumstances");
             self.realms[k].regent = NONE;
@@ -349,21 +365,23 @@ impl State {
         let plotters: Vec<usize> = self.adults_of(k, NONE).into_iter().filter(|&c| {
             let cc = &self.chars[c];
             let vend = cc.vendettas.iter().any(|v| v.0 == r);
-            c != r && ((cc.has_trait("ambitious") && (cc.has_trait("deceitful") || cc.has_trait("cruel"))) || vend)
-                && (cc.house == house || cc.renown > 150.0 || c == regent)
-        }).filter(|&c| self.chars[c].vendettas.iter().any(|v| v.0 == r) || self.opinion(c, r) < -20.0).collect();
+            c != r && (cc.house == house || cc.renown > 150.0 || c == regent) && (cc.has_trait("ambitious") || vend || self.opinion(c, r) < 0.0)
+        }).collect();
         for p in plotters {
-            let chance = (0.001 * (self.chars[p].attr(3, y) - 0.6 * guard - 4.0).max(0.0)).min(0.01) * self.ambition_bias(p, "plot");
+            // about one ruler in a hundred is murdered each year (Eisner 2011, European monarchs 600-1800), most by
+            // kin and the great of their own court: ambition, a grudge or plain dislike is motive enough, and the
+            // least of them has some chance
+            let chance = (0.015 * (self.chars[p].attr(3, y) - 0.6 * guard - 2.0).max(1.0)).min(0.08) * self.ambition_bias(p, "plot");
             if self.rng.random() < chance {
                 let text = format!("{} is murdered. The court whispers the name of {}.", self.who(r), self.who(p));
-                self.say(text, false);
+                self.say("crime", text, false);
                 self.remember_kin(r, p, "murdered my kin", -80.0);
                 self.kill_by(r, "was murdered".into(), true, p);
                 return;
             }
             if spy != NONE && self.rng.random() < 0.002 * self.chars[spy].attr(3, y) {
                 let text = format!("{}, spymaster of {}, uncovers a plot; {} is put to death.", self.who(spy), self.realms[k].name, self.who(p));
-                self.say(text, false);
+                self.say("politics", text, false);
                 let rc = &self.chars[r];
                 let spare = if rc.has_trait("cruel") { 0.1 } else if rc.has_trait("compassionate") || rc.has_trait("forgiving") { 0.85 } else { 0.45 };
                 if self.rng.random() < spare {
@@ -549,7 +567,7 @@ impl State {
         let fate = if slain { "is slain" } else { "flees into exile" };
         let text = format!("**Succession war.** {} and {} both claim {}. After {yrs} year{} of war {} holds the throne, and {} {fate}.",
                            self.who(a), self.who(b), self.realms[k].name, if yrs > 1 { "s" } else { "" }, self.who(win), self.chars[lose].name);
-        self.say(text, false);
+        self.say("politics", text, false);
         if slain {
             let why = format!("was slain in the war for the throne of {}", self.realms[k].name);
             self.kill_by(lose, why, false, win);

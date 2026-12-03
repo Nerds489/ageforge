@@ -43,7 +43,7 @@ impl State {
             for _ in 0..4 { self.recruit(n, true); }
         }
         let names = self.clans.iter().map(|c| c.name).collect::<Vec<_>>().join(", ");
-        self.say(format!("Three hidden clans keep their halls in the wild places: {names}. No king rules them; every king hires them."), false);
+        self.say("crime", format!("Three hidden clans keep their halls in the wild places: {names}. No king rules them; every king hires them."), false);
     }
 
     fn recruit(&mut self, cl: usize, founding: bool) -> usize {
@@ -51,7 +51,8 @@ impl State {
         let parents: Vec<usize> = self.clans[cl].members.iter().copied().filter(|&m| self.chars[m].alive && self.chars[m].adult(y)).collect();
         let f = self.rng.weighted(&[0.45, 0.2, 0.15, 0.2]);
         let age = ADULT[f] as i64 + self.rng.integers(0, 10);
-        let c = self.make_character(f, y - age, None, NONE, NONE, NONE);
+        let k = self.realm_of_people(f);
+        let c = self.make_character(k, y - age, None, NONE, NONE, NONE);
         self.initiate(cl, c, founding, &parents);
         c
     }
@@ -84,7 +85,7 @@ impl State {
         if !founding {
             if let Some(&(eye, what)) = SHINOBI_EYES.iter().find(|e| self.chars[c].has(gene(e.0))) {
                 let t = format!("A child of {} opens the {}: {}. It {what}.", self.clans[cl].name, title_case(&eye.replace('-', " ")), self.chars[c].name);
-                self.say(t, true);
+                self.say("crime", t, true);
             }
         }
     }
@@ -99,7 +100,7 @@ impl State {
 
     fn announce_trump(&mut self, c: usize, cl: usize, name: &str) {
         let t = format!("**A trump card.** {} of {} masters {name}, a tier-V technique the clan will guard with their lives.", self.who(c), self.clans[cl].name);
-        self.say(t, false);
+        self.say("crime", t, false);
     }
 
     fn target_in(&self, cl: usize) -> usize {
@@ -137,7 +138,7 @@ impl State {
                     let cn = self.clans[cl].name;
                     self.chars[head].titles.push(format!("{} of {cn} from year {y}", SHINOBI_HEAD[0]));
                     let t = format!("{} takes the keys as {} of {cn}, master of {}.", self.who(head), SHINOBI_HEAD[0], technique(&self.chars[head]).1);
-                    self.say(t, true);
+                    self.say("crime", t, true);
                 }
             }
         }
@@ -160,7 +161,7 @@ impl State {
                 self.chars[c].currents[i].1 += 1;
                 let nl = lv + 1;
                 if nl == 5 { self.announce_trump(c, cl, CURRENTS[n].1[4]); }
-                if nl == 4 { let t = format!("{} of {} masters {}, a tier-IV {} technique.", self.who(c), self.clans[cl].name, CURRENTS[n].1[3], CURRENTS[n].0); self.say(t, true); }
+                if nl == 4 { let t = format!("{} of {} masters {}, a tier-IV {} technique.", self.who(c), self.clans[cl].name, CURRENTS[n].1[3], CURRENTS[n].0); self.say("crime", t, true); }
             }
         }
         if self.rng.random() < 0.1 * speed && !self.chars[c].sarts.is_empty() {
@@ -169,7 +170,7 @@ impl State {
             if lv < 5 && self.chars[c].ki >= 30.0 * ((lv + 1) as f64).powf(1.5) && (lv < 4 || self.may_trump(c, cl)) {
                 self.chars[c].sarts[i].1 += 1;
                 if lv + 1 == 5 { self.announce_trump(c, cl, SHINOBI_ARTS[a].1[4]); }
-                if SHINOBI_ARTS[a].0 == "Summoning" && lv + 1 >= 3 { let t = format!("{} signs the pact of {} in blood.", self.who(c), self.clans[cl].pact); self.say(t, true); }
+                if SHINOBI_ARTS[a].0 == "Summoning" && lv + 1 >= 3 { let t = format!("{} signs the pact of {} in blood.", self.who(c), self.clans[cl].pact); self.say("crime", t, true); }
             }
         }
         let forb = SHINOBI_ARTS.iter().position(|a| a.0 == "Forbidden").unwrap();
@@ -179,7 +180,7 @@ impl State {
                 self.chars[c].sarts.push((forb, 1));
                 self.chars[c].life -= 10.0;
                 let t = format!("{} of {} learns {}, a forbidden art. It costs years of life to use.", self.who(c), self.clans[cl].name, SHINOBI_ARTS[forb].1[0]);
-                self.say(t, false);
+                self.say("crime", t, false);
             }
             Some(i) if self.chars[c].sarts[i].1 < 5 && self.rng.random() < 0.05 => { self.chars[c].sarts[i].1 += 1; self.chars[c].life -= 8.0; }
             _ => {}
@@ -188,7 +189,7 @@ impl State {
         let rank = ((shinobi_power(&self.chars[c]).sqrt() / 9.0) as usize).min(match gate { 3 => 2, 4 => 3, _ => 4 });
         if rank > self.chars[c].srank {
             self.chars[c].srank = rank;
-            if rank >= 3 { let t = format!("{} is named a {} of {}.", self.who(c), SHINOBI_RANKS[rank], self.clans[cl].name); self.say(t, rank < 4); }
+            if rank >= 3 { let t = format!("{} is named a {} of {}.", self.who(c), SHINOBI_RANKS[rank], self.clans[cl].name); self.say("crime", t, rank < 4); }
         }
         let p = shinobi_power(&self.chars[c]);
         self.chars[c].peak_cr = self.chars[c].peak_cr.max(p);
@@ -226,7 +227,7 @@ impl State {
                         self.gain_fame(c, "shinobi", 20.0 + b / 50.0);
                         if matches!(self.monsters[m].kind, "dragon" | "demon") {
                             let t = format!("{} of {} kills {} with {}.", self.who(c), self.clans[cl].name, self.monsters[m].name, technique(&self.chars[c]).1);
-                            self.say(t, false);
+                            self.say("crime", t, false);
                         }
                     }
                 } else {
@@ -249,8 +250,8 @@ impl State {
                 if self.rng.random() < pw / (pw + 3.0 * defence + 500.0) {
                     self.chars[c].gold += 400.0;
                     self.gain_fame(c, "shinobi", 40.0);
-                    let tx = format!("{} dies in the night with no wound but a needle-mark: {} has done {} work.", self.who(t), self.clans[cl].name, self.pname(client));
-                    self.say(tx, t != tr);
+                    let tx = format!("{} dies in the night with no wound but a needle-mark: {} has done its work for the {}.", self.who(t), self.clans[cl].name, self.pname(client));
+                    self.say("crime", tx, t != tr);
                     let by = self.realms[client].ruler;
                     let why = format!("was killed by a shinobi of {}", self.clans[cl].name);
                     self.kill_by(t, why, true, by);
@@ -276,7 +277,7 @@ impl State {
             SHINOBI_ARTS[i].1[4]
         };
         let t = format!("{} takes the scroll of {tech} from the body of {}; it belongs to {} now.", self.who(win), self.chars[lose].name, self.clans[wc].name);
-        self.say(t, false);
+        self.say("crime", t, false);
     }
 
     fn duel(&mut self, a: usize, b: usize, war: bool) {
@@ -289,10 +290,10 @@ impl State {
         if war {
             let t = format!("In the clan war, {} of {} meets {}; {tw} answers {tl}, and {} does not come home.", self.who(win), self.clans[wc].name, self.who(lose), self.chars[lose].name);
             let minor = !has_trump(&self.chars[lose]);
-            self.say(t, minor);
+            self.say("crime", t, minor);
         } else {
             let t = format!("**Clan feud.** {} of {} meets {} in the mountain passes; {tw} answers {tl}, and {} does not come home.", self.who(win), self.clans[wc].name, self.who(lose), self.chars[lose].name);
-            self.say(t, false);
+            self.say("crime", t, false);
             self.gain_fame(win, "shinobi", 60.0);
         }
         let why = format!("fell in a clan {} to {}", if war { "war" } else { "feud" }, self.chars[win].name);
@@ -375,7 +376,7 @@ impl State {
                 if kind == "spy" && self.rng.random() < 0.35 {
                     self.relation[k][extra] -= 15.0; self.relation[extra][k] -= 15.0;
                     let t = format!("A spy of {} in the pay of {} is taken in the court of {}.", self.clans[cl].name, self.realms[k].name, self.realms[extra].name);
-                    self.say(t, true);
+                    self.say("crime", t, true);
                 }
             }
         }
@@ -384,7 +385,7 @@ impl State {
         if cur != first && self.clans[first].standing > 40.0 && (cur == NONE || self.clans[first].standing > 1.3 * self.clans[cur].standing) {
             self.first_clan = first;
             let t = format!("**{} is first among the shinobi clans** now: the richest contracts go to them.", self.clans[first].name);
-            self.say(t, false);
+            self.say("crime", t, false);
         }
     }
 
@@ -397,7 +398,7 @@ impl State {
             if !self.clan_war.iter().any(|w| w.0 == key) && v >= 8.0 && truce <= y && !self.clans[key.0].members.is_empty() && !self.clans[key.1].members.is_empty() {
                 self.clan_war.push((key, y));
                 let t = format!("**A clan war.** {} and {} have undercut each other once too often; the passes between them close, and the contracts of the land go to whoever is left.", self.clans[key.0].name, self.clans[key.1].name);
-                self.say(t, false);
+                self.say("crime", t, false);
             }
         }
         for (key, since) in self.clan_war.clone() {
@@ -413,7 +414,7 @@ impl State {
                 self.clan_truce.push((key, y + 20));
                 let t = format!("The clan war ends: {} holds the contracts of the land, and {} {}.", self.clans[win].name, self.clans[lose].name,
                                 if self.clans[lose].members.is_empty() { "is no more" } else { "withdraws into the hills" });
-                self.say(t, false);
+                self.say("crime", t, false);
                 continue;
             }
             if self.rng.random() < 0.5 { self.duel(a, b, true); }
@@ -421,6 +422,4 @@ impl State {
     }
 }
 
-fn title_case(s: &str) -> String {
-    s.split(' ').map(|w| { let mut c = w.chars(); match c.next() { Some(f) => f.to_uppercase().collect::<String>() + c.as_str(), None => String::new() } }).collect::<Vec<_>>().join(" ")
-}
+use crate::place_title as title_case;

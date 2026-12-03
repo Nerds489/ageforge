@@ -42,9 +42,11 @@ impl Ecology {
 
     pub fn capacity(&self, i: usize, human: Option<&[f64]>) -> Vec<f64> {
         let sp = &self.species[i];
+        // both powers depend on the species alone: taken once here, not once for every region
+        let (size_pow, troph_pow) = (sp.size.powf(0.75), (sp.troph as f64).powf(2.2));
         (0..self.eh * self.ew).map(|j| {
             let b = self.biome[j];
-            let mut k = sp.suit[b] * PRODUCTIVITY[b] * 100.0 / sp.size.powf(0.75) / (sp.troph as f64).powf(2.2);
+            let mut k = sp.suit[b] * PRODUCTIVITY[b] * 100.0 / size_pow / troph_pow;
             if sp.mythic { k *= (self.mana[j] * 4.0 + 0.1).clamp(0.0, 1.0) * if sp.troph == 1 { 0.25 } else { 1.0 }; }
             if let Some(h) = human { k *= 1.0 - 0.8 * h[j]; }
             k
@@ -124,14 +126,20 @@ impl State {
         for i in 0..n {
             let sp = &eco.species[i];
             if sp.troph != 1 { continue; }
+            let size_pow = sp.size.powf(0.75);
+            let (pi, living) = (&p[i][..nreg], sp.extinct.is_none());
             for j in 0..nreg {
-                graze[j] += p[i][j] * sp.size.powf(0.75);
-                if sp.extinct.is_none() { share[j] += sp.suit[eco.biome[j]]; }
+                graze[j] += pi[j] * size_pow;
+                if living { share[j] += sp.suit[eco.biome[j]]; }
             }
         }
         let forage: Vec<f64> = (0..nreg).map(|j| PRODUCTIVITY[eco.biome[j]] * 100.0 * (1.0 - 0.7 * owned[j]) * (share[j] + 0.5) + 1e-6).collect();
-        // predation: demand, then supply (no prey loses more than two-fifths of itself)
-        let mut demand: Vec<(usize, usize, Vec<f64>)> = vec![];
+        // predation: demand, then supply (no prey loses more than two-fifths of itself). Every demand is a row of one
+        // table, in the order the predators and their prey come, so the sums below add in the same order as ever.
+        let mut demand: Vec<(usize, usize)> = vec![];
+        let mut dem: Vec<f64> = vec![];
+        let mut avail = vec![0.0; nreg];
+        let mut intake = vec![0.0; nreg];
         for i in 0..n {
             let sp = &eco.species[i];
             if sp.extinct.is_some() || sp.troph == 1 || sp.prey.is_empty() { continue; }
@@ -140,49 +148,63 @@ impl State {
             let a = 0.3 / sp.size.powf(0.25);
             let h = 0.4;
             // prey available in each region and what the predator eats there, once per predator (not once per prey)
-            let avail: Vec<f64> = (0..nreg).map(|j| prey.iter().map(|&x| p[x][j] * eco.species[x].size).sum()).collect();
-            let intake: Vec<f64> = (0..nreg).map(|j| a * p[i][j] * avail[j] / (1.0 + a * h * avail[j])).collect();
-            for &q in &prey {
-                let d: Vec<f64> = (0..nreg).map(|j| intake[j] * (p[q][j] * eco.species[q].size / (avail[j] + 1e-9)) / eco.species[q].size).collect();
-                demand.push((i, q, d));
+            let rows: Vec<(&[f64], f64)> = prey.iter().map(|&x| (&p[x][..nreg], eco.species[x].size)).collect();
+            let pi = &p[i][..nreg];
+            for j in 0..nreg {
+                avail[j] = rows.iter().map(|&(px, size)| px[j] * size).sum();
+                intake[j] = a * pi[j] * avail[j] / (1.0 + a * h * avail[j]);
             }
+            for &(pq, size) in &rows {
+                dem.extend((0..nreg).map(|j| intake[j] * (pq[j] * size / (avail[j] + 1e-9)) / size));
+            }
+            for &q in &prey { demand.push((i, q)); }
         }
         let mut total = vec![vec![0.0; nreg]; n];
-        for (_, q, d) in &demand { for j in 0..nreg { total[*q][j] += d[j]; } }
+        for (&(_, q), d) in demand.iter().zip(dem.chunks_exact(nreg.max(1))) {
+            for (t, &x) in total[q][..nreg].iter_mut().zip(d) { *t += x; }
+        }
         let mut gain = vec![vec![0.0; nreg]; n];
-        for (i, q, d) in &demand {
+        for (&(i, q), d) in demand.iter().zip(dem.chunks_exact(nreg.max(1))) {
+            let (pq, tq, size) = (&p[q][..nreg], &total[q][..nreg], eco.species[q].size);
+            let (nq, gi) = (&mut new[q][..nreg], &mut gain[i][..nreg]);
             for j in 0..nreg {
-                let scale = (0.4 * p[*q][j] / (total[*q][j] + 1e-9)).min(1.0);
+                let scale = (0.4 * pq[j] / (tq[j] + 1e-9)).min(1.0);
                 let got = d[j] * scale;
-                new[*q][j] -= got;
-                gain[*i][j] += got * eco.species[*q].size;
+                nq[j] -= got;
+                gi[j] += got * size;
             }
         }
         for i in 0..n {
             let sp = &eco.species[i];
             if sp.extinct.is_some() { continue; }
             let k = eco.capacity(i, Some(&owned));
+            let (pi, gi, ni) = (&p[i][..nreg], &gain[i][..nreg], &mut new[i][..nreg]);
+            let (grazer, hunter, cull) = (sp.troph == 1, !sp.prey.is_empty(), if sp.troph == 1 { 0.12 } else { 0.15 });
             for j in 0..nreg {
                 let kk = k[j] + 1e-6;
-                if sp.troph == 1 { new[i][j] += sp.r * p[i][j] * (1.0 - 0.5 * p[i][j] / kk - 0.5 * graze[j] / forage[j]); }
-                else if !sp.prey.is_empty() { new[i][j] += 0.3 * gain[i][j] / sp.size - 0.15 * sp.r * p[i][j] - 0.3 * sp.r * p[i][j] * p[i][j] / kk; }
-                else { new[i][j] += sp.r * p[i][j] * (1.0 - p[i][j] / kk); }
-                new[i][j] -= p[i][j] * owned[j] * if sp.troph == 1 { 0.12 } else { 0.15 };
-                if new[i][j] < 0.0 { new[i][j] = 0.0; }
+                if grazer { ni[j] += sp.r * pi[j] * (1.0 - 0.5 * pi[j] / kk - 0.5 * graze[j] / forage[j]); }
+                else if hunter { ni[j] += 0.3 * gi[j] / sp.size - 0.15 * sp.r * pi[j] - 0.3 * sp.r * pi[j] * pi[j] / kk; }
+                else { ni[j] += sp.r * pi[j] * (1.0 - pi[j] / kk); }
+                ni[j] -= pi[j] * owned[j] * cull;
+                if ni[j] < 0.0 { ni[j] = 0.0; }
             }
         }
         // migration into neighbouring regions a species can live in (the map wraps, as np.roll)
+        let mut q = vec![0.0; nreg];
         for i in 0..n {
             let sp = &eco.species[i];
             if sp.extinct.is_some() { continue; }
-            let q = new[i].clone();
+            q.copy_from_slice(&new[i][..nreg]);
+            let ni = &mut new[i][..nreg];
             let mig = if sp.troph > 1 { 0.08 } else { 0.05 };
             for y in 0..eh {
+                let (up, down) = ((if y == 0 { eh - 1 } else { y - 1 }) * ew, (if y + 1 == eh { 0 } else { y + 1 }) * ew);
                 for x in 0..ew {
                     let j = y * ew + x;
-                    if sp.suit[eco.biome[j]] <= 0.0 { new[i][j] = 0.0; continue; }
-                    let nb = (q[((y + eh - 1) % eh) * ew + x] + q[((y + 1) % eh) * ew + x] + q[y * ew + (x + ew - 1) % ew] + q[y * ew + (x + 1) % ew]) / 4.0;
-                    new[i][j] = (1.0 - mig) * q[j] + mig * nb;
+                    if sp.suit[eco.biome[j]] <= 0.0 { ni[j] = 0.0; continue; }
+                    let (left, right) = (if x == 0 { ew - 1 } else { x - 1 }, if x + 1 == ew { 0 } else { x + 1 });
+                    let nb = (q[up + x] + q[down + x] + q[y * ew + left] + q[y * ew + right]) / 4.0;
+                    ni[j] = (1.0 - mig) * q[j] + mig * nb;
                 }
             }
         }
@@ -196,7 +218,7 @@ impl State {
                 sp.extinct = Some(y);
                 let (name, minor) = (sp.name.clone(), !sp.mythic && sp.troph == 1);
                 for v in self.eco.pop[i].iter_mut() { *v = 0.0; }
-                self.say(format!("**An extinction.** The last {name} dies; there will be no more in the world."), minor);
+                self.say("nature", format!("**An extinction.** The last {name} dies; there will be no more in the world."), minor);
                 self.eco.events.push((y, format!("the {name} goes extinct")));
             }
         }
@@ -238,8 +260,8 @@ impl State {
         self.eco.pop.push(seed);
         let (ey, ex) = (j / self.eco.ew, j % self.eco.ew);
         let where_ = self.region_name(ey, ex);
-        let t = format!("**A new breed.** In {where_}, where the ley lines run strong, the first {name}s are seen, kin to the {} and not the same.", base.name);
-        self.say(t, base.troph <= 1);
+        let t = format!("**A new breed.** In {where_}, where the ley lines run strong, the first {} are seen, kin to the {} and not the same.", crate::prose::plural(&name), base.name);
+        self.say("nature", t, base.troph <= 1);
         self.eco.events.push((self.year, format!("the {name} appears in {where_}")));
     }
 
@@ -291,7 +313,7 @@ impl State {
         self.monsters[m].species = Some(sname.clone());
         self.monsters[m].eco_cell = j;
         self.eco.alphas.push((m, i));
-        self.say(format!("{title} rises, alpha of the {sname}s of {where_}; travellers go round."), troph < 3);
+        self.say("nature", format!("{title} rises, alpha of the {} of {where_}; travellers go round.", crate::prose::plural(&sname)), troph < 3);
     }
 
     /// What kinds a tamer could find around their home.
@@ -325,9 +347,7 @@ impl State {
     }
 }
 
-fn title_case(s: &str) -> String {
-    s.split(' ').map(|w| { let mut c = w.chars(); match c.next() { Some(f) => f.to_uppercase().collect::<String>() + c.as_str(), None => String::new() } }).collect::<Vec<_>>().join(" ")
-}
+use crate::place_title as title_case;
 
 #[allow(dead_code)]
 fn _grid_unused(_: Grid<f64>) {}

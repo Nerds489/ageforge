@@ -65,7 +65,9 @@ def add_stress(realm, c, amount, why=""):
 
 def mental_break(realm, c, level, why):
     rng = realm.rng
-    if level >= 3 and rng.random() < 0.4 and "mad" not in c.coping:
+    # the third stress level is never reached while there is a habit left to take up (each break takes 50 off),
+    # so someone who breaks again with three habits already has nowhere left to go
+    if (level >= 3 or len(c.coping) >= 3) and rng.random() < 0.4 and "mad" not in c.coping:
         c.coping.append("mad")
         c.stress -= 80
         realm.say(f"**{realm.who(c)} breaks under it all and goes mad**{', after ' + why if why else ''}.",

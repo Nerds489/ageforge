@@ -136,7 +136,7 @@ CLASS_WEIGHTS = [
 ]
 CASTERS = {k for k, v in CLASSES.items() if v["magic"] >= 1.0}
 
-# Prestige classes: taken in place of a new base class at level 40 or 70 once earned.
+# Prestige classes: taken in place of a new base class at level 30 or 36 once earned.
 PRESTIGE = {
     "Archmage": dict(phys=0.4, magic=1.6, hp=0.9, fx={"magic": 1.5, "tier": 1},
                      need="Wizard, and tier 5 or higher"),

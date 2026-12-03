@@ -48,11 +48,11 @@ def _power_gate(c, martial=False):
             any(it.special == "tier" for it in c.items)
     # The share of talent (or prowess) and the level each of the fourth, fifth and sixth tiers asks. Magic is
     # measured where its masters live: court casters level off at 27 to 33 and none is born to a talent of 8.5.
-    s, l = ((0.6, 0.85, 0.95), (22, 40, 55)) if martial else ((0.45, 0.5, 0.6), (22, 27, 27))
+    s, l = ((0.5, 0.55, 0.6), (22, 27, 27)) if martial else ((0.45, 0.5, 0.6), (22, 27, 27))
     g = 3
     if skill >= s[0] and lv >= l[0]:
         g = 4
-        if skill >= s[1] and lv >= l[1] and (gift or not martial):
+        if skill >= s[1] and lv >= l[1]:
             g = 5
             if skill >= s[2] and lv >= l[2]:
                 g = 6
@@ -406,6 +406,18 @@ def pick_class(rng, people, talent, exclude=()):
     return names[int(rng.choice(len(names), p=[x / tot for x in p]))]
 
 
+def realm_of_people(realm, people):
+    """A living realm of the given people, drawn at random (any living realm when that people has none), for someone born
+    outside the courts: a clan recruit, a speaker of the Four Tongues, a new pirate. Their callers used to pass the
+    people's index where a realm's belongs (as the Rust engine did too)."""
+    living = [k.id for k in realm.kingdoms if not realm.extinct[k.id]]
+    own = [k for k in living if realm.kingdoms[k].people == people]
+    pool = own or living
+    if not pool:
+        return 0
+    return pool[int(realm.rng.integers(len(pool)))]
+
+
 def make_character(realm, people, born, female=None, father=None, mother=None, house=None, hero=False):
     rng = realm.rng
     if female is None:
@@ -568,7 +580,7 @@ def gain_xp(c, xp, realm):
             got = spend_point(c, realm)
             if got and (c.hero or c.ruled):
                 realm.say(f"{realm.who(c)} masters the {got.split(' ', 1)[1]}.", minor=True)
-        if c.level in (40, 70):
+        if c.level in (30, 36):          # where the levelled actually live: nobody has ever reached level 38
             opts = prestige_options(c, realm)
             if opts:
                 new = opts[int(realm.rng.integers(len(opts)))]

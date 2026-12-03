@@ -172,6 +172,95 @@ fn edt_1d(f: &[f64], d: &mut [f64], arg: &mut [usize]) {
     }
 }
 
+/// `edt_1d` without the index of the nearest feature, on working arrays the caller keeps (`v` as long as `f`, `z` one
+/// longer): the same arithmetic in the same order, so the same distances to the last bit.
+fn edt_1d_dist(f: &[f64], d: &mut [f64], v: &mut [usize], z: &mut [f64]) {
+    let n = f.len();
+    let inf = 1e20;
+    let mut k = 0usize;
+    let mut started = false;
+    for q in 0..n {
+        if f[q] >= inf {
+            continue;
+        }
+        if !started {
+            v[0] = q;
+            z[0] = -inf;
+            z[1] = inf;
+            started = true;
+            continue;
+        }
+        loop {
+            let p = v[k];
+            let s = ((f[q] + (q * q) as f64) - (f[p] + (p * p) as f64)) / (2.0 * q as f64 - 2.0 * p as f64);
+            if s <= z[k] {
+                if k == 0 {
+                    v[0] = q;
+                    z[0] = -inf;
+                    z[1] = inf;
+                    break;
+                }
+                k -= 1;
+                continue;
+            }
+            k += 1;
+            v[k] = q;
+            z[k] = s;
+            z[k + 1] = inf;
+            break;
+        }
+    }
+    if !started {
+        for q in 0..n {
+            d[q] = inf;
+        }
+        return;
+    }
+    k = 0;
+    for q in 0..n {
+        while z[k + 1] < q as f64 {
+            k += 1;
+        }
+        let p = v[k];
+        d[q] = ((q as f64 - p as f64).powi(2)) + f[p];
+    }
+}
+
+/// The distances of `edt` alone, for a caller that does not need the nearest cell (the towns' distance grid, every
+/// year): no index grids are built, a column with no feature is left at infinity without a pass, and the rows are
+/// read in place.
+pub fn edt_dist(feature: &Grid<bool>) -> Grid<f64> {
+    let (h, w) = (feature.h, feature.w);
+    let inf = 1e20;
+    let mut col_d = Grid::new(h, w, inf);
+    let n = h.max(w);
+    let (mut f, mut d) = (vec![0.0; n], vec![0.0; n]);
+    let (mut v, mut z) = (vec![0usize; n], vec![0.0f64; n + 1]);
+    for x in 0..w {
+        let mut any = false;
+        for y in 0..h {
+            let on = feature.at(y, x);
+            f[y] = if on { 0.0 } else { inf };
+            any |= on;
+        }
+        if !any {
+            continue;
+        }
+        edt_1d_dist(&f[..h], &mut d[..h], &mut v, &mut z);
+        for y in 0..h {
+            col_d.set(y, x, d[y]);
+        }
+    }
+    let mut dist = Grid::new(h, w, 0.0f64);
+    for y in 0..h {
+        edt_1d_dist(&col_d.v[y * w..(y + 1) * w], &mut d[..w], &mut v, &mut z);
+        for (out, &x) in dist.v[y * w..(y + 1) * w].iter_mut().zip(&d[..w]) {
+            *out = x.sqrt();
+        }
+    }
+    dist
+}
+
 /// Distance from every cell where `feature` is false to the nearest cell where it is true, with that cell.
 pub fn edt(feature: &Grid<bool>) -> (Grid<f64>, Grid<(usize, usize)>) {
     let (h, w) = (feature.h, feature.w);
@@ -208,4 +297,23 @@ pub fn edt(feature: &Grid<bool>) -> (Grid<f64>, Grid<(usize, usize)>) {
         }
     }
     (dist, idx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The distances-only transform gives the full transform's distances, bit for bit, on sparse and crowded grids,
+    /// on an empty one and on grids of one row or one column.
+    #[test]
+    fn the_lean_distance_transform_matches_the_full_one() {
+        let mut rng = Pcg64::from_state(42, 55);
+        for &(h, w, features) in &[(270usize, 480usize, 1usize), (270, 480, 40), (270, 480, 1500), (37, 91, 300), (1, 50, 3), (50, 1, 3), (20, 30, 0), (135, 240, 600)] {
+            let mut g = Grid::new(h, w, false);
+            for _ in 0..features { let (r, c) = (rng.integers(0, h as i64) as usize, rng.integers(0, w as i64) as usize); g.set(r, c, true); }
+            let (full, lean) = (edt(&g).0, edt_dist(&g));
+            assert_eq!(full.v.len(), lean.v.len());
+            for i in 0..full.v.len() { assert_eq!(full.v[i].to_bits(), lean.v[i].to_bits(), "cell {i} of a {h} x {w} grid with {features} features"); }
+        }
+    }
 }

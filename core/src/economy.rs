@@ -217,9 +217,10 @@ impl State {
         lands.dedup();
         let names: Vec<String> = lands.iter().map(|&l| if l >= 0 { self.map.lands[l as usize].name.clone() } else { "the open sea".into() }).collect();
         let lead = if dead > 3000.0 { "**Famine.** " } else { "" };
-        let text = format!("{lead}The harvest fails across {}; {} towns go hungry and some {} starve, worst in {}.",
-                           names.join(", "), towns.len(), thousands(dead), self.towns[worst].name);
-        self.say(text, dead < 3000.0);
+        // "go hungry and some" is the phrase tools/reference_check.py counts famines by, so it stands for one town as for many
+        let text = format!("{lead}The harvest fails across {}; the people of {} go hungry and some {} starve, worst in {}.",
+                           names.join(", "), crate::prose::count(towns.len() as i64, "town"), thousands(dead), self.towns[worst].name);
+        self.say("economy", text, dead < 3000.0);
         self.famines.push((self.year, towns.len(), dead));
     }
 
@@ -323,7 +324,7 @@ impl State {
                 25.0 * mins + if mins > 0.0 { 30.0 * bl(B_MINE) } else { 0.0 },
                 s.pop * (0.03 + 0.04 * guild + 0.02 * (st >= 1.0) as u8 as f64 + 0.015 * bl(B_WORKSHOPS)) + 25.0 * mats,
                 40.0 * s.port as u8 as f64 * sea + 0.02 * s.pop * st + 0.01 * s.pop * bl(B_MARKET) + 40.0 * bl(B_HARBOUR),
-                0.035 * s.pop,
+                0.022 * s.pop,
                 s.pop * 0.05 * st,
                 s.pop * 0.004 * MAGIC[culture] * (1.0 + s.magic.min(2.0)) * (1.0 + 0.5 * bl(B_COLLEGE)),
             ];
@@ -431,7 +432,7 @@ impl State {
         }
         // the idle drift to towns that need hands
         for f in 0..self.realms.len() {
-            let towns: Vec<usize> = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].realm == f).collect();
+            let towns: Vec<usize> = self.alive_towns_of(f);
             if towns.len() < 2 { continue; }
             let fed: Vec<usize> = towns.iter().copied().filter(|&t| self.towns[t].food_prod > 1.1 * self.towns[t].pop).collect();
             let Some(&need) = fed.iter().max_by(|&&a, &&b| self.towns[a].labour_short.total_cmp(&self.towns[b].labour_short)) else { continue };
@@ -495,7 +496,7 @@ impl State {
             let n = self.alive_towns_of(f).len();
             let text = if self.founded_by[f] <= 3 { Some((format!("The {} found {}.", self.pname(f), self.towns[t].name), true)) }
                 else if n.is_multiple_of(25) { Some((format!("With the founding of {}, the {} now hold {n} towns.", self.towns[t].name, self.pname(f)), false)) } else { None };
-            if let Some((text, minor)) = text { self.say(text, minor); }
+            if let Some((text, minor)) = text { self.say("people", text, minor); }
         }
     }
 }

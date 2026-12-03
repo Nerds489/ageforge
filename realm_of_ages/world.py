@@ -157,7 +157,7 @@ class Realm:
         self.wars, self.war_log = {}, []
         self.op_mods = {}
         self.love_log = []
-        self.armies, self.next_army, self.epidemics, self.last_pandemic = [], 0, [], -999
+        self.armies, self.next_army, self.epidemics, self.last_pandemic = [], 0, [], -150
         self.famines, self.risings, self.battles_fought, self.bankruptcies = [], [], [], []
         self.sieges_won, self.migrants = 0, 0.0
         self.piracy, self.sea_terror, self.havens, self.pirates = {}, {}, [], []
@@ -457,6 +457,7 @@ class Realm:
         governance.lose_lordship(self, s)
         self._town_ver = getattr(self, "_town_ver", 0) + 1
         s.alive = False
+        s.pop = max(s.pop, 0.0)   # a town emptied in the year it falls is not left below none
         self.win["destroyed"] += 1
         self.ruins.append(Ruin(f"the ruins of {s.name}", s.pos, 1 + min(5, int(s.wealth / 40)), 1 + s.walls * 0.4))
 

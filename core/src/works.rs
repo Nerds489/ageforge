@@ -41,7 +41,7 @@ impl State {
         let y = self.year;
         let ch = &self.chars[c];
         let practice = (ch.age(y) - ADULT[ch.people] as i64).max(0) as f64;
-        let base = 2.0 * ch.attr(4, y) + 2.5 * ch.attr(5, y) + 8.0 * (practice / 15.0).min(3.0)
+        let base = 2.0 * ch.attr(4, y) + 2.5 * ch.attr(5, y) + 8.0 * (practice / 10.0).min(3.0)
             + if ch.has(gene("genius")) { 12.0 } else { 0.0 } + if ch.has_trait("diligent") { 6.0 } else { 0.0 }
             - if ch.has_trait("lazy") { 8.0 } else { 0.0 };
         (base + self.rng.normal(0.0, 10.0)).clamp(1.0, 100.0)
@@ -50,12 +50,16 @@ impl State {
     /// Something worth remembering, from what this world has actually lived through: (title stem, the event told).
     fn subject_for(&mut self, k: usize, maker: usize) -> (String, String, usize) {
         let y = self.year;
-        let rn = self.realms[k].short.clone();
         let mut opts: Vec<(String, String, usize)> = vec![];
-        for b in self.battles_fought.iter().rev().take(60) {
+        // A battle is this realm's when it fought in it. `battles_fought` keeps the armies' names ("the host of ..."),
+        // so the sides are matched by realm and told by their realms' short names, which is what the conquered look
+        // for on a monument (fates_year). A rising has no realm and keeps its army's name.
+        for (b, &(w, l)) in self.battles_fought.iter().zip(&self.battle_sides).rev().take(60) {
             if y - b.0 > 60 { break; }
-            if b.2 == rn || b.3 == rn {
-                opts.push((format!("the Battle of {}", b.1), format!("the battle of {} in year {}, where {} beat {} and {} fell", b.1, b.0, b.2, b.3, b.6), NONE));
+            if w == k || l == k {
+                let side = |s: usize, army: &String| if s != NONE { self.realms[s].short.clone() } else { army.clone() };
+                opts.push((format!("the Battle of {}", b.1), format!("the battle of {} in year {}, where {} beat {}{}", b.1, b.0, side(w, &b.2), side(l, &b.3),
+                    match b.6 { 0 => String::new(), 1 => " and one fell".into(), n => format!(" and {n} fell") }), NONE));
             }
         }
         for r in self.realms[k].reigns.iter().rev().take(3) {
@@ -220,7 +224,7 @@ impl State {
             }
             let fame = q * if patron { 1.5 } else { 1.0 };
             self.gain_fame(c, if kind == "philosophy" { "scholar" } else if kind == "theology" { "prophet" } else { "artist" }, fame);
-            self.life(c, "culture", format!("Finishes {title}, a {kind}."));
+            self.life(c, "culture", format!("Finishes {title}, {}.", crate::prose::a(kind)));
             if kind == "epic" && hero != NONE && self.chars[hero].alive {
                 // a hero sung is a hero remembered: the song carries their deeds into their line's legacy
                 let top = self.chars[hero].legacy.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0).unwrap_or(0);
@@ -228,11 +232,11 @@ impl State {
                 self.chars[hero].renown += q;
             }
             if q >= 85.0 {
-                let t = format!("**A masterwork.** {} finishes {}, a {} of {}.", self.who(c), title, kind, self.works[w].subject);
-                self.say(t, false);
+                let t = format!("**A masterwork.** {} finishes {}, {} of {}.", self.who(c), title, crate::prose::a(kind), self.works[w].subject);
+                self.say("culture", t, false);
             } else if q >= 60.0 {
                 let t = format!("{} finishes {} ({}).", self.who(c), title, kind);
-                self.say(t, true);
+                self.say("culture", t, true);
             }
         }
         // books are copied by scribes where learning is kept, and travel along the roads of trade
@@ -273,7 +277,7 @@ impl State {
             let (left, stalled) = (*left, *stalled);
             if !alive || stalled > 15 {
                 let (k, at, _, title, _, _, _, _) = self.monument_works.swap_remove(p);
-                if !self.realms[k].extinct { let t = format!("Work on {title} in {} is given up, half-built.", self.towns[at].name); self.say(t, true); }
+                if !self.realms[k].extinct { let t = format!("Work on {title} in {} is given up, half-built.", self.towns[at].name); self.say("culture", t, true); }
                 continue;
             }
             if left <= 0.5 {
@@ -288,7 +292,7 @@ impl State {
                 if h != NONE { self.houses[h].prestige += q; }
                 if self.chars[b].alive { self.gain_fame(b, "artist", q * 2.0); }
                 let t = format!("**A monument.** {title} is finished in {}, to remember {subject}.", self.towns[at].name);
-                self.say(t, q < 50.0);
+                self.say("culture", t, q < 50.0);
             }
         }
         // new projects
@@ -308,7 +312,7 @@ impl State {
             let title = format!("The {} of {}", shape, title_case(&stem));
             let r = self.realms[k].ruler;
             let t = format!("{} orders {title} raised in {}, to the design of {}.", self.who(r), self.towns[at].name, self.chars[b].name);
-            self.say(t, true);
+            self.say("culture", t, true);
             self.monument_works.push((k, at, b, title, subject, q, cost, 0));
         }
     }
@@ -390,8 +394,8 @@ impl State {
                             if matches!(kind, "treatise" | "chronicle" | "epic" | "scripture" | "theology" | "philosophy") { let c = self.capital_of(k); if c != NONE { self.works[w].copies = vec![c]; } }
                             let (hw, rn, ti) = (self.who(hero), self.ruins[r].name.clone(), self.works[w].title.clone());
                             self.note(w, format!("found again in {rn} by {hw}"));
-                            let t = format!("{hw} brings {ti} out of {rn}, lost since year {}.", self.works[w].history.iter().rev().find(|h| h.1.starts_with("lost")).map(|h| h.0).unwrap_or(y));
-                            self.say(t, self.works[w].quality < 70.0);
+                            let t = format!("{hw} brings {ti} out of {rn}, lost since year {}.", self.works[w].history.iter().rev().find(|h| h.1.starts_with("lost") || h.1.starts_with("scattered") || h.1.starts_with("burned") || h.1.starts_with("the last copy")).map(|h| h.0).unwrap_or(y));
+                            self.say("culture", t, self.works[w].quality < 70.0);
                         }
                     }
                 }
@@ -416,6 +420,19 @@ impl State {
                     self.works[w].lost = Some(y);
                     self.works[w].realm = NONE;
                     let rn = self.realms[k].name.clone();
+                    // the court's treasures end up in a ruin near a town of its old land, for someone to bring out
+                    let land = self.realms[k].home_land;
+                    let near: Vec<usize> = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].landmass == land).collect();
+                    if !near.is_empty() {
+                        let t = near[self.rng.integers(0, near.len() as i64) as usize];
+                        let r = self.nearest_ruin(self.towns[t].pos, 20.0);
+                        if r != NONE && self.ruins[r].conquered.is_none() {
+                            self.works[w].ruin = r;
+                            let run = self.ruins[r].name.clone();
+                            self.note(w, format!("scattered when {rn} fell; it is said to lie in {run}"));
+                            continue;
+                        }
+                    }
                     self.note(w, format!("scattered when {rn} fell"));
                 }
                 continue;
@@ -440,7 +457,7 @@ impl State {
                     self.works[w].lost = Some(y);
                     self.note(w, format!("pulled down by {nn} when they took {tn}"));
                     let t2 = format!("{nn} pull down {} in {tn}, raised to their old defeat.", self.works[w].title);
-                    self.say(t2, true);
+                    self.say("culture", t2, true);
                     continue;
                 }
                 if kind != "monument" && self.rng.random() < 0.4 {
@@ -524,6 +541,6 @@ fn title_case(s: &str) -> String {
     s.split(' ').enumerate().map(|(i, w)| if i > 0 && SMALL.contains(&w) || i == 0 && w == "the" { w.to_string() } else { cap_first(w) }).collect::<Vec<_>>().join(" ")
 }
 
-fn cap_first(w: &str) -> String { let mut c = w.chars(); match c.next() { Some(f) => f.to_uppercase().collect::<String>() + c.as_str(), None => String::new() } }
+use crate::prose::cap as cap_first;
 
 pub fn sector_name(i: usize) -> &'static str { SECTORS.get(i).copied().unwrap_or("") }

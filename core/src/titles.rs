@@ -30,7 +30,11 @@ pub fn style_for(people: usize, gov: &str, rank: &str, place: &str) -> String {
 
 impl State {
     pub fn capital_of(&self, k: usize) -> usize {
-        self.towns.iter().find(|t| t.alive && t.realm == k && t.capital).map(|t| t.id).unwrap_or(NONE)
+        let walk = || self.towns.iter().find(|t| t.alive && t.realm == k && t.capital).map(|t| t.id).unwrap_or(NONE);
+        if self.realm_towns_partial { return walk(); }
+        let out = self.realm_towns.get(k).and_then(|v| v.iter().map(|&t| &self.towns[t]).find(|t| t.alive && t.realm == k && t.capital)).map(|t| t.id).unwrap_or(NONE);
+        debug_assert_eq!(out, walk(), "the towns-by-realm index missed a change of realm");
+        out
     }
 
     pub fn land_name(&self, l: i32) -> String {
@@ -106,11 +110,11 @@ impl State {
             let was = self.realms[k].rank;
             self.realms[k].name = new.clone();
             if rank == "empire" {
-                self.say(format!("**An empire.** Holding {n} kingdom titles, {old} proclaims itself {new}."), false);
+                self.say("politics", format!("**An empire.** Holding {n} kingdom titles, {old} proclaims itself {new}."), false);
             } else if was == "empire" {
-                self.say(format!("{old} has lost its kingdoms; it is {new} now."), false);
+                self.say("politics", format!("{old} has lost its kingdoms; it is {new} now."), false);
             } else if rank == "kingdom" && was == "duchy" {
-                self.say(format!("{old} raises itself to a kingdom: {new}."), true);
+                self.say("politics", format!("{old} raises itself to a kingdom: {new}."), true);
             }
             self.realms[k].rank = rank;
         }
@@ -186,7 +190,7 @@ impl State {
             ph.origin = format!("a cadet branch of {pname}, founded in year {} by {full}, {ttl} of {place}", self.year);
             ph.prestige = pp * 0.1;
             let text = format!("{} founds {}, a cadet branch of {pname}.", self.who(c), self.houses[h].name);
-            self.say(text, true);
+            self.say("politics", text, true);
         }
     }
 
@@ -198,7 +202,7 @@ impl State {
         let mut op = self.opinion(duke, r) + 15.0;
         if cap != NONE && d.land != self.towns[cap].landmass { op -= 35.0 + 10.0 * ((self.year - d.since) / 100).min(5) as f64; }
         op -= self.duchies.values().filter(|x| x.ctrl == k).count() as f64 / 8.0;
-        op -= 2.0 * self.towns.iter().filter(|t| t.alive && t.realm == k && t.duchy == Some(dk)).count() as f64;
+        op -= 2.0 * self.alive_towns_of(k).iter().filter(|&&t| self.towns[t].duchy == Some(dk)).count() as f64;
         let dc = &self.chars[duke];
         if dc.has_trait("ambitious") { op -= 10.0; }
         if dc.has_trait("content") { op += 10.0; }
@@ -282,8 +286,8 @@ impl State {
         let mut names = uniq.iter().take(4).map(|&d| self.who(d)).collect::<Vec<_>>().join(", ");
         if uniq.len() > 4 { names += &format!(" and {} more", uniq.len() - 4); }
         if accept {
-            let text = format!("**An ultimatum.** {names} demand {demand} of {}, who yields.", self.who(r));
-            self.say(text, false);
+            let text = format!("**An ultimatum.** {names} {} {demand} of {}, who yields.", if uniq.len() == 1 { "demands" } else { "demand" }, self.who(r));
+            self.say("politics", text, false);
             self.resolve(k, r, kind, members, leader, true, 0);
             return;
         }
@@ -292,9 +296,9 @@ impl State {
         let lp = self.rng.uniform(0.6, 1.4) * (1.0 + 0.1 * self.realms[k].allies.len() as f64);
         let won = fp > lp;
         for t in self.alive_towns_of(k) { let f = 1.0 - self.rng.uniform(0.03, 0.12); self.towns[t].pop *= f; }
-        let text = format!("**A {kind} war.** {names} demand {demand}; {} refuses. After {yrs} year{} of war the faction {}.",
-                           self.who(r), if yrs > 1 { "s" } else { "" }, if won { "wins" } else { "is crushed" });
-        self.say(text, false);
+        let text = format!("**{} war.** {names} {} {demand}; {} refuses. After {} of war the faction {}.", crate::prose::cap(&crate::prose::a(kind)),
+                           if uniq.len() == 1 { "demands" } else { "demand" }, self.who(r), crate::prose::count(yrs, "year"), if won { "wins" } else { "is crushed" });
+        self.say("politics", text, false);
         self.resolve(k, r, kind, members, leader, won, yrs);
     }
 
@@ -327,7 +331,7 @@ impl State {
                 rc.legitimacy = Some((rc.legitimacy.unwrap_or(50.0) - 10.0).max(0.0));
                 for &(d, _) in members { let b = self.chars[d].op_bias.unwrap_or(0.0); self.chars[d].op_bias = Some(b + 15.0); }
                 let text = format!("{} binds the crown: a charter of liberties for the great of {}.", self.who(r), self.realms[k].name);
-                self.say(text, false);
+                self.say("politics", text, false);
             }
             _ => {
                 let cands: Vec<usize> = self.pool_of(k).into_iter().filter(|&c| c != r).collect();
@@ -371,7 +375,7 @@ impl State {
         nk.founded_year = self.year;
         nk.law = law;
         nk.crown_law = crown_law;
-        for &t in &towns { self.towns[t].capital = false; self.towns[t].realm = nid; }
+        for &t in &towns { self.towns[t].capital = false; self.set_town_realm(t, nid); }
         self.towns[cap].capital = true;
         for i in self.living.clone() {
             let c = &self.chars[i];
@@ -386,10 +390,15 @@ impl State {
         self.truce[k][nid] = self.year + 20;
         self.truce[nid][k] = self.year + 20;
         let lname = self.land_name(self.towns[cap].landmass);
-        let text = format!("**A new realm.** {lname} breaks from {}{}: {} is born, {} towns strong, with {} on its throne.",
-                           self.realms[k].name, if war_years > 0 { format!(" after {war_years} years of war") } else { String::new() },
-                           self.realms[nid].name, towns.len(), self.chars[leader].name);
-        self.say(text, false);
+        let (old, new, lead) = (self.realms[k].name.clone(), self.realms[nid].name.clone(), self.chars[leader].name.clone());
+        let after = if war_years > 0 { format!(" after {} of war", crate::prose::count(war_years, "year")) } else { String::new() };
+        let n = crate::prose::count_words(towns.len() as i64, "town");
+        let text = match crate::prose::pick(self.year, nid, k, 3) {
+            0 => format!("**A new realm.** {new} breaks from {old}{after}: {n} on {lname}, with {lead} on its throne."),
+            1 => format!("**A new realm.** {lead} leads {n} of {lname} out of {old}{after} and founds {new}."),
+            _ => format!("**A new realm.** {old} {} {n} on {lname}{after}; they are {new} now, and {lead} rules them.", crate::prose::agree(&old, "loses", "lose")),
+        };
+        self.say("politics", text, false);
         self.breakaways.push((self.year, nid, k, leader));
         self.crown(nid, leader, "leading the war of independence");
     }
@@ -397,27 +406,14 @@ impl State {
     #[allow(clippy::too_many_arguments)]
     pub fn new_realm(&mut self, people: usize, name: String, short: String, rank: &'static str, gov: &'static str, color: [u8; 3], place: String) -> usize {
         let id = self.realms.len();
-        self.realms.push(Realm { id, people, name, short, rank, gov, law: if people == 3 { "strongest" } else { "elective" }, color,
-            ruler: NONE, house: NONE, regnal: vec![], reigns: vec![], place, extinct: false, growth_mult: 1.0, tax_now: 0.06,
-            gold: 50.0, crown_law: 1, tolerant: true, expansionist: false, agenda: "unity", agenda_for: NONE, maa: vec![],
-                army_power: 0.0, garrison_bonus: 0.0, aggr: 1.0, reform: 0.0, agreement: 1.0, great_works: vec![], held: vec![], home_land: -1, known: vec![], overlord: NONE,
-                vassal_limit: 0.0, domain_limit: 0.0, over_vassals: 0.0, domain_penalty: 0.0, last_stand: false, security: 0.0,
-                realm_tier: 0, fear_until: 0, corrupt_seats: vec![], done: vec![], great: vec![], tax_relief: 0, regent: NONE, taken: 0, lost: 0, civil_wars: 0, physician: false,
-            parent: NONE, founded_year: self.year, ended: None, battle_mult: 1.0, warships: 4.0, ship_tier: 0, allies: vec![],
-            factions: vec![], faction_since: vec![], ultimatum_cooldown: vec![], council: [NONE; 6], council_for: NONE,
-            econ_distress: 0.0, corruption: 0.0, collect: 1.0, tax_mult: 1.0, surtax: 0.0, levy: 0.0, income: 0.0, real_gdp: 0.0,
-            credit: None, defaults: 0, rate: 0.0, money: 0.0, trade_val: 0.0, trade_net: 0.0, partners: 0,
-            trade_protectionist: false, last_forced: -99, last_default: -99, mint_skill: 0.0, sector_boost: [0.0; 7],
-            econ_prev_gdp: None, goods: vec![], market: vec![], treasury: vec![], soulstones: [0; 5], dragonbone: 0, potions: 0.0,
-                arms: 0.0, made: vec![], court: None, court_mod: 0.0, bodyguard: false, faith: people, persecuting: false, mods: vec![], parts: [0.0; 4], scrolls: [0.0; 11], scroll_power: 0.0,
-            top_scroll: 0, bound_share: 0.0, trade_shock: 0, dragons: 0, merchants: 6.0, blockaded: 0, colonies: 0, discoveries: vec![] });
+        self.realms.push(Realm::new(id, people, name, short, rank, gov, color, place, self.year));
         self.grow_tables();
         id
     }
 
     /// A realm folds into another: its towns and people change allegiance (civics.absorb).
     pub fn absorb(&mut self, k: usize, o: usize) {
-        for t in 0..self.towns.len() { if self.towns[t].alive && self.towns[t].realm == o { self.towns[t].realm = k; self.towns[t].capital = false; } }
+        for t in 0..self.towns.len() { if self.towns[t].alive && self.towns[t].realm == o { self.set_town_realm(t, k); self.towns[t].capital = false; } }
         for c in self.chars.iter_mut() { if c.alive && c.realm == o { c.realm = k; } }
         if self.realms[o].ruler != NONE { let n = format!("swore fealty to {}", self.realms[k].name); self.end_reign(o, &n); }
         self.realms[o].extinct = true;
@@ -436,7 +432,7 @@ impl State {
         self.rank_names();
         let text = format!("**Two crowns, one head.** {}, already ruling {}, comes into the crown of {name} ({reason}); both titles are held now by {}.",
                            self.who(c), self.realms[mine].name, self.realms[mine].name);
-        self.say(text, false);
+        self.say("politics", text, false);
     }
 
     /// Tribal and clan custom divides a dead ruler's lands among the grown children (dynasty.partition).
@@ -464,7 +460,7 @@ impl State {
             if !shares.is_empty() {
                 let parts: Vec<String> = shares.iter().map(|(c, _, kt)| format!("{} takes {}", self.chars[*c].name, self.ktitles[kt].name)).collect();
                 let text = format!("**The crowns are divided.** By the custom of {}, the kingdoms of {old_name} go to their children: {}.", self.realms[k].name, parts.join(", "));
-                self.say(text, false);
+                self.say("politics", text, false);
                 for (c, dks, _) in shares { self.secede(k, &dks, c, 0); }
                 return;
             }
@@ -482,7 +478,7 @@ impl State {
         } else {
             format!("**The inheritance is divided.** By the custom of {}, the lands of {old_name} are divided: {} takes a land of their own.", self.realms[k].name, self.chars[shares[0].0].name)
         };
-        self.say(text, false);
+        self.say("politics", text, false);
         for (c, dk) in shares { self.secede(k, &[dk], c, 0); }
     }
 

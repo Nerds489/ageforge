@@ -3,14 +3,19 @@
 //!     ageforge                                   the game
 //!     ageforge run --years 1000 --seed 7 --dir D  run without the interface (resumes the world in D if there is one;
 //!                                                --fresh starts it again, and only a folder holding a world is cleared)
+//!     ageforge stats A B                         compare two folders of worlds seed by seed, from their metrics.json
+//!     ageforge verify --dir D                    check a world's snapshot against its record (replays the record)
 
 mod books;
 mod events;
 mod kit;
 mod god;
 mod map;
+mod news;
+mod pages;
 mod session;
 mod sheet;
+mod stats;
 mod ui;
 
 use std::io::Write;
@@ -19,12 +24,32 @@ use std::sync::atomic::Ordering;
 
 fn arg(args: &[String], name: &str) -> Option<String> { args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned()) }
 
+/// A number given on the command line: its default when the flag is absent, and a refusal, never a guess, when the
+/// flag is there with no value, a value that is not a number, or one below `min`.
+fn num<T: std::str::FromStr + PartialOrd + std::fmt::Display + Copy>(args: &[String], name: &str, default: T, min: T) -> std::io::Result<T> {
+    let Some(i) = args.iter().position(|a| a == name) else { return Ok(default) };
+    let Some(v) = args.get(i + 1) else { return Err(std::io::Error::other(format!("{name} needs a number after it"))) };
+    match v.parse::<T>() {
+        Ok(n) if n >= min => Ok(n),
+        Ok(_) => Err(std::io::Error::other(format!("{name} {v}: it must be {min} or more"))),
+        Err(_) => Err(std::io::Error::other(format!("{name} {v}: that is not a whole number"))),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let r = match args.get(1).map(|s| s.as_str()) {
         Some("run") => batch(&args),
-        Some("--help") | Some("-h") => { println!("ageforge                  play\nageforge run --years N --seed S --dir D [--fresh] [--width W --height H]"); Ok(()) }
-        _ => ui::run(),
+        Some("stats") => stats(&args),
+        Some("verify") => verify(&args),
+        Some("--help") | Some("-h") => { println!("ageforge                  play\nageforge run --years N --seed S --dir D [--fresh] [--width W --height H]\nageforge stats A B        compare two folders of worlds, seed by seed (B over A)\nageforge verify --dir D   check a world's snapshot against its record, by replaying the record"); Ok(()) }
+        None => {
+            use std::io::IsTerminal;
+            if std::io::stdout().is_terminal() && std::io::stdin().is_terminal() { ui::run() } else {
+                Err(std::io::Error::other("the game needs a terminal to draw in; without one, use `ageforge run` (see `ageforge --help`)"))
+            }
+        }
+        Some(other) => Err(std::io::Error::other(format!("{other}: there is no such command (see `ageforge --help`)"))),
     };
     if let Err(e) = r {
         eprintln!("ageforge: {e}");
@@ -35,12 +60,30 @@ fn main() {
 /// Print a progress line; a closed pipe (the output piped into `head`) is not a reason to stop the world.
 macro_rules! say { ($($t:tt)*) => { let _ = writeln!(std::io::stdout(), $($t)*); } }
 
+/// A world's snapshot checked against its record (`session::verify`).
+fn verify(args: &[String]) -> std::io::Result<()> {
+    let Some(dir) = arg(args, "--dir") else { return Err(std::io::Error::other("ageforge verify --dir D: the folder of a world")) };
+    let text = session::verify(&PathBuf::from(dir)).map_err(std::io::Error::other)?;
+    say!("{text}");
+    Ok(())
+}
+
+/// Two sets of worlds compared seed by seed (`stats::compare`): A is the set before a change, B the set after.
+fn stats(args: &[String]) -> std::io::Result<()> {
+    let (Some(a), Some(b)) = (args.get(2), args.get(3)) else {
+        return Err(std::io::Error::other("ageforge stats A B: two folders of worlds, each world grown by `ageforge run`"));
+    };
+    let text = stats::compare(&PathBuf::from(a), &PathBuf::from(b)).map_err(std::io::Error::other)?;
+    say!("{}", text.trim_end());
+    Ok(())
+}
+
 /// Years without the interface: the chronicle, the books, a map each century and a decade log.
 fn batch(args: &[String]) -> std::io::Result<()> {
-    let years: i64 = arg(args, "--years").and_then(|v| v.parse().ok()).unwrap_or(1000);
-    let seed: u64 = arg(args, "--seed").and_then(|v| v.parse().ok()).unwrap_or(1);
-    let width: usize = arg(args, "--width").and_then(|v| v.parse().ok()).unwrap_or(480);
-    let height: usize = arg(args, "--height").and_then(|v| v.parse().ok()).unwrap_or(270);
+    let years: i64 = num(args, "--years", 1000, 0)?;
+    let seed: u64 = num(args, "--seed", 1, 0)?;
+    let width: usize = num(args, "--width", 480, 0)?;
+    let height: usize = num(args, "--height", 270, 0)?;
     let dir = PathBuf::from(arg(args, "--dir").unwrap_or_else(|| "realm_run".into()));
     let fresh = args.iter().any(|a| a == "--fresh");
     if !(16..=4096).contains(&width) || !(16..=4096).contains(&height) {
@@ -57,7 +100,7 @@ fn batch(args: &[String]) -> std::io::Result<()> {
     }
     let s = if is_world && !fresh {
         let s = session::Session::load(&dir).map_err(std::io::Error::other)?;
-        say!("resumed at year {}", s.year_now.load(Ordering::SeqCst));
+        say!("resumed at year {}: {}", s.year_now.load(Ordering::SeqCst), session::lk(&s.opened));
         s
     } else {
         // Only a folder that holds a world is ever cleared, and only when --fresh asks for it. Anything else that
@@ -72,7 +115,7 @@ fn batch(args: &[String]) -> std::io::Result<()> {
         session::Session::create(&dir, &name, seed, width, height)?
     };
     let t0 = std::time::Instant::now();
-    s.advance(years);
+    s.advance(years, false);
     let mut last = -1;
     while s.running.load(Ordering::SeqCst) {
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -88,6 +131,7 @@ fn batch(args: &[String]) -> std::io::Result<()> {
         }
     }
     say!("stopped at year {}; outputs in {}", s.year_now.load(Ordering::SeqCst), dir.display());
+    s.settle();
     // A world that broke mid-run is a failure, not a finished run: scripts and CI must see it.
     if s.broken.load(Ordering::SeqCst) {
         let why = s.message.lock().map(|m| m.clone()).unwrap_or(None).unwrap_or_else(|| "the world broke".into());

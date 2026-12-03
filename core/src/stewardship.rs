@@ -58,8 +58,14 @@ impl State {
         if self.tx.len() > 20000 { self.tx.drain(..5000); }
     }
 
+    /// The living towns of a realm, in id order. Read from the towns-by-realm index (`State::realm_towns`), so it
+    /// costs the realm's own towns, not every town ever founded.
     pub fn alive_towns_of(&self, k: usize) -> Vec<usize> {
-        (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].realm == k).collect()
+        let walk = || (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].realm == k).collect::<Vec<usize>>();
+        if self.realm_towns_partial { return walk(); }
+        let out: Vec<usize> = self.realm_towns.get(k).map(|v| v.iter().copied().filter(|&t| self.towns[t].alive && self.towns[t].realm == k).collect()).unwrap_or_default();
+        debug_assert_eq!(out, walk(), "the towns-by-realm index missed a change of realm");
+        out
     }
 
     pub fn active(&self, k: usize) -> bool {
@@ -111,7 +117,8 @@ impl State {
     pub fn councils(&mut self) {
         let y = self.year;
         let mut by_realm: Vec<Vec<usize>> = vec![vec![]; self.realms.len()];
-        for c in &self.chars {
+        // the living, in id order (`State::living`): the dead need not be walked to be passed over
+        for c in self.living.iter().map(|&i| &self.chars[i]) {
             if c.alive && c.adult(y) && c.realm < self.realms.len() { by_realm[c.realm].push(c.id); }
         }
         for k in 0..self.realms.len() {
@@ -147,9 +154,14 @@ impl State {
                     let kin = (rh != NONE && c.house == rh) as u8 as f64 * 5.0;
                     cw[0] * skill + cw[1] * loyal + cw[2] * kin + cw[3] * c.renown / 200.0 + cw[4] * c.age(y) as f64 / 20.0
                 };
-                let mut order: Vec<usize> = cands.iter().copied().filter(|c| !taken.contains(c)).collect();
-                order.sort_by(|&a, &b| score(&self.chars[b]).total_cmp(&score(&self.chars[a])));
-                let pick = order.first().copied();
+                // Only the best is seated, and among equals the first in id order (as a stable sort left it). One pass
+                // finds it; sorting everyone weighed each candidate's opinion of the ruler at every comparison.
+                let mut pick: Option<usize> = None;
+                let mut best = 0.0;
+                for c in cands.iter().copied().filter(|c| !taken.contains(c)) {
+                    let s = score(&self.chars[c]);
+                    if pick.is_none() || s.total_cmp(&best) == std::cmp::Ordering::Greater { pick = Some(c); best = s; }
+                }
                 match pick {
                     Some(p) if seat != 3 => {
                         taken.push(p);
@@ -301,7 +313,7 @@ impl State {
                     self.chars[r].legitimacy = Some((l - 2.0).max(0.0));
                     if self.rng.random() < 0.1 {
                         let t = format!("The warriors of {} go unpaid; {} has nothing left to give them.", self.realms[k].name, self.who(r));
-                        self.say(t, true);
+                        self.say("economy", t, true);
                     }
                 }
                 continue;
@@ -312,7 +324,7 @@ impl State {
                 let rev = (self.realms[k].income * self.realms[k].tax_now * self.realms[k].collect).max(1.0);
                 self.realms[k].gold = self.realms[k].gold.max(-COIN_ARREARS * rev);
                 let t = format!("**Coin.** The mint of {} strikes its first gold.", self.realms[k].name);
-                self.say(t, true);
+                self.say("economy", t, true);
             }
             let wear = 0.996 + 0.002 * mint.min(1.0);
             let mut mined = 0.0;
@@ -362,7 +374,7 @@ impl State {
         if self.realms[k].surtax < SURTAX_MAX - 0.05 {
             self.realms[k].surtax += 0.1;
             let t = format!("{} raises new taxes to pay the lenders of {}.", self.who(r), self.realms[k].name);
-            self.say(t, true);
+            self.say("economy", t, true);
         }
         let loans = self.lean(k, crate::minds::P_LOANS);
         if venal as f64 + 1.5 * loans > honest as f64 && self.rng.random() < 0.6 && self.year - self.realms[k].last_forced >= 5 {
@@ -379,7 +391,7 @@ impl State {
                 let what = if take >= 1.0 { format!("{} gold", thousands(take)) } else { "the last coin".into() };
                 let t = format!("**A forced loan in {}.** {} seizes {what} from the merchants and guilds, against promises no one believes.",
                                 self.realms[k].name, self.who(r));
-                self.say(t, take < revenue);
+                self.say("economy", t, take < revenue);
                 return;
             }
         }
@@ -406,7 +418,7 @@ impl State {
             self.chars[r].legitimacy = Some((l - 1.0).max(0.0));
             if self.rng.random() < 0.1 {
                 let t = format!("No one will lend {} another coin; the crown's soldiers and servants go unpaid.", self.realms[k].name);
-                self.say(t, true);
+                self.say("economy", t, true);
             }
         }
     }
@@ -428,7 +440,7 @@ impl State {
         }
         if sold > 0 {
             let t = format!("{} is deep in debt: {sold} regiment{} paid off and the court is stripped bare.", self.realms[k].name, if sold == 1 { " is" } else { "s are" });
-            self.say(t, true);
+            self.say("economy", t, true);
         }
     }
 
@@ -456,7 +468,7 @@ impl State {
         self.bankruptcies.push((self.year, k));
         let t = format!("**{} is bankrupt.** {} cannot pay the soldiers or the lenders; the lenders write off {} gold and take the rest in slow payments, half the regiments melt away and the court goes threadbare.",
                         self.realms[k].name, self.who(r), thousands(lost));
-        self.say(t, false);
+        self.say("economy", t, false);
     }
 
     /// The ruler's stewardship: read the realm, build, relieve the poor, and be judged (stewardship.manage_year).
@@ -491,13 +503,13 @@ impl State {
                 for &t in &towns { if self.towns[t].poverty > 0.45 { self.towns[t].relief = y + 3; } }
                 if self.rng.random() < 0.2 {
                     let t = format!("{} opens the granaries and funds the almshouses of {}.", self.who(r), self.realms[k].name);
-                    self.say(t, true);
+                    self.say("economy", t, true);
                 }
             }
             if e.poverty > 0.6 && self.realms[k].tax_relief <= y && e.debt_ratio < 2.0 && (compassionate || generous || judgement > 14.0 - l_tax) {
                 self.realms[k].tax_relief = y + 5;
                 let t = format!("{} lifts part of the taxes of {} while the poor recover.", self.who(r), self.realms[k].name);
-                self.say(t, true);
+                self.say("economy", t, true);
             }
             let thrift = self.lean(k, crate::minds::P_THRIFT);
             let prudent = judgement >= 9.0 - 4.0 * thrift && !impatient;
@@ -529,9 +541,9 @@ impl State {
                 self.chars[r].built += 1;
                 if self.towns[t].bld[b] >= 3 {
                     let name = BUILDINGS[b].0;
-                    let a = if b != B_HOUSING && b != B_WORKSHOPS { "a " } else { "" };
+                    let a = if b != B_HOUSING && b != B_WORKSHOPS { format!("{} ", crate::prose::article(name)) } else { String::new() };
                     let text = format!("{} builds {a}{name} at {} (level {}).", self.who(r), self.towns[t].name, self.towns[t].bld[b]);
-                    self.say(text, true);
+                    self.say("economy", text, true);
                 }
                 opts.retain(|o| !(o.1 == t && o.2 == b));
                 if opts.is_empty() { break; }
@@ -600,7 +612,7 @@ impl State {
             if self.rng.random() < 0.2 && self.rng.random() < 0.3 {
                 let why = if e.debt_ratio > 3.0 { "debts" } else if e.poverty > 0.5 { "hunger and want" } else { "idle hands" };
                 let t = format!("The lords of {} blame {} for the {why} that grip the realm.", self.realms[k].name, self.who(r));
-                self.say(t, false);
+                self.say("politics", t, false);
             }
         }
     }
@@ -626,6 +638,5 @@ pub struct Econ {
     pub distress: f64,
 }
 
-pub fn skill(name: &str) -> usize {
-    SKILLS.iter().position(|s| *s == name).expect("unknown skill")
-}
+/// A skill's index by its name (`power::skill_ix`, under the name this file has always used).
+pub use crate::power::skill_ix as skill;

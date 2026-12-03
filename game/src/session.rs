@@ -1,7 +1,16 @@
 //! A world in play: its folder, its record, its chronicle, and the thread its years run on.
 //!
-//! A world is saved as a record, not an image: `meta.json` keeps the seed, every run of years and every act of the
-//! gods, in order. The world is deterministic, so loading replays the record and arrives at exactly the same world.
+//! A world is saved as a record and an image. The record is `meta.json`: the seed, every run of years and every act
+//! of the gods, in order. The world is deterministic, so replaying the record arrives at exactly the same world. The
+//! image is `world.snap` (`world::snapshot`): the world as it stood at some point of the record. Opening a world
+//! reads the image and replays only the record since, so it takes no longer for an old world than a young one. The
+//! record stays the authority: with no image, or one that is damaged or not of this record, the whole record is
+//! replayed as before, and `verify` checks one against the other.
+//!
+//! The image is also what carries a world across a change of rules. A record can only be replayed under the rules
+//! that grew it; an image is the same world under any. A world grown under older rules opens from its image, which
+//! is then kept for good as `rules-N.snap` (the world as rules N left it), and its record starts again from there
+//! under the new rules: the past as it was written, the future under the rules of the day (`meta.json`'s `epochs`).
 //! While years run on the worker thread it holds the world one year at a time; the screens take it only between
 //! years (`try_lock`), and show what they last drew in the meantime, so they never see a world mid-step.
 
@@ -24,6 +33,22 @@ pub const RULES_VERSION: i64 = world::RULES_VERSION;
 
 /// How often a run in progress writes its record, so a crash or a kill loses at most this much.
 const SAVE_EVERY: Duration = Duration::from_secs(2);
+
+/// How often a run in progress writes its snapshot, so reopening after a crash or a kill replays at most this much.
+const SNAPSHOT_EVERY: Duration = Duration::from_secs(60);
+
+/// A run of at least this many years writes the snapshot when it ends. A shorter one leaves it to the next long
+/// run, the next minute of running, or the closing of the world: a snapshot of an old world is tens of megabytes,
+/// too much to write after every single year a player steps, and the years since are quick to replay.
+const SNAPSHOT_YEARS: i64 = 10;
+
+/// The world's image, beside its record.
+pub const SNAPSHOT: &str = "world.snap";
+
+/// True for the image an older set of rules left: `rules-N.snap`.
+pub fn is_written_anchor(name: &str) -> bool {
+    name.strip_prefix("rules-").and_then(|r| r.strip_suffix(".snap")).is_some_and(|d| !d.is_empty() && d.len() <= 9 && d.bytes().all(|b| b.is_ascii_digit()))
+}
 
 /// The name of the thread the years run on; a panic there is caught and reported instead of ending the program.
 const WORKER: &str = "ageforge-years";
@@ -75,6 +100,9 @@ pub fn clear_world_dir(dir: &Path) -> std::io::Result<()> {
         let p = dir.join(name);
         if p.is_file() { fs::remove_file(p)?; }
     }
+    for e in fs::read_dir(dir)?.flatten() {
+        if e.path().is_file() && is_written_anchor(&e.file_name().to_string_lossy()) { fs::remove_file(e.path())?; }
+    }
     let meta = dir.join("meta.json");
     if meta.is_file() { fs::remove_file(meta)?; }
     Ok(())
@@ -105,9 +133,39 @@ pub struct Session {
     pub message: Mutex<Option<String>>,
     /// Set when a year failed part-way: the world in memory is no longer trusted, so it takes no more years or acts.
     pub broken: AtomicBool,
+    /// Raised by a screen that wants to read the world while years run. The years thread then waits a moment
+    /// between years, because a plain mutex is not fair and it would otherwise take the world back at once.
+    pub want_view: AtomicBool,
+    /// An act of the gods has changed the world since its books were last written; they are written when it closes.
+    pub books_stale: AtomicBool,
+    /// The world has moved on since its snapshot was last written (an act of the gods, or a record replayed on
+    /// opening); it is written when the world closes.
+    pub snap_stale: AtomicBool,
+    /// How the world was opened, and how long it took: from its snapshot, or by replaying its record.
+    pub opened: Mutex<String>,
+    /// The news desk: the vital signs, the headline, the letters, what stops time, the digest of the last run.
+    pub desk: Mutex<crate::news::Desk>,
+    /// The run in progress has no end set: it stops when something ticked on the desk happens.
+    pub watching: AtomicBool,
 }
 
+/// A world being opened: how far the replay of its record has come, and the way to call it off. The replay itself is
+/// the same whoever watches it: the years are run one at a time either way.
+#[derive(Default)]
+pub struct Opening {
+    /// The year the replay has reached.
+    pub year: AtomicI64,
+    /// The year it will end at: every year the record holds.
+    pub of: AtomicI64,
+    /// Set to call the opening off. It is looked at between years, and nothing has been written by then.
+    pub cancel: AtomicBool,
+}
+
+/// What `Session::load_with` answers when the opening was called off.
+pub const CANCELLED: &str = "the opening was cancelled";
+
 /// Where worlds are kept: $AGEFORGE_WORLDS, else the repository's worlds/ (next to target/), else ./worlds.
+#[cfg(not(test))]
 pub fn worlds_root() -> PathBuf {
     if let Ok(p) = std::env::var("AGEFORGE_WORLDS").or_else(|_| std::env::var("REALM_WORLDS")) { return PathBuf::from(p); }
     if let Ok(exe) = std::env::current_exe() {
@@ -115,6 +173,12 @@ pub fn worlds_root() -> PathBuf {
     }
     PathBuf::from("worlds")
 }
+
+/// Under test the worlds folder is an empty one of the tests' own. The home screen lists every world it finds, so
+/// with the player's folder a test would draw whatever the player has saved, and would make a `worlds` folder in the
+/// source tree where there was none.
+#[cfg(test)]
+pub fn worlds_root() -> PathBuf { std::env::temp_dir().join("ageforge-test-worlds") }
 
 pub fn slug(name: &str) -> String {
     let s: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
@@ -137,20 +201,160 @@ pub fn list_worlds() -> Vec<(PathBuf, Value)> {
     out
 }
 
+/// The most years a record may claim. A step is replayed in full before the world opens, so a damaged count (a
+/// stray digit, 9223372036854775807) would otherwise replay for ever with no word to the player.
+pub const MAX_RECORD_YEARS: i64 = 1_000_000;
+
 fn found(meta: &Value) -> Result<State, String> {
-    let seed = meta["seed"].as_u64().unwrap_or(1);
-    let (w, h) = (meta["width"].as_u64().unwrap_or(480), meta["height"].as_u64().unwrap_or(270));
+    // The seed and the size are the world: with any of them unreadable there is no telling which world this was, and
+    // guessing (seed 1, 480 x 270) would open a different one and write its chronicle and books over the real ones.
+    let whole = |k: &str| meta[k].as_u64().ok_or_else(|| format!("its meta.json has no readable {k} ({}); nothing was changed", meta[k]));
+    let (seed, w, h) = (whole("seed")?, whole("width")?, whole("height")?);
     if !(16..=4096).contains(&w) || !(16..=4096).contains(&h) { return Err(format!("its size, {w} x {h}, is outside 16 to 4096 a side")); }
     let (s, i) = world::engine::seed_state(seed);
-    Ok(State::new_world(w as usize, h as usize, s, i))
+    let st = State::new_world(w as usize, h as usize, s, i);
+    // On the smallest maps a seed can leave no land where any people could settle; such a world cannot run a year.
+    if st.realms.is_empty() { return Err(format!("seed {seed} at {w} x {h} leaves no land for any people to settle; choose a larger world or another seed")); }
+    Ok(st)
+}
+
+/// The world a record starts from: the founding, or, for a world that has changed rules, the image its last rules left.
+fn base(dir: &Path, meta: &Value) -> Result<State, String> {
+    let Some(last) = meta["epochs"].as_array().and_then(|e| e.last()) else { return found(meta) };
+    let name = last["left"].as_str().filter(|n| is_written_anchor(n)).ok_or("its meta.json does not name the snapshot its older rules left; nothing was changed")?;
+    let lost = |why: String| format!("{name} holds this world as its older rules left it, and {why}; the world cannot be grown again without it. Its books and maps are still in its folder");
+    let bytes = fs::read(dir.join(name)).map_err(|e| lost(format!("it cannot be read ({e})")))?;
+    let (st, head) = State::from_snapshot(&bytes).map_err(lost)?;
+    let tag: Value = serde_json::from_str(&head.tag).unwrap_or(Value::Null);
+    if ["seed", "width", "height"].iter().any(|k| tag[k].is_null() || tag[k] != meta[k]) { return Err(lost("it is of another world".into())); }
+    Ok(st)
+}
+
+/// A hash of the part of a record a snapshot stands at the end of: `whole` entries, and `step` years of the next.
+fn record_hash(whole: &[Value], step: i64) -> String {
+    let text = serde_json::to_string(whole).unwrap_or_default();
+    format!("{:016x}", world::snapshot::checksum(format!("{text}+{step}").as_bytes()))
+}
+
+fn epochs_of(meta: &Value) -> usize { meta["epochs"].as_array().map(|e| e.len()).unwrap_or(0) }
+
+/// What a snapshot of the world as the record now stands says of itself: which world it is, and where in the record
+/// it stands. The last entry of a record may be a run of years that is still growing, so the place is the number of
+/// entries that are whole and the years so far of the one after.
+fn snap_tag(meta: &Value) -> String {
+    let none = vec![];
+    let ops = meta["ops"].as_array().unwrap_or(&none);
+    let (n, k) = match ops.last() { Some(op) if op[0] == "step" => (ops.len() - 1, op[1].as_i64().unwrap_or(0)), _ => (ops.len(), 0) };
+    json!({"seed": meta["seed"], "width": meta["width"], "height": meta["height"], "epochs": epochs_of(meta), "ops": n, "step": k,
+           "record": record_hash(&ops[..n], k)}).to_string()
+}
+
+/// The world in a snapshot file, and the entries of the record that come after it. Refused, with the reason, unless
+/// it is this world's and stands somewhere in this record: then the whole record is replayed instead.
+fn read_snapshot(path: &Path, meta: &Value, ops: &[Value]) -> Result<(State, Vec<Value>), String> {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let (st, head) = State::from_snapshot(&bytes)?;
+    let tag: Value = serde_json::from_str(&head.tag).map_err(|_| "it does not say which world it is".to_string())?;
+    if ["seed", "width", "height"].iter().any(|k| tag[k].is_null() || tag[k] != meta[k]) { return Err("it is of another world".into()); }
+    if tag["epochs"].as_u64() != Some(epochs_of(meta) as u64) { return Err("it is from before this world last changed rules".into()); }
+    let (Some(n), Some(k)) = (tag["ops"].as_u64().map(|n| n as usize), tag["step"].as_i64()) else { return Err("it does not say where in the record it stands".into()) };
+    if n > ops.len() || k < 0 { return Err("the record is shorter than it".into()); }
+    let mut tail: Vec<Value> = vec![];
+    if k > 0 {
+        let more = match ops.get(n) { Some(op) if op[0] == "step" => op[1].as_i64().unwrap_or(-1).saturating_sub(k), _ => -1 };
+        if more < 0 { return Err("the record is shorter than it".into()); }
+        tail.push(json!(["step", more]));
+        tail.extend(ops[n + 1..].iter().cloned());
+    } else {
+        tail.extend(ops[n..].iter().cloned());
+    }
+    if tag["record"].as_str() != Some(record_hash(&ops[..n], k).as_str()) { return Err("the record before it is not the one it was taken of".into()); }
+    tail.retain(|op| !(op[0] == "step" && op[1] == 0));
+    Ok((st, tail))
+}
+
+/// Replay entries of a record onto a world. Acts are recorded as they were attempted, so one that failed in play
+/// fails the same way here and the world comes out the same: the count of those is returned. Only an entry that does
+/// not parse, or a year that breaks, is an error.
+fn replay(st: &mut State, ops: &[Value], opening: &Opening) -> Result<usize, String> {
+    // what the opening card shows: from the year this replay starts at, to the year the record ends at
+    let claimed = ops.iter().filter(|op| op[0] == "step").fold(0i64, |n, op| n.saturating_add(op[1].as_i64().unwrap_or(0).max(0)));
+    opening.year.store(st.year, Ordering::SeqCst);
+    opening.of.store(st.year + claimed, Ordering::SeqCst);
+    let mut failed = 0;
+    for op in ops {
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
+            match op[0].as_str() {
+                Some("step") => match op[1].as_i64() {
+                    // a year at a time, as the years were first run: the world comes out the same as from one call
+                    // for all of them, and between two years there is a place to report and to stop
+                    Some(n) if n >= 0 => for _ in 0..n {
+                        if opening.cancel.load(Ordering::SeqCst) { return Err(CANCELLED.to_string()); }
+                        st.run_years(1);
+                        opening.year.store(st.year, Ordering::SeqCst);
+                    },
+                    _ => return Err(format!("its record holds a step it cannot read: {op}")),
+                },
+                Some("god") => match (op[1].as_str(), op[2].as_object()) {
+                    (Some(act), Some(args)) => { if st.god_act(act, args).is_err() { failed += 1; } }
+                    _ => return Err(format!("its record holds an act it cannot read: {op}")),
+                },
+                _ => return Err(format!("its record holds an entry it cannot read: {op}")),
+            }
+            Ok(())
+        }));
+        match done {
+            Ok(r) => r?,
+            Err(_) => return Err(format!("the world broke while replaying its record at {op}; its books and maps are still in its folder")),
+        }
+    }
+    Ok(failed)
+}
+
+/// The record a world's `meta.json` holds, read whole before a year of it is replayed: a record that is not a list,
+/// or that claims more years than any world has run, is refused, with the folder untouched.
+fn record_of(meta: &Value) -> Result<Vec<Value>, String> {
+    let Some(ops) = meta["ops"].as_array().cloned() else { return Err(format!("its meta.json has no readable record (ops is {}); nothing was changed", meta["ops"])) };
+    let claimed = ops.iter().filter(|op| op[0] == "step").fold(0i64, |n, op| n.saturating_add(op[1].as_i64().unwrap_or(0).max(0)));
+    if claimed > MAX_RECORD_YEARS { return Err(format!("its record claims {claimed} years, more than the {MAX_RECORD_YEARS} a world can hold; nothing was changed")); }
+    Ok(ops)
+}
+
+/// Check a world's snapshot against its record: both are opened, the one by reading and the other by replaying the
+/// whole record from its start, and they must be the same world in every field. Changes nothing in the folder.
+pub fn verify(dir: &Path) -> Result<String, String> {
+    let text = fs::read_to_string(dir.join("meta.json")).map_err(|e| e.to_string())?;
+    let meta: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let rules = meta["rules"].as_i64().unwrap_or(1);
+    if rules != RULES_VERSION { return Err(format!("it was grown under rules {rules}, and this build replays only rules {RULES_VERSION}: its record cannot be checked here")); }
+    let ops = record_of(&meta)?;
+    let t = Instant::now();
+    let (mut read, tail) = read_snapshot(&dir.join(SNAPSHOT), &meta, &ops).map_err(|e| format!("its snapshot cannot be used: {e}"))?;
+    replay(&mut read, &tail, &Opening::default())?;
+    let read_s = t.elapsed().as_secs_f64();
+    let t = Instant::now();
+    let mut grown = base(dir, &meta)?;
+    replay(&mut grown, &ops, &Opening::default())?;
+    let grown_s = t.elapsed().as_secs_f64();
+    let (a, b) = (read.to_snapshot(""), grown.to_snapshot(""));
+    if a != b {
+        let at = a.iter().zip(b.iter()).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
+        return Err(format!("its snapshot and its record are not the same world: year {} against {}, {} people against {}, {} chronicle entries against {}                             (the two part at byte {at} of {}). The record is the authority: remove {SNAPSHOT} and the world opens from its record",
+                           read.year, grown.year, read.chars.len(), grown.chars.len(), read.log.len(), grown.log.len(), a.len()));
+    }
+    Ok(format!("year {}: the snapshot and the record are the same world, in all {} bytes of it (read in {read_s:.2} s, replayed in {grown_s:.2} s)", grown.year, a.len()))
 }
 
 impl Session {
     fn wrap(dir: PathBuf, meta: Value, st: State) -> Arc<Session> {
         let year = st.year;
-        Arc::new(Session { dir, meta: Mutex::new(meta), world: Mutex::new(st), events: Mutex::new(vec![]), ev_index: Mutex::new(0),
+        let keys: Option<Vec<String>> = meta["watch"].as_array().map(|a| a.iter().filter_map(|k| k.as_str().map(String::from)).collect());
+        let desk = crate::news::Desk { watch: keys.map(|k| crate::news::Watch::from_keys(&k)).unwrap_or_default(), ..Default::default() };
+        Arc::new(Session { desk: Mutex::new(desk), watching: AtomicBool::new(false),
+                           dir, meta: Mutex::new(meta), world: Mutex::new(st), events: Mutex::new(vec![]), ev_index: Mutex::new(0),
                            running: AtomicBool::new(false), stop: AtomicBool::new(false), done: AtomicI64::new(0), total: AtomicI64::new(0),
-                           year_now: AtomicI64::new(year), message: Mutex::new(None), broken: AtomicBool::new(false) })
+                           year_now: AtomicI64::new(year), message: Mutex::new(None), broken: AtomicBool::new(false), want_view: AtomicBool::new(false), books_stale: AtomicBool::new(false),
+                           snap_stale: AtomicBool::new(false), opened: Mutex::new(String::new()) })
     }
 
     /// A new world in the worlds folder, named after `name`.
@@ -164,10 +368,11 @@ impl Session {
 
     /// A new world in a folder of your choosing.
     pub fn create(dir: &Path, name: &str, seed: u64, width: usize, height: usize) -> std::io::Result<Arc<Session>> {
-        fs::create_dir_all(dir.join("maps"))?;
         let meta = json!({"name": name, "seed": seed, "width": width, "height": height, "created": now_text(), "year": 0, "ended": false,
                           "advances": [], "ops": [], "engine": "rust", "rules": RULES_VERSION, "tracked": []});
+        // founded before anything is written, so a world that cannot be founded leaves no half-made folder behind
         let st = found(&meta).map_err(std::io::Error::other)?;
+        fs::create_dir_all(dir.join("maps"))?;
         fs::write(dir.join("chronicle.md"), format!("# The Chronicle of {name} (seed {seed})\n\n"))?;
         fs::write(dir.join("details.md"), "")?;
         let s = Self::wrap(dir.to_path_buf(), meta, st);
@@ -176,53 +381,90 @@ impl Session {
         Ok(s)
     }
 
-    /// Open a saved world: found it from its seed and replay its record.
-    pub fn load(dir: &Path) -> Result<Arc<Session>, String> {
+    /// Open a saved world: read its snapshot and replay the record since, or, with no snapshot that can be used,
+    /// found it from its seed and replay its whole record. A world grown under older rules opens from its snapshot
+    /// alone, and its record starts again from there under this build's rules.
+    pub fn load(dir: &Path) -> Result<Arc<Session>, String> { Self::load_with(dir, &Opening::default()) }
+
+    /// The same, saying how far the replay has come and stopping between two years when asked to. A replay that is
+    /// called off answers `CANCELLED` and has written nothing.
+    pub fn load_with(dir: &Path, opening: &Opening) -> Result<Arc<Session>, String> {
+        let t0 = Instant::now();
         let text = fs::read_to_string(dir.join("meta.json")).map_err(|e| e.to_string())?;
-        let meta: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let mut meta: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         if meta["engine"].as_str() != Some("rust") {
             return Err("it was grown by the old engine, which the game no longer runs; its books and maps are still in its folder".into());
         }
         let rules = meta["rules"].as_i64().unwrap_or(1);
-        if rules != RULES_VERSION {
-            return Err(format!("it was grown under rules {rules}, and this build runs rules {RULES_VERSION}: replayed, it would grow into a different \
-                                world from the one its chronicle tells. Its books and maps are still in its folder; a new world with the same seed \
-                                shows that seed under the new rules"));
+        if rules > RULES_VERSION {
+            return Err(format!("it was grown under rules {rules}, newer than the rules {RULES_VERSION} this build runs; open it with the build that grew it. \
+                                Its books and maps are still in its folder"));
         }
-        let mut st = found(&meta)?;
-        // Acts are recorded as they were attempted, so one that failed in play fails the same way here and the world
-        // comes out the same. Only a record that does not parse is an error.
-        let mut failed = 0;
-        for op in meta["ops"].as_array().cloned().unwrap_or_default() {
-            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
-                match op[0].as_str() {
-                    Some("step") => match op[1].as_i64() {
-                        Some(n) if n >= 0 => st.run_years(n),
-                        _ => return Err(format!("its record holds a step it cannot read: {op}")),
-                    },
-                    Some("god") => match (op[1].as_str(), op[2].as_object()) {
-                        (Some(act), Some(args)) => { if st.god_act(act, args).is_err() { failed += 1; } }
-                        _ => return Err(format!("its record holds an act it cannot read: {op}")),
-                    },
-                    _ => return Err(format!("its record holds an entry it cannot read: {op}")),
+        let ops = record_of(&meta)?;
+        let path = dir.join(SNAPSHOT);
+        // None: there is no snapshot. Some(why): there is one and it cannot be used.
+        let snap = if path.is_file() { read_snapshot(&path, &meta, &ops).map_err(Some) } else { Err(None) };
+        let (st, how, failed, stale, crossed);
+        if rules != RULES_VERSION {
+            // The record cannot be replayed under these rules: the snapshot is the world, and it must be all of it.
+            let other = format!("it was grown under rules {rules}, and this build runs rules {RULES_VERSION}: replayed, it would grow into a different \
+                                 world from the one its chronicle tells");
+            let once = format!("Open and close it once with a build of rules {rules} that writes snapshots, and it will open here. Its books and maps are still in its folder");
+            match snap {
+                Ok((s, tail)) if tail.is_empty() => {
+                    // The snapshot becomes the world as the old rules left it, kept for good; then the record starts again.
+                    let left = format!("rules-{rules}.snap");
+                    let tmp = dir.join(format!("{SNAPSHOT}.tmp"));
+                    fs::copy(&path, &tmp).and_then(|_| fs::rename(&tmp, dir.join(&left))).map_err(|e| format!("{left} could not be written ({e}); nothing was changed"))?;
+                    let past = json!({"rules": rules, "to": s.year, "ops": ops, "left": left});
+                    match meta["epochs"].as_array_mut() { Some(e) => e.push(past), None => meta["epochs"] = json!([past]) }
+                    meta["ops"] = json!([]);
+                    meta["rules"] = json!(RULES_VERSION);
+                    how = format!("Opened from its snapshot at year {}: it grew under rules {rules} and grows on under rules {RULES_VERSION}. Its past stays as it was written ({left} keeps it)", s.year);
+                    (st, failed, stale, crossed) = (s, 0, true, true);
                 }
-                Ok(())
-            }));
-            match done {
-                Ok(r) => r?,
-                Err(_) => return Err(format!("the world broke while replaying its record at {op}; its books and maps are still in its folder")),
+                Ok((_, tail)) => return Err(format!("{other}, and its record runs {} entr{} past its snapshot. {once}", tail.len(), if tail.len() == 1 { "y" } else { "ies" })),
+                Err(Some(why)) => return Err(format!("{other}, and its snapshot cannot be used ({why}). {once}")),
+                Err(None) => return Err(format!("{other}, and it has no snapshot to open instead. {once}")),
+            }
+        } else {
+            match snap {
+                Ok((mut s, tail)) => {
+                    failed = replay(&mut s, &tail, opening)?;
+                    how = if tail.is_empty() { "Opened from its snapshot".to_string() } else { format!("Opened from its snapshot, and replayed the {} entr{} of its record since", tail.len(), if tail.len() == 1 { "y" } else { "ies" }) };
+                    (st, stale, crossed) = (s, !tail.is_empty(), false);
+                }
+                Err(why) => {
+                    let mut s = base(dir, &meta)?;
+                    failed = replay(&mut s, &ops, opening)?;
+                    how = match why { Some(why) => format!("Replayed its record (its snapshot was set aside: {why})"), None => "Replayed its record".to_string() };
+                    (st, stale, crossed) = (s, true, false);
+                }
             }
         }
         let s = Self::wrap(dir.to_path_buf(), meta, st);
+        s.snap_stale.store(stale, Ordering::SeqCst);
+        if crossed {
+            // the record first, then the snapshot that stands at its new start: a failure between the two leaves a
+            // world that opens from the kept snapshot
+            s.save();
+            let st = lk(&s.world);
+            s.write_snapshot(&st);
+            *lk(&s.message) = Some(format!("{how}."));
+        }
         if failed > 0 { *lk(&s.message) = Some(format!("Replayed. {failed} act(s) of the gods in its record did nothing, as they did when first tried.")); }
+        *lk(&s.opened) = format!("{how} ({:.2} s)", t0.elapsed().as_secs_f64());
         {
             // The chronicle on disk is rewritten from the replayed record: after a crash or a kill it may run past the
             // last save, and appending to it would tell those years twice.
             let st = lk(&s.world);
             s.rewrite_chronicle(&st).map_err(|e| e.to_string())?;
             let mut ev = lk(&s.events);
-            for (y, minor, t) in &st.log { ev.push(Event { year: *y, cat: cat_of(t), major: !minor, text: t.clone() }); }
+            for ((y, minor, t), kind) in st.log.iter().zip(st.log_kind.iter()) { ev.push(Event { year: *y, cat: cat_of(kind, t), major: !minor, text: t.clone() }); }
             *lk(&s.ev_index) = st.log.len();
+            // the desk opens on what happened last time, not on an empty table
+            let last_run = lk(&s.meta)["advances"].as_array().and_then(|a| a.last().map(|r| (r["from"].as_i64().unwrap_or(0), r["to"].as_i64().unwrap_or(0))));
+            lk(&s.desk).refill(&st, &ev, last_run);
         }
         Ok(s)
     }
@@ -240,6 +482,22 @@ impl Session {
         };
         let tmp = self.dir.join("meta.json.tmp");
         if fs::write(&tmp, text).is_ok() { let _ = fs::rename(&tmp, self.dir.join("meta.json")); }
+    }
+
+    /// Write the world's snapshot beside its record: the world as it stands, and where in the record that is. The
+    /// caller holds the world, so the record cannot move on while it is written.
+    fn write_snapshot(&self, st: &State) {
+        let tag = snap_tag(&lk(&self.meta));
+        let tmp = self.dir.join(format!("{SNAPSHOT}.tmp"));
+        if fs::write(&tmp, st.to_snapshot(&tag)).is_ok() && fs::rename(&tmp, self.dir.join(SNAPSHOT)).is_ok() { self.snap_stale.store(false, Ordering::SeqCst); }
+    }
+
+    /// Bring the snapshot up to the world, if it has fallen behind and no years are running. Closing a world does
+    /// this by itself; a program about to exit calls it first, so the write is not cut off by the exit.
+    pub fn settle(&self) {
+        if self.broken.load(Ordering::SeqCst) || self.running.load(Ordering::SeqCst) || !self.snap_stale.load(Ordering::SeqCst) { return; }
+        let st = lk(&self.world);
+        self.write_snapshot(&st);
     }
 
     fn record(&self, op: Value) {
@@ -274,17 +532,26 @@ impl Session {
         let open = |n: &str| OpenOptions::new().create(true).append(true).open(self.dir.join(n));
         let (mut cf, mut df) = (open("chronicle.md").ok(), open("details.md").ok());
         let mut ev = lk(&self.events);
-        for (y, minor, t) in &st.log[*idx..] {
+        for ((y, minor, t), kind) in st.log[*idx..].iter().zip(st.log_kind[*idx..].iter()) {
             let line = format!("- **Year {y}.** {t}\n");
             if *minor { if let Some(f) = df.as_mut() { let _ = f.write_all(line.as_bytes()); } }
             else if let Some(f) = cf.as_mut() { let _ = f.write_all(line.as_bytes()); }
-            ev.push(Event { year: *y, cat: cat_of(t), major: !minor, text: t.clone() });
+            ev.push(Event { year: *y, cat: cat_of(kind, t), major: !minor, text: t.clone() });
         }
         *idx = st.log.len();
     }
 
-    /// Run the world forward on a worker thread; `stop` ends it at the end of the current year.
-    pub fn advance(self: &Arc<Self>, years: i64) {
+    /// What stops a watched run, kept with the world (beside its record, not in it: it does not change the world).
+    pub fn set_watch(&self, watch: crate::news::Watch) {
+        lk(&self.meta)["watch"] = json!(watch.on);
+        lk(&self.desk).watch = watch;
+        self.save();
+    }
+
+    /// Run the world forward on a worker thread; `stop` ends it at the end of the current year. A watched run has
+    /// no end of its own: it goes on until the desk says something worth stopping for has happened. Either way the
+    /// record gains one year at a time, so a watched run replays as the same years a counted one would.
+    pub fn advance(self: &Arc<Self>, years: i64, watch: bool) {
         if self.broken.load(Ordering::SeqCst) {
             *lk(&self.message) = Some("This world broke during a year and takes no more; reopen it to replay its record.".into());
             return;
@@ -294,13 +561,21 @@ impl Session {
         install_hook();
         self.stop.store(false, Ordering::SeqCst);
         self.done.store(0, Ordering::SeqCst);
-        self.total.store(years, Ordering::SeqCst);
+        self.total.store(if watch { 0 } else { years }, Ordering::SeqCst);
+        self.watching.store(watch, Ordering::SeqCst);
         let s = Arc::clone(self);
         let spawned = thread::Builder::new().name(WORKER.into()).spawn(move || {
             let t0 = Instant::now();
             let start = s.year_now.load(Ordering::SeqCst);
             let mut saved = Instant::now();
+            let mut snapped = Instant::now();
             let mut broke = None;
+            let (before, mut followed) = {
+                let st = lk(&s.world);
+                (crate::news::vitals(&st), st.chars.iter().filter(|c| c.tracked && c.alive).map(|c| c.id).collect::<Vec<usize>>())
+            };
+            let first = lk(&s.events).len();
+            lk(&s.desk).stopped_for = None;
             for n in 0..years {
                 if s.stop.load(Ordering::SeqCst) { break; }
                 let mut st = lk(&s.world);
@@ -312,13 +587,27 @@ impl Session {
                     break;
                 }
                 s.record(json!(["step", 1]));
+                let seen = lk(&s.events).len();
                 s.flush(&st);
+                // the desk reads the year's entries; it is told the world, and changes nothing in it
+                let why = { let ev = lk(&s.events); lk(&s.desk).post(&st, &ev[seen.min(ev.len())..], &mut followed, watch) };
+                if let Some(why) = why { lk(&s.desk).stopped_for = Some(why); s.stop.store(true, Ordering::SeqCst); }
                 let y = st.year;
                 s.year_now.store(y, Ordering::SeqCst);
                 if y % 100 == 0 { let _ = crate::map::write_png(&st, &s.dir.join("maps").join(format!("year-{y:05}.png")), s.seed()); }
                 drop(st);
                 s.done.store(n + 1, Ordering::SeqCst);
+                let asked = Instant::now();
+                while s.want_view.load(Ordering::SeqCst) && asked.elapsed() < std::time::Duration::from_millis(250) { thread::sleep(std::time::Duration::from_millis(2)); }
                 if saved.elapsed() >= SAVE_EVERY { s.save(); saved = Instant::now(); }
+                if snapped.elapsed() >= SNAPSHOT_EVERY {
+                    // the record first: a snapshot ahead of the record on disk would be set aside on opening
+                    let st = lk(&s.world);
+                    s.save();
+                    s.write_snapshot(&st);
+                    drop(st);
+                    (saved, snapped) = (Instant::now(), Instant::now());
+                }
             }
             let end = s.year_now.load(Ordering::SeqCst);
             {
@@ -334,11 +623,22 @@ impl Session {
                 *lk(&s.message) = Some(text);
             } else {
                 s.write_books();
+                if end - start >= SNAPSHOT_YEARS { let st = lk(&s.world); s.write_snapshot(&st); } else if end > start { s.snap_stale.store(true, Ordering::SeqCst); }
+                {
+                    let st = lk(&s.world);
+                    let ev = lk(&s.events);
+                    let mut desk = lk(&s.desk);
+                    let why = desk.stopped_for.clone();
+                    desk.digest = Some(crate::news::Digest::of(&ev[first.min(ev.len())..], start, end, Some(before), &st, t0.elapsed().as_secs_f64(), why, false));
+                    desk.fresh = true;
+                }
                 *lk(&s.message) = Some(format!("Year {end}. The books and the map are written ({:.1} s).", t0.elapsed().as_secs_f64()));
             }
+            s.watching.store(false, Ordering::SeqCst);
             s.running.store(false, Ordering::SeqCst);
         });
         if spawned.is_err() {
+            self.watching.store(false, Ordering::SeqCst);
             *lk(&self.message) = Some("Could not start the years: no thread was available.".into());
             self.running.store(false, Ordering::SeqCst);
         }
@@ -349,7 +649,9 @@ impl Session {
         let st = lk(&self.world);
         let _ = crate::map::write_png(&st, &self.dir.join("maps").join("latest.png"), self.seed());
         let _ = crate::books::write_all(&st, &self.dir, self.seed());
+        let _ = crate::stats::write_metrics(&st, &self.dir, self.seed());
         let _ = self.write_tracked(&st);
+        self.books_stale.store(false, Ordering::SeqCst);
     }
 
     fn write_tracked(&self, st: &State) -> std::io::Result<()> {
@@ -373,6 +675,8 @@ impl Session {
         self.flush(&st);
         drop(st);
         self.save();
+        self.snap_stale.store(true, Ordering::SeqCst);
+        if out.is_ok() { self.books_stale.store(true, Ordering::SeqCst); }
         out
     }
 
@@ -387,7 +691,18 @@ impl Session {
     }
 }
 
-fn cat_of(text: &str) -> &'static str { if text.starts_with("**God.**") { "god" } else { classify(text) } }
+/// A world closed after an act of the gods leaves books that tell what it now is: the summary named a deposed queen
+/// and tracked.md stayed empty for a life tracked since the last run, until the next run of years rewrote them.
+impl Drop for Session {
+    fn drop(&mut self) {
+        if self.broken.load(Ordering::SeqCst) { return; }
+        if self.books_stale.load(Ordering::SeqCst) { self.write_books(); }
+        self.settle();
+    }
+}
+
+/// An entry's kind is the one its teller gave it (`State::say`). Only an entry told as "misc" is read for its words.
+fn cat_of(kind: &'static str, text: &str) -> &'static str { if kind == "misc" { classify(text) } else { kind } }
 
 fn now_text() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -415,6 +730,35 @@ mod tests {
         (st.log.clone(), st.towns.iter().map(|t| t.pop.to_bits()).collect(), st.chars.len())
     }
 
+    /// Seed 24 on a 16 x 16 map leaves no land for any people: founding it divided by zero and left a half-made
+    /// folder that the next run refused. It is now refused with a reason, before anything is written.
+    #[test]
+    fn a_world_with_no_land_to_settle_is_refused() {
+        let dir = std::env::temp_dir().join(format!("ageforge-nosettle-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let err = Session::create(&dir, "tiny", 24, 16, 16).err().expect("a world with no realm was founded");
+        assert!(err.to_string().contains("no land"), "{err}");
+        assert!(!dir.exists(), "a refused world left a folder behind");
+    }
+
+    /// A world closed after an act of the gods writes its books again, so they tell the world as it now is.
+    #[test]
+    fn closing_a_world_after_an_act_of_the_gods_writes_its_books() {
+        let dir = std::env::temp_dir().join(format!("ageforge-stale-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let s = Session::create(&dir, "stale", 8, 96, 54).unwrap();
+        s.advance(3, false);
+        wait(&s);
+        fs::remove_file(dir.join("summary.md")).unwrap();
+        let mut a = serde_json::Map::new();
+        a.insert("text".into(), json!("A sign in the sky."));
+        s.god("god_note", a).unwrap();
+        assert!(s.books_stale.load(Ordering::SeqCst));
+        drop(s);
+        assert!(dir.join("summary.md").exists(), "the books were not written when the world closed");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// A world with acts of the gods in its record, some of which fail, reopens as the same world.
     #[test]
     fn a_world_with_acts_of_the_gods_reopens_the_same() {
@@ -422,7 +766,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let s = Session::create(&dir, "replay", 8, 96, 54).unwrap();
-        s.advance(12);
+        s.advance(12, false);
         wait(&s);
         let a = |pairs: &[(&str, Value)]| pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect::<serde_json::Map<_, _>>();
         let _ = s.god("grant_gold", a(&[("kid", json!(0)), ("amount", json!(400))]));
@@ -430,7 +774,7 @@ mod tests {
         let _ = s.god("set_stat", a(&[("c", json!(-1)), ("key", json!("nonsense"))]));
         let _ = s.god("send_plague", a(&[("kid", json!(1))]));
         let _ = s.god("make_hero", a(&[("c", json!(5))]));
-        s.advance(9);
+        s.advance(9, false);
         wait(&s);
         let before = print(&lk(&s.world));
         drop(s);
@@ -452,7 +796,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let s = Session::create(&dir, "fresh", 3, 64, 36).unwrap();
-        s.advance(3);
+        s.advance(3, false);
         wait(&s);
         s.write_books();
         drop(s);
@@ -492,5 +836,387 @@ mod tests {
                 Err(_) => panic!("record {n} panicked"),
             }
         }
+    }
+
+    // -----------------------------------------------------------------------------------------------------------
+    // Regressions from the crash, number and determinism hunt (QA-002, against main f2a018b).
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ageforge-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// A save whose seed, size or record cannot be read is refused and nothing in its folder is rewritten. Each of
+    /// these used to open as another world (seed 1, 480 x 270, or year 0) and write that world's chronicle over the real one.
+    #[test]
+    fn a_save_with_no_readable_seed_size_or_record_is_refused_and_untouched() {
+        let dir = scratch("unreadable");
+        fs::create_dir_all(&dir).unwrap();
+        let s = Session::create(&dir, "unreadable", 8, 64, 36).unwrap();
+        s.advance(6, false);
+        wait(&s);
+        drop(s);
+        let good = fs::read_to_string(dir.join("meta.json")).unwrap();
+        let chronicle = fs::read(dir.join("chronicle.md")).unwrap();
+        let details = fs::read(dir.join("details.md")).unwrap();
+        assert!(chronicle.len() > 100, "six years left no chronicle to protect");
+        let damage: Vec<(&str, Value)> = vec![("seed", json!("eight")), ("seed", Value::Null), ("seed", json!(-8)), ("seed", json!(8.5)), ("seed", json!(1e19)),
+            ("width", Value::Null), ("width", json!("64")), ("height", json!(-36)), ("height", json!([36])),
+            ("ops", Value::Null), ("ops", json!("step")), ("ops", json!({"step": 6})), ("ops", json!(6))];
+        let mut cases: Vec<(String, Value)> = damage.into_iter().map(|(k, v)| { let mut m: Value = serde_json::from_str(&good).unwrap(); m[k] = v.clone(); (format!("{k} = {v}"), m) }).collect();
+        for k in ["width", "height"] { let mut m: Value = serde_json::from_str(&good).unwrap(); m.as_object_mut().unwrap().remove(k); cases.push((format!("{k} missing"), m)); }
+        for (what, m) in cases {
+            fs::write(dir.join("meta.json"), m.to_string()).unwrap();
+            let r = std::panic::catch_unwind(|| Session::load(&dir).map(|_| ()));
+            assert!(matches!(r, Ok(Err(_))), "a save with {what} was not refused: {:?}", r.map(|x| x.is_ok()));
+            assert_eq!(fs::read(dir.join("chronicle.md")).unwrap(), chronicle, "the chronicle was rewritten for a save with {what}");
+            assert_eq!(fs::read(dir.join("details.md")).unwrap(), details, "the details were rewritten for a save with {what}");
+        }
+        // and the save as it was still opens, at the year it stopped
+        fs::write(dir.join("meta.json"), &good).unwrap();
+        let r = Session::load(&dir).unwrap();
+        assert_eq!(lk(&r.world).year, 6);
+        drop(r);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A record that claims more years than a world can hold is refused at once. `["step", 9223372036854775807]` used
+    /// to be replayed: the game sat silent for ever. The load runs on a thread so a regression fails here, not hangs CI.
+    #[test]
+    fn a_record_claiming_endless_years_is_refused_not_replayed() {
+        for (n, ops) in [json!([["step", i64::MAX]]), json!([["step", 1_000_000_000]]), json!([["step", 3], ["step", MAX_RECORD_YEARS]]), json!([["step", i64::MAX], ["step", i64::MAX]])].into_iter().enumerate() {
+            let dir = scratch(&format!("endless-{n}"));
+            fs::create_dir_all(&dir).unwrap();
+            drop(Session::create(&dir, "endless", 3, 64, 36).unwrap());
+            let mut m: Value = serde_json::from_str(&fs::read_to_string(dir.join("meta.json")).unwrap()).unwrap();
+            m["ops"] = ops;
+            fs::write(dir.join("meta.json"), m.to_string()).unwrap();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let d = dir.clone();
+            std::thread::spawn(move || { let _ = tx.send(Session::load(&d).map(|_| ())); });
+            let r = rx.recv_timeout(Duration::from_secs(30));
+            let _ = fs::remove_dir_all(&dir);
+            match r {
+                Ok(Err(e)) => assert!(e.contains("years"), "record {n} was refused for another reason: {e}"),
+                Ok(Ok(())) => panic!("record {n} loaded"),
+                Err(_) => panic!("record {n} was still replaying after 30 seconds"),
+            }
+        }
+    }
+
+    /// A small world (three realms at 60 x 30) saved, reopened and run on is the world a single run grows: seed 6 broke
+    /// in year 19 before the clans and tribes were given a realm that exists.
+    #[test]
+    fn a_small_world_resumes_as_a_single_run() {
+        let (a, b) = (scratch("small-straight"), scratch("small-resumed"));
+        for d in [&a, &b] { fs::create_dir_all(d).unwrap(); }
+        let s = Session::create(&a, "small", 6, 60, 30).unwrap();
+        s.advance(40, false);
+        wait(&s);
+        assert!(!s.broken.load(Ordering::SeqCst), "the world broke: {:?}", lk(&s.message));
+        let straight = print(&lk(&s.world));
+        drop(s);
+        let s = Session::create(&b, "small", 6, 60, 30).unwrap();
+        s.advance(17, false);
+        wait(&s);
+        drop(s);
+        let s = Session::load(&b).unwrap();
+        s.advance(23, false);
+        wait(&s);
+        let resumed = print(&lk(&s.world));
+        assert_eq!(lk(&s.world).year, 40);
+        drop(s);
+        for d in [&a, &b] { let _ = fs::remove_dir_all(d); }
+        assert_eq!(straight, resumed, "the resumed world differs from the single run");
+    }
+
+    // -----------------------------------------------------------------------------------------------------------
+    // The snapshot: a world opens from its image, the record stays the authority, and a change of rules is crossed.
+
+    fn meta_of(dir: &Path) -> Value { serde_json::from_str(&fs::read_to_string(dir.join("meta.json")).unwrap()).unwrap() }
+    fn opened(s: &Arc<Session>) -> String { lk(&s.opened).clone() }
+    /// The whole world, every field of it, as bytes.
+    fn whole(s: &Arc<Session>) -> Vec<u8> { lk(&s.world).to_snapshot("") }
+
+    /// A world saved with its snapshot opens from it without replaying, and is the world its record replays to: run
+    /// on, the two stay one world in every field, and the same world as a single run that was never closed.
+    #[test]
+    fn a_world_opens_from_its_snapshot_as_the_world_its_record_replays_to() {
+        let (a, b, c) = (scratch("snap-read"), scratch("snap-replayed"), scratch("snap-straight"));
+        for d in [&a, &b] {
+            let s = Session::create(d, "snap", 11, 96, 54).unwrap();
+            s.advance(14, false);
+            wait(&s);
+            let k = { let st = lk(&s.world); (0..st.realms.len()).find(|&k| !st.realms[k].extinct).unwrap() };
+            let mut args = serde_json::Map::new();
+            args.insert("kid".into(), json!(k));
+            args.insert("amount".into(), json!(750.0));
+            s.god("grant_gold", args).unwrap();
+            s.advance(6, false);
+            wait(&s);
+            drop(s);
+            assert!(d.join(SNAPSHOT).is_file(), "a closed world left no snapshot");
+        }
+        fs::remove_file(b.join(SNAPSHOT)).unwrap();
+        let (read, replayed) = (Session::load(&a).unwrap(), Session::load(&b).unwrap());
+        assert!(opened(&read).starts_with("Opened from its snapshot ("), "{}", opened(&read));
+        assert!(opened(&replayed).starts_with("Replayed its record ("), "{}", opened(&replayed));
+        assert_eq!(lk(&read.world).year, 20);
+        assert!(whole(&read) == whole(&replayed), "the snapshot is not the world the record replays to");
+        assert!(lk(&read.message).is_none(), "opening from a snapshot has nothing to tell the player");
+        assert!(verify(&a).unwrap().contains("the same world"));
+        for s in [&read, &replayed] { s.advance(9, false); wait(s); }
+        assert!(whole(&read) == whole(&replayed), "run on, the world read from its snapshot parted from the replayed one");
+        // the chronicle on disk is the same either way
+        assert_eq!(fs::read(a.join("chronicle.md")).unwrap(), fs::read(b.join("chronicle.md")).unwrap());
+        assert_eq!(fs::read(a.join("details.md")).unwrap(), fs::read(b.join("details.md")).unwrap());
+        // and a single run, never closed, is that world too
+        let s = Session::create(&c, "snap", 11, 96, 54).unwrap();
+        s.advance(14, false);
+        wait(&s);
+        let k = { let st = lk(&s.world); (0..st.realms.len()).find(|&k| !st.realms[k].extinct).unwrap() };
+        let mut args = serde_json::Map::new();
+        args.insert("kid".into(), json!(k));
+        args.insert("amount".into(), json!(750.0));
+        s.god("grant_gold", args).unwrap();
+        s.advance(15, false);
+        wait(&s);
+        assert!(whole(&s) == whole(&read), "closed, reopened from its snapshot and run on, it is not the world of a single run");
+        drop((s, read, replayed));
+        // a world opened by replaying has its snapshot again once it is closed
+        assert!(b.join(SNAPSHOT).is_file(), "a world opened from its record was closed without a snapshot");
+        for d in [&a, &b, &c] { let _ = fs::remove_dir_all(d); }
+    }
+
+    /// A record that runs on past its snapshot (a kill mid-run, or acts of the gods since): the snapshot is read and
+    /// only the rest of the record is replayed.
+    #[test]
+    fn a_record_ahead_of_its_snapshot_replays_only_the_rest() {
+        let dir = scratch("snap-tail");
+        let s = Session::create(&dir, "tail", 5, 96, 54).unwrap();
+        s.advance(10, false);
+        wait(&s);
+        let early = fs::read(dir.join(SNAPSHOT)).unwrap();
+        s.advance(4, false);
+        wait(&s);
+        let mut args = serde_json::Map::new();
+        args.insert("text".into(), json!("A note from the gods."));
+        s.god("god_note", args).unwrap();
+        s.advance(3, false);
+        wait(&s);
+        let end = whole(&s);
+        drop(s);
+        // the snapshot of year 10 under a record of 17 years and an act
+        fs::write(dir.join(SNAPSHOT), &early).unwrap();
+        let r = Session::load(&dir).unwrap();
+        assert!(opened(&r).starts_with("Opened from its snapshot, and replayed the 3 entries"), "{}", opened(&r));
+        assert_eq!(lk(&r.world).year, 17);
+        assert!(whole(&r) == end, "the snapshot and the rest of the record did not make the world that was saved");
+        drop(r);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A snapshot that is damaged, or of another world, or of another record, is set aside and the record replayed:
+    /// the record is the authority, and the world still opens.
+    #[test]
+    fn a_snapshot_that_cannot_be_trusted_is_set_aside_for_the_record() {
+        let (dir, other) = (scratch("snap-distrust"), scratch("snap-other"));
+        let s = Session::create(&dir, "distrust", 5, 96, 54).unwrap();
+        s.advance(8, false);
+        wait(&s);
+        let end = whole(&s);
+        drop(s);
+        let good = fs::read(dir.join(SNAPSHOT)).unwrap();
+        let s = Session::create(&other, "other", 6, 96, 54).unwrap();
+        s.advance(8, false);
+        wait(&s);
+        drop(s);
+        let mut flipped = good.clone();
+        let mid = flipped.len() / 2;
+        flipped[mid] ^= 1;
+        for (what, bytes) in [("damaged", flipped), ("cut short", good[..good.len() / 3].to_vec()), ("another world's", fs::read(other.join(SNAPSHOT)).unwrap()), ("no snapshot", b"words".to_vec())] {
+            fs::write(dir.join(SNAPSHOT), bytes).unwrap();
+            let r = Session::load(&dir).unwrap_or_else(|e| panic!("a world with a snapshot that is {what} did not open: {e}"));
+            assert!(opened(&r).starts_with("Replayed its record (its snapshot was set aside"), "{what}: {}", opened(&r));
+            assert!(whole(&r) == end, "{what}: the replayed world is not the world that was saved");
+            assert!(verify(&dir).is_err(), "{what}: verify passed a snapshot that cannot be used");
+            drop(r);
+            assert!(fs::read(dir.join(SNAPSHOT)).unwrap() == good, "{what}: closing did not write the snapshot afresh");
+        }
+        // a record changed under a good snapshot: the snapshot is of another history
+        let mut m = meta_of(&dir);
+        m["ops"] = json!([["step", 3], ["god", "god_note", {"text": "An afterthought."}], ["step", 5]]);
+        fs::write(dir.join("meta.json"), m.to_string()).unwrap();
+        let r = Session::load(&dir).unwrap();
+        assert!(opened(&r).contains("not the one it was taken of") || opened(&r).contains("shorter"), "{}", opened(&r));
+        assert!(whole(&r) != end);
+        drop(r);
+        for d in [&dir, &other] { let _ = fs::remove_dir_all(d); }
+    }
+
+    /// A world grown under older rules opens from its snapshot, as it was written, and grows on under this build's
+    /// rules. The snapshot is kept for good as the world the old rules left, and the record starts again from it, so
+    /// the world still opens with its rolling snapshot gone. Without a whole snapshot it is refused, as it always was.
+    #[test]
+    fn a_world_grown_under_older_rules_opens_from_its_snapshot_and_grows_on() {
+        let (dir, straight) = (scratch("snap-rules"), scratch("snap-rules-straight"));
+        let old = RULES_VERSION - 1;
+        let s = Session::create(&dir, "elder", 12, 96, 54).unwrap();
+        s.advance(12, false);
+        wait(&s);
+        let at_twelve = whole(&s);
+        drop(s);
+        // as a build of the older rules would have left it
+        let mut m = meta_of(&dir);
+        m["rules"] = json!(old);
+        fs::write(dir.join("meta.json"), m.to_string()).unwrap();
+        let chronicle = fs::read(dir.join("chronicle.md")).unwrap();
+
+        // no snapshot: refused, and nothing touched
+        let image = fs::read(dir.join(SNAPSHOT)).unwrap();
+        fs::remove_file(dir.join(SNAPSHOT)).unwrap();
+        let e = Session::load(&dir).err().expect("a world of older rules opened with no snapshot");
+        assert!(e.contains(&format!("rules {old}")) && e.contains("no snapshot"), "{e}");
+        // a record that runs past the snapshot: refused, for those years cannot be replayed under these rules
+        fs::write(dir.join(SNAPSHOT), &image).unwrap();
+        let mut longer = m.clone();
+        longer["ops"] = json!([["step", 15]]);
+        fs::write(dir.join("meta.json"), longer.to_string()).unwrap();
+        let e = Session::load(&dir).err().expect("a world of older rules opened with years its snapshot does not hold");
+        assert!(e.contains("past its snapshot"), "{e}");
+        assert_eq!(fs::read(dir.join("chronicle.md")).unwrap(), chronicle, "a refused world's chronicle was rewritten");
+        assert!(!dir.join(format!("rules-{old}.snap")).exists(), "a refused world was given an epoch");
+        // rules newer than the build's: refused whatever the snapshot
+        let mut newer = m.clone();
+        newer["rules"] = json!(RULES_VERSION + 1);
+        fs::write(dir.join("meta.json"), newer.to_string()).unwrap();
+        assert!(Session::load(&dir).err().is_some_and(|e| e.contains("newer")));
+
+        // the world as the older build left it: opens from its snapshot, as written
+        fs::write(dir.join("meta.json"), m.to_string()).unwrap();
+        let s = Session::load(&dir).unwrap();
+        assert!(opened(&s).contains(&format!("it grew under rules {old} and grows on under rules {RULES_VERSION}")), "{}", opened(&s));
+        assert!(lk(&s.message).as_ref().is_some_and(|t| t.contains("Its past stays as it was written")), "the player was not told");
+        assert!(whole(&s) == at_twelve, "the world was not read as it was written");
+        let m2 = meta_of(&dir);
+        assert_eq!(m2["rules"], json!(RULES_VERSION));
+        assert_eq!(m2["ops"], json!([]));
+        assert_eq!(m2["epochs"], json!([{"rules": old, "to": 12, "ops": [["step", 12]], "left": format!("rules-{old}.snap")}]));
+        assert!(fs::read(dir.join(format!("rules-{old}.snap"))).unwrap() == image, "the kept snapshot is not the one the old rules left");
+        s.advance(7, false);
+        wait(&s);
+        let at_nineteen = whole(&s);
+        drop(s);
+        assert_eq!(meta_of(&dir)["ops"], json!([["step", 7]]));
+        // reopened from its rolling snapshot
+        let s = Session::load(&dir).unwrap();
+        assert!(opened(&s).starts_with("Opened from its snapshot ("), "{}", opened(&s));
+        assert!(whole(&s) == at_nineteen);
+        drop(s);
+        // and with the rolling snapshot gone, from the kept one and the record since
+        fs::remove_file(dir.join(SNAPSHOT)).unwrap();
+        let s = Session::load(&dir).unwrap();
+        assert!(opened(&s).starts_with("Replayed its record ("), "{}", opened(&s));
+        assert_eq!(lk(&s.world).year, 19);
+        assert!(whole(&s) == at_nineteen, "the kept snapshot and the record since did not make the world that was saved");
+        assert!(verify(&dir).is_err(), "verify passed with no snapshot to check");
+        drop(s);
+        assert!(verify(&dir).unwrap().contains("the same world"));
+        // the rules did not in fact change in this test, so the world must also be the single run of nineteen years
+        let s = Session::create(&straight, "elder", 12, 96, 54).unwrap();
+        s.advance(19, false);
+        wait(&s);
+        assert!(whole(&s) == at_nineteen, "crossing the change of rules changed the world");
+        drop(s);
+        // with the kept snapshot gone the world cannot be grown again, and says so
+        fs::remove_file(dir.join(SNAPSHOT)).unwrap();
+        fs::remove_file(dir.join(format!("rules-{old}.snap"))).unwrap();
+        let e = Session::load(&dir).err().expect("a world opened without the snapshot its older rules left");
+        assert!(e.contains(&format!("rules-{old}.snap")), "{e}");
+        // a fresh start clears every snapshot a world wrote
+        fs::write(dir.join(format!("rules-{old}.snap")), &image).unwrap();
+        fs::write(dir.join("keep.txt"), "mine").unwrap();
+        clear_world_dir(&dir).unwrap();
+        assert!(!dir.join(format!("rules-{old}.snap")).exists() && !dir.join(SNAPSHOT).exists() && dir.join("keep.txt").exists());
+        for d in [&dir, &straight] { let _ = fs::remove_dir_all(d); }
+    }
+    /// A watched run is the same years as a counted one: however often it stops for the news, the world is the one
+    /// a single counted run grows, and its record replays to that world too.
+    #[test]
+    fn a_watched_run_grows_the_same_world_as_a_counted_one() {
+        let (a, b) = (scratch("watch-counted"), scratch("watch-watched"));
+        for d in [&a, &b] { fs::create_dir_all(d).unwrap(); }
+        let s = Session::create(&b, "watched", 6, 60, 30).unwrap();
+        // everything ticked, so it stops as often as it can
+        s.set_watch(crate::news::Watch { on: crate::news::STOPS.iter().map(|x| x.0).collect() });
+        while s.year_now.load(Ordering::SeqCst) < 45 {
+            s.advance(i64::MAX / 4, true);
+            while s.running.load(Ordering::SeqCst) {
+                if s.year_now.load(Ordering::SeqCst) >= 45 { s.stop.store(true, Ordering::SeqCst); }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert!(!s.broken.load(Ordering::SeqCst), "the world broke: {:?}", lk(&s.message));
+            let d = lk(&s.desk).digest.clone().expect("a run ended with no digest");
+            assert_eq!(d.to, s.year_now.load(Ordering::SeqCst));
+            if let Some(why) = &d.why { assert!(why.starts_with(&format!("Stopped in year {}: ", d.to)), "{why}"); }
+        }
+        let end = s.year_now.load(Ordering::SeqCst);
+        let watched = print(&lk(&s.world));
+        drop(s);
+        let r = Session::load(&b).unwrap();
+        let replayed = print(&lk(&r.world));
+        assert_eq!(lk(&r.desk).watch.on.len(), crate::news::STOPS.len(), "what stops time was not kept with the world");
+        drop(r);
+        let s = Session::create(&a, "counted", 6, 60, 30).unwrap();
+        s.advance(end, false);
+        wait(&s);
+        let counted = print(&lk(&s.world));
+        drop(s);
+        for d in [&a, &b] { let _ = fs::remove_dir_all(d); }
+        assert_eq!(counted, watched, "the watched world differs from the counted one");
+        assert_eq!(counted, replayed, "the watched world's record replays to another world");
+    }
+
+    /// Opening a world tells how far its replay has come, can be called off with nothing written, and left alone
+    /// arrives at the same world as before.
+    #[test]
+    fn opening_a_world_tells_its_years_and_can_be_called_off() {
+        let dir = scratch("opening");
+        fs::create_dir_all(&dir).unwrap();
+        let s = Session::create(&dir, "opening", 6, 60, 30).unwrap();
+        s.advance(25, false);
+        wait(&s);
+        let straight = print(&lk(&s.world));
+        drop(s);
+        // a world with a snapshot opens from it at once; the replay this test watches is the one a world without
+        // a usable snapshot gets (one saved before snapshots, or one whose snapshot was set aside)
+        fs::remove_file(dir.join(SNAPSHOT)).unwrap();
+        let files = || (fs::read(dir.join("meta.json")).unwrap(), fs::read(dir.join("chronicle.md")).unwrap(), fs::read(dir.join("details.md")).unwrap());
+        let before = files();
+        // called off before its first year: refused with the word for it, and the folder is as it was
+        let o = Opening::default();
+        o.cancel.store(true, Ordering::SeqCst);
+        assert_eq!(Session::load_with(&dir, &o).err().as_deref(), Some(CANCELLED));
+        assert_eq!((o.year.load(Ordering::SeqCst), o.of.load(Ordering::SeqCst)), (0, 25));
+        assert!(before == files(), "a cancelled opening wrote to the world's folder");
+        // called off part-way, from another thread, as the screen does it
+        let o = Arc::new(Opening::default());
+        let (o2, d2) = (Arc::clone(&o), dir.clone());
+        let job = thread::spawn(move || Session::load_with(&d2, &o2).map(|s| s.year_now.load(Ordering::SeqCst)));
+        while o.year.load(Ordering::SeqCst) < 3 && !job.is_finished() { thread::sleep(Duration::from_micros(200)); }
+        o.cancel.store(true, Ordering::SeqCst);
+        match job.join().unwrap() {
+            Err(e) => { assert_eq!(e, CANCELLED); assert!(o.year.load(Ordering::SeqCst) < 25); assert!(before == files(), "a cancelled opening wrote to the world's folder"); }
+            Ok(year) => assert_eq!(year, 25), // the replay won the race: it opened whole
+        }
+        // left alone it counts every year and arrives at the same world, with the last run on its desk
+        let o = Opening::default();
+        let r = Session::load_with(&dir, &o).unwrap();
+        assert_eq!((o.year.load(Ordering::SeqCst), o.of.load(Ordering::SeqCst)), (25, 25));
+        assert_eq!(print(&lk(&r.world)), straight, "the world opened year by year differs");
+        assert!(lk(&r.desk).digest.as_ref().is_some_and(|d| d.again && (d.from, d.to) == (0, 25)), "no digest of the last run");
+        drop(r);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

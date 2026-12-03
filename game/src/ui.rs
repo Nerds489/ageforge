@@ -22,7 +22,14 @@ use world::tables::*;
 use crate::events::CATEGORIES;
 use crate::god;
 use crate::kit::*;
-use crate::session::{list_worlds, Session, PRESETS, SIZES};
+use crate::pages::{self, Ref};
+use crate::news::{self, Letter, Weight};
+use crate::session::{list_worlds, lk, Opening, Session, CANCELLED, PRESETS, SIZES};
+
+/// Under this the screens are not drawn at all: a notice says so (thirteen buttons need the width, the home screen and
+/// the dialogs the height).
+const MIN_COLS: u16 = 72;
+const MIN_ROWS: u16 = 20;
 
 const TABS: [&str; 11] = ["Realms", "Chronicle", "Transactions", "Economy", "Guild", "Wars", "People", "Tracked", "Map", "Books", "Minds"];
 const BOOKS: [&str; 16] = ["summary.md", "realms.md", "dynasties.md", "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md",
@@ -54,7 +61,16 @@ fn parts(r: Rect, n: usize) -> Vec<Rect> {
 
 fn notify(t: &mut Vec<Toast>, text: impl Into<String>, error: bool) { t.push(Toast { text: text.into(), error, at: Instant::now() }); }
 
-enum Modal { None, NewWorld, Confirm, God, Edit(usize) }
+enum Modal { None, NewWorld, Confirm, God, Edit(usize), Pick(Vec<Ref>), News }
+
+/// A world being opened on a thread of its own: the screen shows how far its replay has come, and Esc calls it off.
+struct Job { handle: std::thread::JoinHandle<Result<Arc<Session>, String>>, progress: Arc<Opening>, name: String, started: Instant }
+
+/// A page gone through: what it is of, its name once built, and the line the cursor was left on.
+struct Crumb { to: Ref, title: String, line: usize }
+
+/// Where the chronicle's cursor is sent: to a year, or on by so many years (back when negative).
+enum Go { Year(i64), Step(i64) }
 
 struct App {
     ui: Ui,
@@ -62,7 +78,7 @@ struct App {
     modal: Modal,
     mui: Ui,
     worlds: Vec<(PathBuf, Value)>,
-    opening: Option<std::thread::JoinHandle<Result<Arc<Session>, String>>>,
+    opening: Option<Job>,
     s: Option<Arc<Session>>,
     tab: usize,
     acts: u64,
@@ -71,6 +87,21 @@ struct App {
     god_scroll: u16,
     dice: god::Dice,
     quit: bool,
+    /// The window is under the smallest size the screens are laid out for: only a notice is drawn, and no key but
+    /// quit is taken, so nothing can be pressed unseen.
+    small: bool,
+    /// The pages gone through from the open tab; the last is the one shown, and none means the tab itself.
+    trail: Vec<Crumb>,
+    /// The page shown, and the stamp of the world it was built from.
+    page: Option<(i64, pages::Page)>,
+    /// Every name that opens a page, as the world stood at that stamp, and when it was last gathered.
+    names: Option<(i64, pages::Names)>,
+    names_at: Option<Instant>,
+    /// The doors drawn in this frame (who each may lead to), and for each reader the doors on its cursor's line.
+    doors: Vec<Vec<Ref>>,
+    here: std::collections::HashMap<&'static str, Vec<usize>>,
+    /// The control that had the focus when the first page was opened; Esc on the last page hands it back.
+    back_focus: String,
 }
 
 #[derive(Default)]
@@ -95,10 +126,45 @@ struct Views {
     book: (usize, String),
     minds: String,
     last: Option<Instant>,
+    /// The chronicle tab: the filter last drawn, how many events it has weighed, the events it picked (their
+    /// places in the session's list) and their lines. A frame weighs only the events that came since the last one.
+    chron_key: Option<(String, bool, String)>,
+    chron_seen: usize,
+    chron_picked: Vec<usize>,
+    /// Where the chronicle's cursor is to go when the tab is next drawn.
+    chron_go: Option<Go>,
+}
+
+impl Views {
+    /// Bring the chronicle tab's pick up to date: every event that passes the filter, oldest first, by its place in
+    /// the session's list. Events are only ever added, so with the same filter only the new ones are weighed; a
+    /// changed filter (or a shorter list) is searched whole. The tab draws only the lines on screen, so the pick
+    /// holds the whole chronicle, not its newest 1,500 entries.
+    fn chronicle(&mut self, ev: &[crate::session::Event], cat: &str, major: bool, q: &str) {
+        let pass = |e: &crate::session::Event| (cat == "all" || e.cat == cat) && (!major || e.major) && (q.is_empty() || e.text.to_lowercase().contains(q));
+        let same = self.chron_key.as_ref().is_some_and(|k| k.0 == cat && k.1 == major && k.2 == q) && ev.len() >= self.chron_seen;
+        if same {
+            for (i, e) in ev.iter().enumerate().skip(self.chron_seen) { if pass(e) { self.chron_picked.push(i); } }
+        } else {
+            self.chron_picked = ev.iter().enumerate().filter(|(_, e)| pass(e)).map(|(i, _)| i).collect();
+            self.chron_key = Some((cat.to_string(), major, q.to_string()));
+        }
+        self.chron_seen = ev.len();
+    }
+}
+
+/// The search box of the chronicle: `year:412` sends the cursor to that year and filters nothing.
+fn chron_query(raw: &str) -> (String, Option<i64>) {
+    let raw = raw.to_lowercase();
+    match raw.strip_prefix("year:") { Some(y) => (String::new(), y.trim().parse().ok()), None => (raw, None) }
 }
 
 pub fn run() -> std::io::Result<()> {
     let mut term = ratatui::init();
+    // The terminal's own hook puts the screen back when the game panics. The mouse has to be handed back too, or
+    // every click in the shell afterwards prints escape codes.
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| { let _ = execute!(std::io::stdout(), DisableMouseCapture); prev(info); }));
     if let Err(e) = execute!(std::io::stdout(), EnableMouseCapture) { ratatui::restore(); return Err(e); }
     let res = main_loop(&mut term);
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
@@ -107,17 +173,9 @@ pub fn run() -> std::io::Result<()> {
 }
 
 fn main_loop(term: &mut DefaultTerminal) -> std::io::Result<()> {
-    let mut app = App { ui: Ui::default(), toasts: vec![], modal: Modal::None, mui: Ui::default(), worlds: list_worlds(), opening: None, s: None, tab: 0,
-                        acts: 0, views: Views { built: [-1; TABS.len()], ..Default::default() }, run_started: None, god_scroll: 0, dice: god::Dice::new(), quit: false };
-    app.ui.cursor.insert("worlds".into(), 0);
+    let mut app = App::new();
     while !app.quit {
-        if app.opening.as_ref().is_some_and(|j| j.is_finished()) {
-            match app.opening.take().unwrap().join() {
-                Ok(Ok(s)) => app.enter_world(s),
-                Ok(Err(e)) => notify(&mut app.toasts, format!("Cannot open it: {e}"), true),
-                Err(_) => notify(&mut app.toasts, "Opening the world failed.", true),
-            }
-        }
+        app.poll_opening();
         term.draw(|f| app.draw(f))?;
         if !event::poll(Duration::from_millis(100))? { continue; }
         match event::read()? {
@@ -130,21 +188,58 @@ fn main_loop(term: &mut DefaultTerminal) -> std::io::Result<()> {
 }
 
 impl App {
+    fn new() -> App {
+        let mut app = App { ui: Ui::default(), toasts: vec![], modal: Modal::None, mui: Ui::default(), worlds: list_worlds(), opening: None, s: None, tab: 0,
+                            acts: 0, views: Views { built: [-1; TABS.len()], ..Default::default() }, run_started: None, god_scroll: 0, dice: god::Dice::new(), quit: false,
+                            small: false, trail: vec![], page: None, names: None, names_at: None, doors: vec![], here: Default::default(), back_focus: String::new() };
+        app.ui.cursor.insert("worlds".into(), 0);
+        app
+    }
+
+    /// The world being opened, once its replay is done (or was called off, or failed).
+    fn poll_opening(&mut self) {
+        if !self.opening.as_ref().is_some_and(|j| j.handle.is_finished()) { return; }
+        match self.opening.take().unwrap().handle.join() {
+            Ok(Ok(s)) => self.enter_world(s),
+            Ok(Err(e)) if e == CANCELLED => notify(&mut self.toasts, "Opening cancelled. Nothing was changed.", false),
+            Ok(Err(e)) => notify(&mut self.toasts, format!("Cannot open it: {e}"), true),
+            Err(_) => notify(&mut self.toasts, "Opening the world failed.", true),
+        }
+    }
+
     fn enter_world(&mut self, s: Arc<Session>) {
+        let last_time = lk(&s.desk).digest.as_ref().is_some_and(|d| d.again);
         self.s = Some(s);
         self.tab = 0;
         self.views = Views { built: [-1; TABS.len()], ..Default::default() };
         self.ui = Ui::default();
-        for id in ["realms", "people-list", "books"] { self.ui.cursor.insert(id.into(), 0); }
-        for id in ["chron<", "tx<", "econ", "classes", "rich", "parties", "quests", "hall<", "wars", "sheet", "tracked<", "book", "ledger"] { self.ui.scroll.insert(id.into(), 0); }
+        (self.trail, self.page, self.names) = (vec![], None, None);
+        // every table has a row cursor, so Enter opens the page of what the row names; the logs and the books are
+        // readers, which make their own cursor when first drawn
+        for id in ["realms", "people-list", "books", "ledger", "econ", "classes", "rich", "parties", "quests"] { self.ui.cursor.insert(id.into(), 0); }
         self.ui.selects.insert("chron-cat".into(), Select::new("all kinds", std::iter::once(("all kinds".to_string(), json!("all"), String::new())).chain(CATEGORIES.iter().map(|c| (c.to_string(), json!(c), String::new()))).collect()).first());
         self.ui.selects.insert("chron-level".into(), Select::new("major only", vec![("major only".into(), json!("major"), String::new()), ("everything".into(), json!("all"), String::new())]).first());
-        self.ui.focus = "fwd100".into();
+        self.ui.focus = "realms".into(); // not a time button: a stray Enter must not cost a century
+        // a reopened world starts on what happened last time
+        if last_time { self.open_news(false); }
+    }
+
+    /// The news desk: the digest of the last run, the letters, and what stops a watched run (opened on that
+    /// checklist when `stops`).
+    fn open_news(&mut self, stops: bool) {
+        let Some(s) = self.s.clone() else { return };
+        let on: Vec<Value> = lk(&s.desk).watch.on.iter().map(|k| json!(k)).collect();
+        self.mui = Ui::default();
+        self.mui.selects.insert("stops".into(), Select::checklist("nothing: a watched run goes on until you stop it", news::STOPS.iter().map(|x| (x.1.to_string(), json!(x.0), String::new())).collect(), &on));
+        self.mui.focus = if stops { "stops" } else { "letters" }.into();
+        if stops { self.mui.open = Some("stops".into()); }
+        self.modal = Modal::News;
     }
 
     fn leave_world(&mut self) {
         if let Some(s) = &self.s { s.save(); }
         self.s = None;
+        (self.trail, self.page, self.names) = (vec![], None, None);
         self.ui = Ui::default();
         self.ui.cursor.insert("worlds".into(), 0);
         self.worlds = list_worlds();
@@ -155,9 +250,14 @@ impl App {
     // ---------------------------------------------------------------- input
     fn key(&mut self, k: KeyEvent) {
         if k.code == KeyCode::Char('q') && k.modifiers.contains(KeyModifiers::CONTROL) {
-            if self.running() { notify(&mut self.toasts, "Wait for the years to finish, or press Stop.", false); } else { if self.s.is_some() { self.leave_world(); } self.quit = true; }
+            if self.running() { notify(&mut self.toasts, "Wait for the years to finish, or press Stop.", false); } else {
+                if let Some(j) = &self.opening { j.progress.cancel.store(true, Ordering::SeqCst); }
+                if self.s.is_some() { self.leave_world(); }
+                self.quit = true;
+            }
             return;
         }
+        if self.small { return; }
         if !matches!(self.modal, Modal::None) {
             if k.code == KeyCode::Esc && self.mui.open.is_none() { self.modal = Modal::None; return; }
             if let Modal::God = self.modal {
@@ -171,18 +271,44 @@ impl App {
             return;
         }
         if self.s.is_none() {
+            // while a world is being opened only Esc is taken: it calls the opening off
+            if let Some(j) = &self.opening { if k.code == KeyCode::Esc { j.progress.cancel.store(true, Ordering::SeqCst); } return; }
             let act = self.ui.key(k);
             self.home_act(act);
             return;
         }
         // the world: bindings first, unless typing into a box or choosing from a list
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        // On a page Esc (or Backspace) goes back the way you came, one page at a time, then to the tab as it was.
+        if !self.trail.is_empty() && self.ui.open.is_none() && matches!(k.code, KeyCode::Esc | KeyCode::Backspace) { self.back(); return; }
+        if k.code == KeyCode::Esc && self.ui.open.is_none() && self.running() { self.press("stop"); return; }
+        if k.code == KeyCode::Char('g') && ctrl { self.press("god"); return; }
+        // the news desk and what stops time: Ctrl+l and Ctrl+n anywhere, plain l and n where letters are not typed
+        if ctrl && self.ui.open.is_none() && matches!(k.code, KeyCode::Char('l' | 'n')) { self.open_news(k.code == KeyCode::Char('n')); return; }
+        // On the two tabs with a search box, a letter typed anywhere goes into the box. A name begun while the list had
+        // the focus used to fire whatever its letters and digits were bound to (g opened god mode, 5 ran a century).
+        if self.ui.open.is_none() && !ctrl && !self.ui.focus.starts_with("in:") && self.trail.is_empty() {
+            if let (Some(sid), KeyCode::Char(c)) = (match self.tab { 1 => Some("in:chron"), 6 => Some("in:people"), _ => None }, k.code) {
+                if c.is_alphabetic() || c == ':' || c == '#' { self.ui.focus = sid.to_string(); }
+            }
+        }
         let typing = self.ui.focus.starts_with("in:") || self.ui.open.is_some();
         if !typing {
             match k.code {
                 KeyCode::Char(c @ '1'..='9') => { self.press(&format!("fwd{}", PRESETS[(c as u8 - b'1') as usize])); return; }
                 KeyCode::Char('g') => { self.press("god"); return; }
+                KeyCode::Char('l') => { self.open_news(false); return; }
+                KeyCode::Char('n') => { self.open_news(true); return; }
+                // Space watches (or stops the run), unless a button has the focus: there it presses the button
+                KeyCode::Char(' ') if !(self.ui.focus.starts_with("fwd") || matches!(self.ui.focus.as_str(), "stop" | "god" | "end" | "close" | "track" | "untrack" | "edit")) => { self.press("watch"); return; }
                 KeyCode::Left => { self.set_tab((self.tab + TABS.len() - 1) % TABS.len()); return; }
                 KeyCode::Right => { self.set_tab((self.tab + 1) % TABS.len()); return; }
+                // the chronicle: a decade back or on, a century with the shifted key
+                KeyCode::Char(c @ ('[' | ']' | '{' | '}')) if self.tab == 1 && self.trail.is_empty() => {
+                    self.views.chron_go = Some(Go::Step(match c { '[' => -10, ']' => 10, '{' => -100, _ => 100 }));
+                    self.ui.focus = "chron".into();
+                    return;
+                }
                 _ => {}
             }
         }
@@ -191,6 +317,7 @@ impl App {
     }
 
     fn mouse(&mut self, m: crossterm::event::MouseEvent) {
+        if self.s.is_none() && self.opening.is_some() { return; }
         if !matches!(self.modal, Modal::None) {
             if let Modal::God = self.modal {
                 if matches!(m.kind, event::MouseEventKind::ScrollUp | event::MouseEventKind::ScrollDown) && self.mui.open.is_none() {
@@ -208,13 +335,17 @@ impl App {
 
     fn set_tab(&mut self, t: usize) {
         self.tab = t;
-        self.ui.focus = match t { 1 => "chron<", 6 => "people-list", 9 => "books", 0 => "realms", 5 => "wars", 7 => "tracked<", _ => "fwd100" }.to_string();
+        (self.trail, self.page) = (vec![], None);
+        // Every tab hands the focus to its own first pane, never to a time button: Enter after an arrow key used to
+        // run a hundred years on five of the eleven tabs.
+        self.ui.focus = match t { 0 => "realms", 1 => "chron", 2 => "ledger", 3 => "econ", 4 => "parties", 5 => "wars", 6 => "people-list", 7 => "tracked", 8 => "map", 9 => "books", _ => "minds" }.to_string();
     }
 
     fn home_act(&mut self, act: Act) {
         if let Act::Pressed(id) = act {
             match id.as_str() {
                 "new" => {
+                    if self.opening.is_some() { notify(&mut self.toasts, "A world is being opened. Wait for it, then start another.", false); return; }
                     self.mui = Ui::default();
                     self.mui.set_input("in:name", "");
                     self.mui.set_input("in:seed", "1");
@@ -226,8 +357,10 @@ impl App {
                     if self.opening.is_some() { return; }
                     let i = self.ui.cursor_of("worlds");
                     let Some((dir, meta)) = self.worlds.get(i).cloned() else { notify(&mut self.toasts, "Pick a world first.", false); return };
-                    notify(&mut self.toasts, format!("Opening the world: replaying {} years of its history...", meta["year"].as_i64().unwrap_or(0)), false);
-                    self.opening = Some(std::thread::spawn(move || Session::load(&dir)));
+                    let progress = Arc::new(Opening::default());
+                    progress.of.store(meta["year"].as_i64().unwrap_or(0), Ordering::SeqCst);
+                    let p = Arc::clone(&progress);
+                    self.opening = Some(Job { handle: std::thread::spawn(move || Session::load_with(&dir, &p)), progress, name: meta["name"].as_str().unwrap_or("the world").to_string(), started: Instant::now() });
                 }
                 "quit" => self.quit = true,
                 _ => {}
@@ -236,6 +369,71 @@ impl App {
     }
 
     fn press(&mut self, id: &str) { self.world_act(Act::Pressed(id.to_string())); }
+
+    // ---------------------------------------------------------------- pages
+    /// Go through a door: its page is shown over the open tab, and Esc comes back.
+    fn open(&mut self, to: Ref) {
+        if self.trail.last().is_some_and(|c| c.to == to) { return; }
+        match self.trail.last_mut() { Some(c) => c.line = self.ui.cursor_of("page"), None => self.back_focus = self.ui.focus.clone() }
+        if self.trail.len() >= 40 { self.trail.remove(0); }
+        self.trail.push(Crumb { to, title: String::new(), line: 0 });
+        self.show_page(0);
+    }
+
+    fn show_page(&mut self, line: usize) {
+        self.ui.cursor.insert("page".into(), line);
+        self.ui.tops.remove("page");
+        self.ui.focus = "page".into();
+        self.page = None;
+        self.views.last = None; // built on the next frame, not after the wait between looks at a running world
+    }
+
+    /// Back the way you came: the page before this one at the line you left it on, or the tab as it was.
+    fn back(&mut self) {
+        self.trail.pop();
+        match self.trail.last().map(|c| c.line) {
+            Some(line) => self.show_page(line),
+            None => { self.page = None; self.ui.focus = std::mem::take(&mut self.back_focus); }
+        }
+    }
+
+    /// Open what a line names: the one thing, or a list to choose from when it names several.
+    fn open_from(&mut self, mut cands: Vec<Ref>) {
+        match cands.len() {
+            0 => notify(&mut self.toasts, "Nothing on this line has a page of its own.", false),
+            1 => self.open(cands[0]),
+            _ => {
+                cands.truncate(40);
+                self.mui = Ui::default();
+                self.mui.cursor.insert("pick".into(), 0);
+                self.mui.focus = "pick".into();
+                self.modal = Modal::Pick(cands);
+            }
+        }
+    }
+
+    /// Everything the doors on a reader's cursor line may lead to.
+    fn doors_here(&self, id: &str) -> Vec<Ref> {
+        let mut out = vec![];
+        for &k in self.here.get(id).map(|v| v.as_slice()).unwrap_or(&[]) {
+            for r in self.doors.get(k).map(|v| v.as_slice()).unwrap_or(&[]) { if !out.contains(r) { out.push(*r); } }
+        }
+        out
+    }
+
+    /// Everyone and everything a table row names, in any of its cells.
+    fn named_in_row(&self, rows: &[Vec<String>], id: &str) -> Vec<Ref> {
+        let (Some(row), Some((_, names))) = (rows.get(self.ui.cursor_of(id)), &self.names) else { return vec![] };
+        let mut out = vec![];
+        for cell in row { for (_, _, cands) in names.find(cell) { for r in cands { if !out.contains(&r) { out.push(r); } } } }
+        out
+    }
+
+    /// The realm a table row is about, from the name in its first cell.
+    fn realm_of_row(&self, rows: &[Vec<String>], id: &str) -> Vec<Ref> {
+        let (Some(row), Some((_, names))) = (rows.get(self.ui.cursor_of(id)), &self.names) else { return vec![] };
+        names.realms_named(row.first().map(|s| s.as_str()).unwrap_or(""))
+    }
 
     fn world_act(&mut self, act: Act) {
         let s = self.s.clone().unwrap();
@@ -246,13 +444,22 @@ impl App {
                     let n: i64 = n.parse().unwrap_or(100);
                     if self.running() { notify(&mut self.toasts, "Already running.", false); return; }
                     if s.ended() { notify(&mut self.toasts, "This world has ended.", false); return; }
-                    s.advance(n);
+                    s.advance(n, false);
                     self.run_started = Some(Instant::now());
-                    notify(&mut self.toasts, format!("Moving the world forward {n} years..."), false);
+                    notify(&mut self.toasts, format!("Moving the world forward {n} year{}...", if n == 1 { "" } else { "s" }), false);
                     return;
                 }
                 let sel_char = self.views.people.get(self.ui.cursor_of("people-list")).map(|x| x.0);
                 match id.as_str() {
+                    "watch" => {
+                        if self.running() { s.stop.store(true, Ordering::SeqCst); notify(&mut self.toasts, "Stopping at the end of this year...", false); }
+                        else if s.ended() { notify(&mut self.toasts, "This world has ended.", false); }
+                        else {
+                            s.advance(i64::MAX / 4, true);
+                            self.run_started = Some(Instant::now());
+                            notify(&mut self.toasts, "Watching: time runs until something worth stopping for happens. Space or Esc stops it.", false);
+                        }
+                    }
                     "stop" => { s.stop.store(true, Ordering::SeqCst); notify(&mut self.toasts, "Stopping at the end of this year...", false); }
                     "god" => { if self.running() { notify(&mut self.toasts, "Wait for the years to finish first.", false); } else { self.open_god(); } }
                     "end" => { if !self.running() { self.mui = Ui::default(); self.mui.focus = "no".into(); self.modal = Modal::Confirm; } }
@@ -267,13 +474,27 @@ impl App {
                         let Some(c) = sel_char else { notify(&mut self.toasts, "Pick someone in the list first.", false); return };
                         self.open_edit(c);
                     }
-                    _ => {}
+                    // doors: Enter (or a second click) on a row or a line opens the page of what it names
+                    "realms" => { if let Some(k) = self.views.realms.get(self.ui.cursor_of("realms")).and_then(|r| r[0].parse().ok()) { self.open(Ref::Realm(k)); } }
+                    "people-list" => { if let Some(c) = sel_char { self.open(Ref::Person(c)); } }
+                    "rich" => { if let Some(c) = self.views.rich.get(self.ui.cursor_of("rich")).and_then(|r| r.last()).and_then(|c| c.parse().ok()) { self.open(Ref::Person(c)); } }
+                    "ledger" => { let c = self.realm_of_row(&self.views.ledger, "ledger"); self.open_from(c); }
+                    "econ" => { let c = self.realm_of_row(&self.views.econ, "econ"); self.open_from(c); }
+                    "classes" => { let c = self.realm_of_row(&self.views.classes, "classes"); self.open_from(c); }
+                    "parties" => { let c = self.named_in_row(&self.views.parties, "parties"); self.open_from(c); }
+                    "quests" => { let c = self.named_in_row(&self.views.quests, "quests"); self.open_from(c); }
+                    "page" | "chron" | "wars" | "tracked" | "desk" | "tx" | "hall" | "sheet" | "book" | "minds" => { let c = self.doors_here(&id); self.open_from(c); }
+                    _ => {
+                        if let Some(c) = id.strip_prefix("door:").and_then(|k| k.parse::<usize>().ok()).and_then(|k| self.doors.get(k).cloned()) { self.open_from(c); }
+                    }
                 }
             }
             Act::Changed(id) => {
                 if id == "in:people" { self.ui.cursor.insert("people-list".into(), 0); self.views.built[6] = -1; }
                 if id == "people-list" || id == "books" { self.views.built[self.tab] = -1; }
-                if id.starts_with("chron") || id == "in:chron" { self.ui.scroll.insert("chron<".into(), 0); }
+                // a changed filter starts again at the newest entry; a year typed into the box sends the cursor there
+                if id == "chron-cat" || id == "chron-level" || id == "in:chron" { self.ui.cursor.remove("chron"); self.ui.tops.remove("chron"); }
+                if id == "in:chron" { if let (_, Some(y)) = chron_query(&self.ui.input("in:chron")) { self.views.chron_go = Some(Go::Year(y)); } }
             }
             Act::Scrolled => { if matches!(self.ui.focus.as_str(), "people-list" | "books") { self.views.built[self.tab] = -1; } }
             Act::None => {}
@@ -283,7 +504,8 @@ impl App {
     fn god_act(&mut self, act: &str, args: serde_json::Map<String, Value>) -> bool {
         let s = self.s.clone().unwrap();
         match s.god(act, args) {
-            Ok(t) => { notify(&mut self.toasts, t, false); self.acts += 1; self.views.built = [-1; TABS.len()]; true }
+            // an act that answers with a bare number (a new person's id) has said nothing a player can read
+            Ok(t) => { if !t.chars().all(|c| c.is_ascii_digit()) { notify(&mut self.toasts, t, false); } self.acts += 1; self.views.built = [-1; TABS.len()]; true }
             Err(e) => { notify(&mut self.toasts, e, true); false }
         }
     }
@@ -377,6 +599,25 @@ impl App {
             }
             Modal::God => self.god_pressed(act),
             Modal::Edit(c) => self.edit_pressed(c, act),
+            Modal::News => match act {
+                // Enter on a letter (or a click on a name in one) leaves the desk for the page of what it names
+                Act::Pressed(id) if id == "letters" || id.starts_with("door:") => {
+                    let c = if id == "letters" { self.doors_here("letters") } else { id[5..].parse::<usize>().ok().and_then(|k| self.doors.get(k).cloned()).unwrap_or_default() };
+                    if !c.is_empty() { self.modal = Modal::None; }
+                    self.open_from(c);
+                }
+                Act::Changed(id) if id == "stops" => {
+                    let keys: Vec<String> = self.mui.checked("stops").iter().filter_map(|v| v.as_str().map(String::from)).collect();
+                    if let Some(s) = &self.s { s.set_watch(news::Watch::from_keys(&keys)); }
+                }
+                _ => {}
+            },
+            Modal::Pick(_) => {
+                if matches!(&act, Act::Pressed(id) if id == "pick") {
+                    let Modal::Pick(cands) = std::mem::replace(&mut self.modal, Modal::None) else { return };
+                    if let Some(&to) = cands.get(self.mui.cursor_of("pick")) { self.open(to); }
+                }
+            }
             Modal::None => {}
         }
     }
@@ -527,7 +768,17 @@ impl App {
     fn draw(&mut self, f: &mut Frame) {
         let area = f.area();
         fill(f.buffer_mut(), area, BG);
+        self.small = area.width < MIN_COLS || area.height < MIN_ROWS;
+        if self.small {
+            self.ui.begin();
+            self.mui.begin();
+            let lines = [format!("Realm of Ages needs a window of {MIN_COLS} x {MIN_ROWS}; this one is {} x {}.", area.width, area.height), "Make it larger to go on. Ctrl+q quits.".to_string()];
+            for (i, l) in lines.iter().enumerate() { if (i as u16) < area.height { f.buffer_mut().set_stringn(area.x, area.y + i as u16, l, area.width as usize, Style::default().fg(TEXT).bg(BG)); } }
+            return;
+        }
         self.ui.begin();
+        self.doors.clear();
+        self.here.clear();
         if self.s.is_none() { self.draw_home(f, area); } else { self.draw_world(f, area); }
         if matches!(self.modal, Modal::None) { self.ui.dropdown(f); } else { self.draw_modal(f, area); }
         toasts(f, &mut self.toasts);
@@ -538,22 +789,40 @@ impl App {
         let w = 80.min(area.width);
         let x = area.x + (area.width - w) / 2;
         let col = |y: u16, h: u16| Rect { x, y, width: w, height: h };
-        let top = area.y + 1 + (area.height.saturating_sub(31)) / 2;
+        // The title, the list, one row of buttons: it fits the smallest window the game takes (it used to need 30 rows
+        // and ended the game on a default 80 x 24 terminal).
+        let list_h = area.height.saturating_sub(12).clamp(4, 14);
+        let top = area.y + 1 + area.height.saturating_sub(list_h + 11) / 2;
+        if self.worlds.is_empty() && (self.ui.focus.is_empty() || self.ui.focus == "worlds") { self.ui.focus = "new".into(); }
         let buf = f.buffer_mut();
-        center(buf, col(top, 1), top + 1, "REALM OF AGES", Style::default().fg(TEXT).add_modifier(Modifier::BOLD));
-        center(buf, col(top, 1), top + 2, "A world that runs a century at a time, for as long as you let it.", Style::default().fg(TEXT));
-        self.ui.button(f, Rect { x, y: top + 4, width: 19, height: 3 }, "new", "Start new world", Variant::Success);
-        self.ui.label(f, col(top + 8, 1), "Saved worlds:", Style::default().fg(TEXT));
+        center(buf, col(top, 1), top, "REALM OF AGES", Style::default().fg(TEXT).add_modifier(Modifier::BOLD));
+        center(buf, col(top, 1), top + 1, "A world that runs a century at a time, for as long as you let it.", Style::default().fg(TEXT));
+        self.ui.label(f, col(top + 3, 1), if self.worlds.is_empty() { "No worlds yet. Start one: it takes about a second." } else { "Saved worlds (Enter opens the one picked):" }, Style::default().fg(TEXT));
         let items: Vec<String> = self.worlds.iter().map(|(_, m)| {
             let state = if m["ended"].as_bool().unwrap_or(false) { "ended".to_string() } else { format!("year {}", m["year"].as_i64().unwrap_or(0)) };
             let old = if m["engine"].as_str() != Some("rust") { ", old engine: read its books on disk" }
                       else if m["rules"].as_i64().unwrap_or(1) != crate::session::RULES_VERSION { ", other rules: read its books on disk" } else { "" };
             format!("{}  ({state}, seed {}{old})", m["name"].as_str().unwrap_or("?"), m["seed"])
         }).collect();
-        self.ui.option_list(f, col(top + 9, 12), "worlds", &items);
-        self.ui.button(f, Rect { x, y: top + 22, width: 23, height: 3 }, "load", "Load selected world", Variant::Primary);
-        self.ui.button(f, Rect { x, y: top + 26, width: 10, height: 3 }, "quit", "Quit", Variant::Error);
-        footer(f, Rect { y: area.y + area.height - 1, height: 1, ..area }, &[("^q", "Quit"), ("tab", "next"), ("enter", "press")]);
+        self.ui.option_list(f, col(top + 4, list_h), "worlds", &items);
+        let by = top + 5 + list_h;
+        self.ui.button(f, Rect { x, y: by, width: 19, height: 3 }, "new", "Start new world", Variant::Success);
+        self.ui.button(f, Rect { x: x + 20, y: by, width: 23, height: 3 }, "load", "Load selected world", Variant::Primary);
+        self.ui.button(f, Rect { x: x + 44, y: by, width: 10, height: 3 }, "quit", "Quit", Variant::Error);
+        let keys: &[(&str, &str)] = if self.opening.is_some() { &[("esc", "Cancel the opening"), ("^q", "Quit")] } else { &[("^q", "Quit"), ("tab", "next"), ("enter", "press")] };
+        footer(f, Rect { y: area.y + area.height - 1, height: 1, ..area }, keys);
+        // A world being opened: its replay counted year by year, where there used to be a still screen.
+        if let Some(job) = &self.opening {
+            let (y, of) = (job.progress.year.load(Ordering::SeqCst), job.progress.of.load(Ordering::SeqCst));
+            let inner = modal(f, centered(area, 66, 9), ACCENT);
+            let st = Style::default().fg(TEXT).bg(SURFACE);
+            self.ui.label(f, inner, &format!("Opening {}", job.name), st.add_modifier(Modifier::BOLD));
+            let line = if job.progress.cancel.load(Ordering::SeqCst) { "Calling it off at the end of this year...".to_string() } else { format!("Replaying its record: year {y} of {of}") };
+            self.ui.label(f, Rect { y: inner.y + 2, height: 1, ..inner }, &line, st);
+            let eta = (y > 0 && of > y).then(|| job.started.elapsed().mul_f64((of - y) as f64 / y as f64));
+            if inner.height > 4 && inner.width > 30 { progress(f, Rect { y: inner.y + 4, height: 1, ..inner }, (of > 0).then(|| y as f64 / of as f64), eta); }
+            self.ui.label(f, Rect { y: inner.y + 6, height: 1, ..inner }, "Esc cancels. Nothing is written until the replay is done.", st.fg(MUTED));
+        }
     }
 
     fn stamp(&self) -> i64 { self.s.as_ref().unwrap().year_now.load(Ordering::SeqCst) * 1_000_000 + self.acts as i64 }
@@ -563,11 +832,27 @@ impl App {
         let s = self.s.clone().unwrap();
         let stamp = self.stamp();
         let map_resized = self.tab == 8 && self.views.map_size != (body.width, body.height);
-        if self.views.built[self.tab] == stamp && !map_resized { return; }
+        let need_tab = self.views.built[self.tab] != stamp || map_resized;
+        // The names are gathered again when the world has moved. That reads every person of note with the world
+        // held, so while years run it is done every five seconds at most: a name five years stale still opens.
+        let need_names = self.names.as_ref().is_none_or(|n| n.0 != stamp)
+            && !(self.running() && self.names.is_some() && self.names_at.is_some_and(|t| t.elapsed() < Duration::from_secs(5)));
+        let need_page = self.trail.last().is_some_and(|c| self.page.as_ref().is_none_or(|p| p.0 != stamp || p.1.of != c.to));
+        if !need_tab && !need_names && !need_page { return; }
         if self.running() && self.views.last.is_some_and(|t| t.elapsed() < Duration::from_millis(900)) { return; }
-        let Ok(st) = s.world.try_lock() else { return };
+        // The years thread takes the world back the moment it lets go, so a bare try_lock here almost never landed and
+        // a tab opened during a run stayed as it was, or blank, until the run ended. Ask, and it waits between years.
+        let Ok(st) = s.world.try_lock() else { if self.running() { s.want_view.store(true, Ordering::SeqCst); } return };
+        s.want_view.store(false, Ordering::SeqCst);
         self.views.last = Some(Instant::now());
         self.views.status = status_line(&st);
+        if need_names { self.names = Some((stamp, pages::Names::build(&st))); self.names_at = Some(Instant::now()); }
+        if let (true, Some(c), Some((_, names))) = (need_page, self.trail.last_mut(), &self.names) {
+            let page = pages::build(&st, c.to, &crate::session::lk(&s.events), names);
+            c.title = page.title.clone();
+            self.page = Some((stamp, page));
+        }
+        if !need_tab { return; }
         match self.tab {
             0 => self.views.realms = crate::sheet::realm_rows(&st),
             2 => { self.views.ledger = crate::sheet::ledger_rows(&st, st.year - 100); self.views.tx = crate::sheet::tx_lines(&st, 1500); }
@@ -579,7 +864,7 @@ impl App {
                 let i = self.ui.cursor_of("people-list").min(self.views.people.len().saturating_sub(1));
                 self.ui.cursor.insert("people-list".into(), i);
                 if let Some(&(c, _)) = self.views.people.get(i) {
-                    if self.views.sheet.0 != c { self.ui.scroll.insert("sheet".into(), 0); }
+                    if self.views.sheet.0 != c { self.ui.cursor.insert("sheet".into(), 0); self.ui.tops.remove("sheet"); }
                     self.views.sheet = (c, crate::sheet::sheet(&st, c));
                 }
             }
@@ -589,7 +874,7 @@ impl App {
                 let i = self.ui.cursor_of("books").min(BOOKS.len() - 1);
                 self.ui.cursor.insert("books".into(), i);
                 let t = std::fs::read_to_string(s.dir.join(BOOKS[i])).unwrap_or_else(|_| "_Not written yet: move the world forward first._".into());
-                if self.views.book.0 != i { self.ui.scroll.insert("book".into(), 0); }
+                if self.views.book.0 != i { self.ui.cursor.insert("book".into(), 0); self.ui.tops.remove("book"); }
                 self.views.book = (i, t.chars().take(300_000).collect());
             }
             10 => self.views.minds = crate::books::minds_book(&st).join("\n"),
@@ -601,22 +886,34 @@ impl App {
     fn draw_world(&mut self, f: &mut Frame, area: Rect) {
         let s = self.s.clone().unwrap();
         let y0 = area.y;
-        let body = Rect { x: area.x, y: y0 + 8, width: area.width, height: area.height.saturating_sub(9) };
+        // a window 140 columns wide or more keeps the letters beside every tab
+        let side_w = if area.width >= 140 { 46 } else { 0 };
+        let body = Rect { x: area.x, y: y0 + 8, width: area.width - side_w, height: area.height.saturating_sub(9) };
         self.refresh(body);
         let msg = crate::session::lk(&s.message).take();
-        if let Some(msg) = msg { notify(&mut self.toasts, msg, false); self.acts += 1; self.views.built = [-1; TABS.len()]; self.run_started = None; }
+        if let Some(msg) = msg {
+            self.acts += 1;
+            self.views.built = [-1; TABS.len()];
+            self.run_started = None;
+            // A run of ten years or more, or one that stopped for something, ends on the desk's digest; a short one
+            // on a notice, as before.
+            let card = { let mut d = lk(&s.desk); std::mem::take(&mut d.fresh) && d.digest.as_ref().is_some_and(|g| g.why.is_some() || g.to - g.from >= 10) };
+            if card && matches!(self.modal, Modal::None) { self.open_news(false); } else { notify(&mut self.toasts, msg, false); }
+        }
         header(f, Rect { y: y0, height: 1, ..area }, "Realm of Ages", &s.name());
         let year = s.year_now.load(Ordering::SeqCst);
         let ended = if s.ended() { " ENDED" } else { "" };
         let status = Rect { y: y0 + 1, height: 1, ..area };
         fill(f.buffer_mut(), status, BOOST);
-        let status_text = if self.running() { format!("{}   running... year {year}", s.name()) } else { String::new() };
-        f.buffer_mut().set_line(status.x + 1, status.y, &Line::from(if self.running() {
-            vec![Span::styled(status_text, Style::default().fg(TEXT).bg(BOOST).add_modifier(Modifier::BOLD))]
-        } else { vec![
+        // The vital signs stay up while years run (they are read between years); the year counts in amber beside them.
+        let running_now = self.running();
+        // while years run they come from the desk, which the years thread writes every year: no wait for the world
+        let (pulse, headline) = { let d = lk(&s.desk); (if running_now { d.pulse.clone() } else { String::new() }, d.headline.clone()) };
+        if !pulse.is_empty() { self.views.status = pulse; }
+        f.buffer_mut().set_line(status.x + 1, status.y, &Line::from(vec![
             Span::styled(format!("{}{ended}", s.name()), Style::default().fg(TEXT).bg(BOOST).add_modifier(Modifier::BOLD)),
-            Span::styled(format!("   Year {year}   "), Style::default().fg(TEXT).bg(BOOST).add_modifier(Modifier::BOLD)),
-            Span::styled(self.views.status.clone(), Style::default().fg(TEXT).bg(BOOST))] }), area.width.saturating_sub(2));
+            Span::styled(format!("   Year {year}   "), Style::default().fg(if running_now { ACCENT } else { TEXT }).bg(BOOST).add_modifier(Modifier::BOLD)),
+            Span::styled(self.views.status.clone(), Style::default().fg(TEXT).bg(BOOST))]), area.width.saturating_sub(2));
         // the controls
         let labels: Vec<String> = PRESETS.iter().map(|n| format!("+{n}y")).collect();
         let mut all: Vec<&str> = labels.iter().map(|x| x.as_str()).collect();
@@ -631,11 +928,69 @@ impl App {
         let running = self.running();
         let (d, t) = (s.done.load(Ordering::SeqCst), s.total.load(Ordering::SeqCst));
         let ratio = if t > 0 { Some(d as f64 / t as f64) } else { None };
-        let eta = self.run_started.filter(|_| running && d > 0).map(|st| st.elapsed().mul_f64((t - d) as f64 / d as f64));
-        progress(f, Rect { y: y0 + 5, height: 1, ..area }, ratio, eta);
+        // (a watched run has no end set, so no time left to tell)
+        let eta = self.run_started.filter(|_| running && d > 0 && t > d).map(|st| st.elapsed().mul_f64((t - d) as f64 / d as f64));
+        // the progress bar keeps the left of its row; the newest entry that matters has the rest
+        let watching = running && s.watching.load(Ordering::SeqCst);
+        let head = match &headline {
+            Some(h) => Some((format!("{}  {}", h.year, h.text), if h.weight == Weight::Stop { ERROR } else { ACCENT })),
+            None if watching => Some(("watching: time stops when something happens".to_string(), MUTED)),
+            None => None,
+        };
+        let pw = if head.is_some() && area.width >= 60 { 46 } else { area.width };
+        progress(f, Rect { y: y0 + 5, height: 1, width: pw, ..area }, ratio, eta);
+        if let (Some((text, color)), true) = (head, pw < area.width) { self.ui.label(f, Rect { x: area.x + pw, y: y0 + 5, width: area.width - pw - 1, height: 1 }, &text, Style::default().fg(color)); }
         tabs(f, Rect { y: y0 + 6, height: 2, ..area }, &TABS, self.tab, &mut self.ui);
-        self.draw_tab(f, body);
-        footer(f, Rect { y: area.y + area.height - 1, height: 1, ..area }, &[("1", "+1y"), ("2", "+5y"), ("3", "+10y"), ("4", "+50y"), ("5", "+100y"), ("6", "+200y"), ("7", "+300y"), ("8", "+500y"), ("9", "+1000y"), ("g", "God mode"), ("^q", "Quit")]);
+        if self.trail.is_empty() { self.draw_tab(f, body); } else { self.draw_page(f, body); }
+        if side_w > 0 && body.height > 1 {
+            let side = Rect { x: body.x + body.width + 1, width: side_w - 1, ..body };
+            self.ui.label(f, side, "LETTERS  (l opens the news desk)", Style::default().fg(ACCENT).add_modifier(Modifier::BOLD));
+            let lines = letter_lines(&lk(&s.desk).letters.iter().cloned().collect::<Vec<Letter>>());
+            self.linked(f, Rect { y: side.y + 1, height: side.height - 1, ..side }, "desk", &lines, false);
+        }
+        // The keys that work now, and few enough of them to fit 80 columns (eleven entries used to push quit off the end).
+        let news = if matches!(self.tab, 1 | 6) && self.trail.is_empty() { "^l" } else { "l" };
+        let space = ("space", if watching { "Stop" } else if running_now { "stop" } else { "watch" });
+        let keys: &[(&str, &str)] = if !self.trail.is_empty() { &[("enter", "open"), ("esc", "back"), ("↑↓ Home End", "line"), space, (news, "news"), ("^q", "Quit")] }
+                                    else if self.tab == 1 && !running_now { &[("enter", "open"), ("[ ] { }", "decade century"), space, (news, "news"), ("^q", "Quit"), ("←→", "tabs")] }
+                                    else if running_now { &[("esc", "Stop"), space, (news, "news"), ("←→", "tabs"), ("^q", "Quit"), ("tab", "pane"), ("↑↓ Home End", "scroll")] }
+                                    else { &[("1-9", "advance"), space, (news, "news"), ("←→", "tabs"), ("^g", "God"), ("^q", "Quit"), ("tab", "pane")] };
+        footer(f, Rect { y: area.y + area.height - 1, height: 1, ..area }, keys);
+    }
+
+    /// The page at the end of the trail, over the open tab: a line of where you are, then its lines.
+    fn draw_page(&mut self, f: &mut Frame, r: Rect) {
+        if r.height == 0 { return; }
+        let mut crumb = TABS[self.tab].to_string();
+        for c in &self.trail { crumb += " › "; crumb += if c.title.is_empty() { "..." } else { &c.title }; }
+        let room = (r.width as usize).saturating_sub(13);
+        let n = crumb.chars().count();
+        if n > room { crumb = format!("…{}", crumb.chars().skip(n + 1 - room.max(1)).collect::<String>()); }
+        fill(f.buffer_mut(), Rect { height: 1, ..r }, PANEL);
+        self.ui.label(f, Rect { x: r.x + 1, height: 1, width: r.width.saturating_sub(1), ..r }, &crumb, Style::default().fg(TEXT).bg(PANEL));
+        if r.width > 12 { self.ui.label(f, Rect { x: r.x + r.width - 10, height: 1, width: 10, ..r }, " esc back ", Style::default().fg(MUTED).bg(PANEL)); }
+        let body = Rect { y: r.y + 1, height: r.height - 1, ..r };
+        let Some((_, page)) = self.page.as_ref().filter(|p| self.trail.last().is_some_and(|c| c.to == p.1.of)) else {
+            self.ui.label(f, body, " Opening the page...", Style::default().fg(MUTED));
+            return;
+        };
+        let doors = &mut self.doors;
+        let here = self.ui.reader(f, body, "page", page.lines.len(), false, &mut |n| page.lines[n].iter().map(|s| {
+            let mut s = s.clone();
+            if let Some(k) = s.link { doors.push(page.doors[k].clone()); s.link = Some(doors.len() - 1); }
+            s
+        }).collect());
+        self.here.insert("page", here);
+    }
+
+    /// A reader over plain lines, with the names in them made doors.
+    fn linked(&mut self, f: &mut Frame, r: Rect, id: &'static str, lines: &[Line<'static>], from_bottom: bool) {
+        let (doors, names) = (&mut self.doors, self.names.as_ref().map(|n| &n.1));
+        let here = self.ui.reader(f, r, id, lines.len(), from_bottom, &mut |n| match names {
+            Some(names) => names.link_line(&lines[n], doors),
+            None => lines[n].spans.iter().map(|s| Seg::new(s.content.to_string(), s.style)).collect(),
+        });
+        self.here.insert(id, here);
     }
 
     fn draw_tab(&mut self, f: &mut Frame, r: Rect) {
@@ -652,47 +1007,61 @@ impl App {
                 let ev = crate::session::lk(&s.events);
                 let cat = self.ui.sel("chron-cat").and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "all".into());
                 let major = self.ui.sel("chron-level").and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "major".into()) == "major";
-                let q = self.ui.input("in:chron").to_lowercase();
-                let picked: Vec<&crate::session::Event> = ev.iter().rev().filter(|e| (cat == "all" || e.cat == cat) && (!major || e.major) && (q.is_empty() || e.text.to_lowercase().contains(&q))).take(1500).collect();
-                let mut lines: Vec<Line<'static>> = vec![];
-                if picked.len() >= 1500 { lines.push(Line::from(Span::styled("... (older events are in chronicle.md and details.md)", Style::default().fg(MUTED)))); }
-                for e in picked.iter().rev() {
-                    lines.push(Line::from(vec![Span::styled(format!("{:>5}  ", e.year), Style::default().fg(MUTED)), Span::styled(format!("[{}] ", e.cat), Style::default().fg(cat_color(e.cat))),
-                        Span::styled(e.text.replace("**", ""), if e.major { Style::default().fg(TEXT).add_modifier(Modifier::BOLD) } else { Style::default().fg(TEXT) })]));
+                let (q, _) = chron_query(&self.ui.input("in:chron"));
+                self.views.chronicle(&ev, &cat, major, &q);
+                let picked = &self.views.chron_picked;
+                if let Some(go) = self.views.chron_go.take() {
+                    let at = picked.get(self.ui.cursor_of("chron").min(picked.len().saturating_sub(1))).map(|&i| ev[i].year).unwrap_or(0);
+                    let year = match go { Go::Year(y) => y, Go::Step(d) if d < 0 => (at - 1).div_euclid(-d) * -d, Go::Step(d) => (at.div_euclid(d) + 1) * d };
+                    self.ui.cursor.insert("chron".into(), picked.partition_point(|&i| ev[i].year < year).min(picked.len().saturating_sub(1)));
+                    if !self.ui.tops.contains_key("chron") { self.ui.tops.insert("chron".into(), 0); }
                 }
-                drop(ev);
-                self.ui.log(f, Rect { y: r.y + 3, height: r.height.saturating_sub(3), ..r }, "chron<", lines, true);
+                // where the cursor stands in the whole pick, at the right of the filter row when there is room for it
+                let at = picked.get(self.ui.cursor_of("chron").min(picked.len().saturating_sub(1))).map(|&i| format!("year {}, ", ev[i].year)).unwrap_or_default();
+                let count = format!("{at}{} entries", picked.len());
+                let cx = row.x + 63 + sw;
+                if cx + count.chars().count() as u16 <= row.x + row.width { self.ui.label(f, Rect { x: cx, y: row.y + 1, width: row.width - (cx - row.x), height: 1 }, &count, Style::default().fg(MUTED)); }
+                let (doors, names) = (&mut self.doors, self.names.as_ref().map(|n| &n.1));
+                let here = self.ui.reader(f, Rect { y: r.y + 3, height: r.height.saturating_sub(3), ..r }, "chron", picked.len(), true, &mut |n| {
+                    let e = &ev[picked[n]];
+                    let mut line = vec![Seg::dim(format!("{:>5}  ", e.year)), Seg::new(format!("[{}] ", e.cat), Style::default().fg(cat_color(e.cat)))];
+                    let style = if e.major { Style::default().fg(TEXT).add_modifier(Modifier::BOLD) } else { Style::default().fg(TEXT) };
+                    let text = e.text.replace("**", "");
+                    match names { Some(names) => names.link(&text, style, doors, &mut line), None => line.push(Seg::new(text, style)) }
+                    line
+                });
+                self.here.insert("chron", here);
             }
             2 => {
                 lbl(f, r.y, "Each crown's treasury over the last 100 years (in, out, by kind), then notable dealings:");
                 let th = (self.views.ledger.len() as u16 + 1).min(r.height / 2).max(3);
-                self.ui.table(f, Rect { y: r.y + 1, height: th, ..r }, "ledger", &["Realm", "Income", "Spending", "Taxes", "Loot", "Tribute", "Armies", "Court", "Interest", "Treasury now"], &self.views.ledger, &[34, 10, 10, 10, 9, 9, 9, 9, 9, 12], false);
+                self.ui.table(f, Rect { y: r.y + 1, height: th, ..r }, "ledger", &["Realm", "Income", "Spending", "Taxes", "Loot", "Tribute", "Armies", "Court", "Interest", "Treasury now"], &self.views.ledger, &[34, 10, 10, 10, 9, 9, 9, 9, 9, 12], true);
                 let lines: Vec<Line<'static>> = self.views.tx.iter().map(|(y, a, t)| Line::from(vec![Span::styled(format!("{y:>5}  "), Style::default().fg(MUTED)),
                     Span::styled(format!("{a:>+10.0}  "), Style::default().fg(if *a > 0.0 { Color::Green } else { Color::Red })), Span::styled(t.clone(), Style::default().fg(TEXT))])).collect();
-                self.ui.log(f, Rect { y: r.y + 2 + th, height: r.height.saturating_sub(2 + th), ..r }, "tx<", lines, true);
+                self.linked(f, Rect { y: r.y + 2 + th, height: r.height.saturating_sub(2 + th), ..r }, "tx", &lines, true);
             }
             3 => {
                 let h = r.height.saturating_sub(3) / 3;
                 lbl(f, r.y, "Realms: stage, output, gold in circulation, crown debt and credit, work, poverty, trade");
-                self.ui.table(f, Rect { y: r.y + 1, height: h, ..r }, "econ", &["Realm", "Stage", "Output", "Gold about", "Crown debt", "Rate", "Credit", "Jobless", "Poverty", "Middle class", "Trade partners", "Top scroll", "Monster stores", "Bound dead"], &self.views.econ, &[28, 9, 9, 10, 10, 6, 7, 8, 8, 12, 14, 14, 14, 10], false);
+                self.ui.table(f, Rect { y: r.y + 1, height: h, ..r }, "econ", &["Realm", "Stage", "Output", "Gold about", "Crown debt", "Rate", "Credit", "Jobless", "Poverty", "Middle class", "Trade partners", "Top scroll", "Monster stores", "Bound dead"], &self.views.econ, &[28, 9, 9, 10, 10, 6, 7, 8, 8, 12, 14, 14, 14, 10], true);
                 lbl(f, r.y + 1 + h, "Classes in each realm: people, income a head, poverty, and what they own (land, houses, stock, coin)");
-                self.ui.table(f, Rect { y: r.y + 2 + h, height: h, ..r }, "classes", &["Realm", "Class", "People", "Share", "Income a head", "Poor", "Land", "Houses", "Stock", "Coin", "Owns a head", "Share of wealth"], &self.views.classes, &[28, 7, 9, 6, 14, 6, 9, 9, 9, 9, 12, 15], false);
+                self.ui.table(f, Rect { y: r.y + 2 + h, height: h, ..r }, "classes", &["Realm", "Class", "People", "Share", "Income a head", "Poor", "Land", "Houses", "Stock", "Coin", "Owns a head", "Share of wealth"], &self.views.classes, &[28, 7, 9, 6, 14, 6, 9, 9, 9, 9, 12, 15], true);
                 lbl(f, r.y + 2 + 2 * h, "The richest people in the world, by everything they own");
-                self.ui.table(f, Rect { y: r.y + 3 + 2 * h, height: r.height.saturating_sub(3 + 2 * h), ..r }, "rich", &["Person", "Realm", "Net worth", "Gold in hand", "Work", "#"], &self.views.rich, &[40, 18, 12, 12, 16, 7], false);
+                self.ui.table(f, Rect { y: r.y + 3 + 2 * h, height: r.height.saturating_sub(3 + 2 * h), ..r }, "rich", &["Person", "Realm", "Net worth", "Gold in hand", "Work", "#"], &self.views.rich, &[40, 18, 12, 12, 16, 7], true);
             }
             4 => {
                 let h = r.height.saturating_sub(3) / 3;
                 lbl(f, r.y, "The Wardens' Hall: parties, by seal");
-                self.ui.table(f, Rect { y: r.y + 1, height: h, ..r }, "parties", &["Party", "Seal", "Members", "Quests done", "Lost", "Formed", "Who"], &self.views.parties, &[28, 10, 8, 11, 5, 7, 70], false);
+                self.ui.table(f, Rect { y: r.y + 1, height: h, ..r }, "parties", &["Party", "Seal", "Members", "Quests done", "Lost", "Formed", "Who"], &self.views.parties, &[28, 10, 8, 11, 5, 7, 70], true);
                 lbl(f, r.y + 1 + h, "The quest board");
-                self.ui.table(f, Rect { y: r.y + 2 + h, height: h, ..r }, "quests", &["Seal", "Kind", "Quest", "Reward", "Posted", "Expires"], &self.views.quests, &[10, 12, 64, 8, 7, 8], false);
+                self.ui.table(f, Rect { y: r.y + 2 + h, height: h, ..r }, "quests", &["Seal", "Kind", "Quest", "Reward", "Posted", "Expires"], &self.views.quests, &[10, 12, 64, 8, 7, 8], true);
                 lbl(f, r.y + 2 + 2 * h, "Lately done, failed or fled");
                 let lines: Vec<Line<'static>> = self.views.hall.iter().map(|l| Line::from(Span::styled(l.clone(), Style::default().fg(if l.contains("failed") { Color::Red } else if l.contains("done") || l.contains("slain") { Color::Green } else { TEXT })))).collect();
-                self.ui.log(f, Rect { y: r.y + 3 + 2 * h, height: r.height.saturating_sub(3 + 2 * h), ..r }, "hall<", lines, true);
+                self.linked(f, Rect { y: r.y + 3 + 2 * h, height: r.height.saturating_sub(3 + 2 * h), ..r }, "hall", &lines, true);
             }
             5 => {
                 let lines: Vec<Line<'static>> = self.views.wars.iter().map(|l| if !l.is_empty() && l.chars().all(|c| !c.is_lowercase()) { Line::from(Span::styled(l.clone(), Style::default().fg(Color::Red).add_modifier(Modifier::BOLD))) } else { Line::from(Span::styled(l.clone(), Style::default().fg(TEXT))) }).collect();
-                self.ui.log(f, r, "wars", lines, false);
+                self.linked(f, r, "wars", &lines, false);
             }
             6 => {
                 let lw = 60.min(r.width / 2);
@@ -706,15 +1075,16 @@ impl App {
                 self.ui.button(f, br[2], "edit", "Edit (god)", Variant::Primary);
                 let right = Rect { x: r.x + lw + 1, width: r.width.saturating_sub(lw + 1), ..r };
                 let text = if self.views.people.is_empty() { String::new() } else { self.views.sheet.1.clone() };
-                self.ui.log(f, right, "sheet", markdown(&text), false);
+                self.linked(f, right, "sheet", &markdown(&text), false);
             }
             7 => {
                 let lines = if self.views.tracked.is_empty() { vec![Line::from("No one is tracked. Track people from the People tab, or create one in God mode.")] } else { self.views.tracked.clone() };
-                self.ui.log(f, r, "tracked<", lines, true);
+                self.linked(f, r, "tracked", &lines, true);
             }
             8 => {
+                self.ui.pane(f, r, "map");
                 let mut lines = self.views.map.clone();
-                if let Some(s) = &self.s { lines.push(Line::from(Span::styled(format!("Full map: {}   ♛ seat  ⚔ host  ▲ dragon  ◆ demon  ✸ calamity", s.dir.join("maps").join("latest.png").display()), Style::default().fg(MUTED)))); }
+                if let Some(s) = &self.s { lines.push(Line::from(Span::styled(format!("♛ seat  ⚔ host  ▲ dragon  ◆ demon  ✸ calamity   Full map: {}", s.dir.join("maps").join("latest.png").display()), Style::default().fg(MUTED)))); }
                 for (i, l) in lines.iter().enumerate().take(r.height as usize) { f.buffer_mut().set_line(r.x + 1, r.y + i as u16, l, r.width.saturating_sub(2)); }
             }
             9 => {
@@ -723,11 +1093,11 @@ impl App {
                 self.ui.option_list(f, left, "books", &items);
                 let right = Rect { x: r.x + 25, width: r.width.saturating_sub(25), ..r };
                 let text = self.views.book.1.clone();
-                self.ui.log(f, right, "book", markdown(&text), false);
+                self.linked(f, right, "book", &markdown(&text), false);
             }
             10 => {
                 let text = self.views.minds.clone();
-                self.ui.log(f, r, "minds", markdown(&text), false);
+                self.linked(f, r, "minds", &markdown(&text), false);
             }
             _ => {}
         }
@@ -755,6 +1125,37 @@ impl App {
             }
             Modal::God => self.draw_god(f, area),
             Modal::Edit(c) => self.draw_edit(f, area, c),
+            Modal::News => {
+                let Some(s) = self.s.clone() else { return };
+                let (digest, letters) = { let d = lk(&s.desk); (d.digest.clone(), d.letters.iter().cloned().collect::<Vec<Letter>>()) };
+                let inner = modal(f, centered(area, 112.min(area.width.saturating_sub(2)), 40.min(area.height.saturating_sub(2))), ACCENT);
+                let st = Style::default().fg(TEXT).bg(SURFACE);
+                self.mui.label(f, inner, "The news desk", st.add_modifier(Modifier::BOLD));
+                let mut y = inner.y + 1;
+                let told = digest.map(|d| d.lines()).unwrap_or_else(|| vec!["No years have run since this world was opened. Space watches: time runs until something happens.".to_string()]);
+                for (n, l) in wrap_lines(told.into_iter().map(Line::from).collect(), inner.width).into_iter().enumerate() {
+                    if y + 6 >= inner.y + inner.height { break; }
+                    let text: String = l.spans.iter().map(|s| s.content.as_ref()).collect();
+                    self.mui.label(f, Rect { y, height: 1, ..inner }, &text, if n == 0 { st.fg(ACCENT) } else { st });
+                    y += 1;
+                }
+                let bottom = inner.y + inner.height;
+                let lines = if letters.is_empty() { vec![Line::from(Span::styled("No letters yet. The entries that matter are kept here as the years run.", Style::default().fg(MUTED)))] } else { letter_lines(&letters) };
+                // the letters are read with the modal's own controls, so its Tab and Enter reach them
+                std::mem::swap(&mut self.ui, &mut self.mui);
+                self.linked(f, Rect { y: y + 1, height: bottom.saturating_sub(y + 6), ..inner }, "letters", &lines, false);
+                std::mem::swap(&mut self.ui, &mut self.mui);
+                self.mui.label(f, Rect { y: bottom.saturating_sub(5), height: 1, ..inner }, "A watched run (Space) stops when:", st.fg(MUTED));
+                self.mui.select(f, Rect { y: bottom.saturating_sub(4), height: 3, ..inner }, "stops");
+                self.mui.label(f, Rect { y: bottom.saturating_sub(1), height: 1, ..inner }, "Enter opens what a letter names · Tab: what stops time · Esc closes", st.fg(MUTED));
+            }
+            Modal::Pick(ref cands) => {
+                let inner = modal(f, centered(area, 78, cands.len() as u16 + 7), ACCENT);
+                self.mui.label(f, inner, "This name could be any of these. Which one?", Style::default().fg(TEXT).bg(SURFACE).add_modifier(Modifier::BOLD));
+                let items: Vec<String> = cands.iter().map(|&c| self.names.as_ref().map(|n| n.1.label(c)).unwrap_or_default()).collect();
+                self.mui.option_list(f, Rect { y: inner.y + 2, height: inner.height.saturating_sub(3), ..inner }, "pick", &items);
+                self.mui.label(f, Rect { y: inner.y + inner.height.saturating_sub(1), height: 1, ..inner }, "Enter opens · Esc closes", Style::default().fg(MUTED).bg(SURFACE));
+            }
             Modal::None => {}
         }
         self.mui.dropdown(f);
@@ -822,13 +1223,17 @@ impl App {
     }
 
     fn draw_edit(&mut self, f: &mut Frame, area: Rect, c: usize) {
-        let outer = Rect { x: area.x + area.width / 40, y: area.y + area.height / 20, width: area.width * 95 / 100, height: (area.height * 9 / 10).min(28) };
+        // Six bands of controls. A short window closes the gaps between them and takes the whole height, so all six
+        // are on screen from 24 rows up (it used to end the game under 27).
+        let tight = area.height < 30;
+        let outer = if tight { Rect { x: area.x + area.width / 40, y: area.y, width: area.width * 95 / 100, height: area.height.saturating_sub(1) } }
+                    else { Rect { x: area.x + area.width / 40, y: area.y + area.height / 20, width: area.width * 95 / 100, height: (area.height * 9 / 10).min(28) } };
         let inner = modal(f, outer, MAGENTA);
         let name = self.s.as_ref().and_then(|s| s.world.try_lock().ok().map(|st| crate::sheet::full_name(&st, c))).unwrap_or_default();
         let u = &mut self.mui;
         f.buffer_mut().set_stringn(inner.x, inner.y, format!("GOD MODE: {name} (#{c})"), inner.width as usize, Style::default().fg(MAGENTA).bg(SURFACE).add_modifier(Modifier::BOLD));
-        let mut y = inner.y + 2;
-        let mut row = |h: u16| { let r = Rect { x: inner.x, y, width: inner.width, height: h }; y += h + 1; r };
+        let mut y = inner.y + if tight { 1 } else { 2 };
+        let mut row = |h: u16| { let r = Rect { x: inner.x, y, width: inner.width, height: h }; y += h + if tight { 0 } else { 1 }; r };
         let r = row(3); let p = parts(r, 3);
         u.select(f, p[0], "stat"); u.text_input(f, p[1], "in:sval", "value"); u.button(f, Rect { width: 14.min(p[2].width), ..p[2] }, "setstat", "Set stat", Variant::Success);
         let r = row(3); let p = parts(r, 3);
@@ -861,7 +1266,17 @@ fn tidy_personality(s: &mut Select) {
     }
 }
 
-fn status_line(st: &State) -> String {
+/// The letters as lines: a mark in the colour of its weight, the year, the kind, the text.
+fn letter_lines(letters: &[Letter]) -> Vec<Line<'static>> {
+    letters.iter().map(|l| {
+        let stop = l.weight == Weight::Stop;
+        Line::from(vec![Span::styled("● ", Style::default().fg(if stop { ERROR } else { ACCENT })), Span::styled(format!("{:>4}  ", l.year), Style::default().fg(MUTED)),
+                        Span::styled(format!("[{}] ", l.kind), Style::default().fg(cat_color(l.kind))),
+                        Span::styled(l.text.clone(), if stop { Style::default().fg(TEXT).add_modifier(Modifier::BOLD) } else { Style::default().fg(TEXT) })])
+    }).collect()
+}
+
+pub(crate) fn status_line(st: &State) -> String {
     let towns = st.towns.iter().filter(|t| t.alive).count();
     let pop: f64 = st.towns.iter().filter(|t| t.alive).map(|t| t.pop).sum();
     let realms = st.realms.iter().filter(|k| !k.extinct).count();
@@ -886,7 +1301,8 @@ fn people_list(st: &State, query: &str) -> Vec<(usize, String)> {
         let ch = &st.chars[c];
         let tag = if ch.tracked { " ★" } else { "" };
         let ruler = if ch.ruled.is_some_and(|r| r.2.is_none()) { " ♛" } else { "" };
-        (c, format!("{}{ruler}{tag}  ({}, {}, lv {}, #{c})", crate::sheet::full_name(st, c), PEOPLES[ch.people], ch.age(st.year), ch.level))
+        (c, format!("{}{ruler}{tag}  ({}, {}, lv {}, #{c})", crate::sheet::full_name(st, c), PEOPLES[ch.people],
+                    if ch.alive { ch.age(st.year).to_string() } else { format!("died {}", ch.died.unwrap_or(0)) }, ch.level))
     }).collect()
 }
 
@@ -912,4 +1328,411 @@ fn map_lines(st: &State, cols: usize, rows: usize) -> Vec<Line<'static>> {
             None => Span::styled("▀", Style::default().fg(Color::Rgb(c.top[0], c.top[1], c.top[2])).bg(bg)),
         }
     }).collect::<Vec<_>>())).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
+
+    /// From no window at all to a large one, by way of the default 80 x 24 and the sizes either side of each limit.
+    const WINDOWS: [(u16, u16); 12] = [(0, 0), (1, 1), (20, 5), (52, 10), (71, 30), (72, 19), (72, 20), (80, 24), (80, 29), (100, 30), (160, 48), (200, 60)];
+
+    fn draw_at(app: &mut App, w: u16, h: u16) {
+        let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+        t.draw(|f| app.draw(f)).unwrap();
+    }
+
+    /// The home screen used to end the game in any window under 30 rows.
+    #[test]
+    fn the_home_screen_draws_at_any_size() {
+        let mut app = App::new();
+        for (w, h) in WINDOWS { draw_at(&mut app, w, h); }
+        app.modal = Modal::NewWorld;
+        for (w, h) in WINDOWS { draw_at(&mut app, w, h); }
+    }
+
+    /// Every tab, god mode and the editor, at every size: none may index outside the screen.
+    #[test]
+    fn every_world_screen_draws_at_any_size() {
+        let dir = std::env::temp_dir().join(format!("ageforge-draw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = Session::create(&dir, "draw", 3, 240, 135).unwrap();
+        let mut app = App::new();
+        app.enter_world(s);
+        for (w, h) in WINDOWS {
+            for t in 0..TABS.len() { app.set_tab(t); draw_at(&mut app, w, h); }
+            app.open_god();
+            draw_at(&mut app, w, h);
+            app.open_edit(0);
+            draw_at(&mut app, w, h);
+            app.modal = Modal::Confirm;
+            draw_at(&mut app, w, h);
+            app.modal = Modal::None;
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A tab opened while years run is filled in during the run, not after it. The years thread used to take the
+    /// world back the moment it let go, so the screen's try_lock never landed.
+    ///
+    /// The hand-over is measured in years of the run, not in seconds, so the speed of the machine does not enter into
+    /// it: once a screen has asked for the world (`want_view`), the tab must be rebuilt within `YEARS_TO_WAIT` years,
+    /// and that must happen twice. With the hand-over working it takes one or two years. With it broken the tab is
+    /// rebuilt only when a draw happens to fall on a save, hundreds of years after it asked. A rebuild that lands
+    /// before the years thread has first taken the world shows year 0 and is not counted. The run is far longer than
+    /// the test needs and is stopped at the second hand-over, so a slow or busy machine makes this test slower, never
+    /// red; `LIMIT` is there only so that a world that is never handed over fails here instead of hanging.
+    #[test]
+    fn a_tab_fills_in_while_years_run() {
+        const LIMIT: Duration = Duration::from_secs(60);
+        const YEARS_TO_WAIT: i64 = 25;
+        const HAND_OVERS: usize = 2;
+        let dir = std::env::temp_dir().join(format!("ageforge-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = Session::create(&dir, "live", 5, 240, 135).unwrap();
+        let mut app = App::new();
+        app.enter_world(s.clone());
+        app.set_tab(5);
+        s.advance(100_000, false);
+        let t0 = Instant::now();
+        let (mut asked, mut waits): (Option<i64>, Vec<i64>) = (None, vec![]);
+        while waits.len() < HAND_OVERS && s.running.load(Ordering::SeqCst) && t0.elapsed() < LIMIT {
+            let before = app.views.built[5];
+            draw_at(&mut app, 100, 30);
+            let now = s.year_now.load(Ordering::SeqCst);
+            // the stamp of a built tab is its year times a million, plus the acts of the gods so far
+            if app.views.built[5] != before && app.views.built[5] >= 1_000_000 { waits.push(now - asked.take().unwrap_or(now)); }
+            else if asked.is_none() && s.want_view.load(Ordering::SeqCst) { asked = Some(now); }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let ran_out = !s.running.load(Ordering::SeqCst);
+        s.stop.store(true, Ordering::SeqCst);
+        while s.running.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(20)); }
+        let reached = s.year_now.load(Ordering::SeqCst);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!ran_out, "the run ended at year {reached} before the Wars tab was handed the world {HAND_OVERS} times");
+        assert_eq!(waits.len(), HAND_OVERS, "the Wars tab was rebuilt {} time(s) during {reached} years of a run ({:.0} s)", waits.len(), t0.elapsed().as_secs_f64());
+        assert!(waits.iter().all(|&w| w <= YEARS_TO_WAIT), "the Wars tab waited {waits:?} years for the world after asking; the years thread is to hand it over within {YEARS_TO_WAIT}");
+    }
+
+    /// The People list gives the dead the year they died, not an age that kept counting after it.
+    #[test]
+    fn the_dead_do_not_age_in_the_people_list() {
+        let dir = std::env::temp_dir().join(format!("ageforge-dead-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = Session::create(&dir, "dead", 3, 96, 54).unwrap();
+        s.advance(30, false);
+        while s.running.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(20)); }
+        let st = s.world.lock().unwrap();
+        let (dead, line) = people_list(&st, "dead:").into_iter().find(|(c, _)| !st.chars[*c].alive).expect("no dead in the dead: list");
+        assert!(line.contains(&format!("died {}", st.chars[dead].died.unwrap_or(0))), "{line}");
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Arriving on a tab never leaves the focus on a time button.
+    #[test]
+    fn no_tab_parks_the_focus_on_a_time_button() {
+        let mut app = App::new();
+        for t in 0..TABS.len() { app.set_tab(t); assert!(!app.ui.focus.starts_with("fwd"), "tab {t} focuses {}", app.ui.focus); }
+    }
+
+    fn press(app: &mut App, code: KeyCode) { app.key(KeyEvent::new(code, KeyModifiers::NONE)); }
+
+    fn screen(app: &mut App, w: u16, h: u16) -> String {
+        let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+        t.draw(|f| app.draw(f)).unwrap();
+        let buf = t.backend().buffer().clone();
+        (0..h).map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>() + "\n").collect()
+    }
+
+    /// A small world with some history in it, open on its Realms tab.
+    fn grown(tag: &str, years: i64) -> (std::path::PathBuf, Arc<Session>, App) {
+        let dir = std::env::temp_dir().join(format!("ageforge-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = Session::create(&dir, tag, 3, 240, 135).unwrap();
+        s.advance(years, false);
+        while s.running.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(20)); }
+        let mut app = App::new();
+        app.enter_world(s.clone());
+        draw_at(&mut app, 80, 24);
+        app.toasts.clear();
+        app.modal = Modal::None; // a run of ten years or more ends on the desk's digest: closed, as Esc would
+        (dir, s, app)
+    }
+
+    /// The first line of the open page at or after `from` that holds a door of the kind asked for.
+    fn line_with(app: &App, from: usize, want: fn(&Ref) -> bool) -> usize {
+        let page = &app.page.as_ref().expect("no page is built").1;
+        (from..page.lines.len()).find(|&n| page.lines[n].iter().any(|s| s.link.is_some_and(|k| page.doors[k].iter().any(want)))).expect("the page has no such door")
+    }
+
+    /// Every page, and the list of namesakes, at every size: none may index outside the screen.
+    #[test]
+    fn every_page_draws_at_any_size() {
+        let (dir, s, mut app) = grown("pages", 40);
+        let (realm, house, town, person) = { let st = s.world.lock().unwrap(); let k = (0..st.realms.len()).find(|&k| !st.realms[k].extinct).unwrap(); (k, st.realms[k].house, st.capital_of(k), st.realms[k].ruler) };
+        for to in [Ref::Realm(realm), Ref::House(house), Ref::Town(town), Ref::Person(person)] {
+            app.set_tab(0);
+            app.open(to);
+            for (w, h) in WINDOWS { draw_at(&mut app, w, h); }
+            assert!(app.page.as_ref().is_some_and(|p| p.1.of == to && p.1.lines.len() > 3), "{to:?} has no page");
+            // walked to its last line and back to its first, at the smallest and the default window
+            for (w, h) in [(72, 20), (80, 24)] { press(&mut app, KeyCode::End); draw_at(&mut app, w, h); press(&mut app, KeyCode::Home); draw_at(&mut app, w, h); }
+        }
+        app.open_from(vec![Ref::Realm(realm), Ref::Town(town), Ref::Person(person)]);
+        assert!(matches!(app.modal, Modal::Pick(_)));
+        for (w, h) in WINDOWS { draw_at(&mut app, w, h); }
+        // every tab's lines and rows are walked from either end, at every size
+        app.modal = Modal::None;
+        for t in 0..TABS.len() {
+            app.set_tab(t);
+            for (w, h) in WINDOWS { draw_at(&mut app, w, h); press(&mut app, KeyCode::Home); draw_at(&mut app, w, h); press(&mut app, KeyCode::End); draw_at(&mut app, w, h); }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Open a door, follow a link, come back with Esc: each step lands where it should, and the last Esc hands the
+    /// tab back as it was.
+    #[test]
+    fn a_door_opens_a_link_is_followed_and_esc_comes_back() {
+        let (dir, _s, mut app) = grown("doors", 40);
+        assert_eq!(app.ui.focus, "realms");
+        press(&mut app, KeyCode::Down);
+        let realm: usize = app.views.realms[1][0].parse().unwrap();
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.trail.len(), 1);
+        let text = screen(&mut app, 80, 24);
+        assert_eq!(app.page.as_ref().map(|p| p.1.of), Some(Ref::Realm(realm)));
+        assert!(text.contains("Realms › ") && text.contains("Ruler") && text.contains("esc back"), "{text}");
+        // down to the ruler's line and through it
+        let line = line_with(&app, 0, |r| matches!(r, Ref::Person(_)));
+        for _ in 0..line { press(&mut app, KeyCode::Down); }
+        draw_at(&mut app, 80, 24);
+        press(&mut app, KeyCode::Enter);
+        draw_at(&mut app, 80, 24);
+        assert_eq!(app.trail.len(), 2);
+        assert!(matches!(app.page.as_ref().map(|p| p.1.of), Some(Ref::Person(_))));
+        assert_eq!(app.ui.cursor_of("page"), 0);
+        // and on to that person's house, three pages deep
+        let house = line_with(&app, 0, |r| matches!(r, Ref::House(_)));
+        for _ in 0..house { press(&mut app, KeyCode::Down); }
+        draw_at(&mut app, 80, 24);
+        press(&mut app, KeyCode::Enter);
+        let text = screen(&mut app, 80, 24);
+        assert_eq!(app.trail.len(), 3);
+        assert!(matches!(app.page.as_ref().map(|p| p.1.of), Some(Ref::House(_))), "{text}");
+        // back, one page at a time, to the line each was left on
+        press(&mut app, KeyCode::Esc);
+        draw_at(&mut app, 80, 24);
+        assert_eq!((app.trail.len(), app.ui.cursor_of("page")), (2, house));
+        press(&mut app, KeyCode::Backspace);
+        draw_at(&mut app, 80, 24);
+        assert_eq!((app.trail.len(), app.ui.cursor_of("page")), (1, line));
+        assert_eq!(app.page.as_ref().map(|p| p.1.of), Some(Ref::Realm(realm)));
+        press(&mut app, KeyCode::Esc);
+        draw_at(&mut app, 80, 24);
+        assert!(app.trail.is_empty() && app.page.is_none());
+        assert_eq!((app.ui.focus.as_str(), app.ui.cursor_of("realms")), ("realms", 1));
+        // an arrow to another tab closes the pages
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Right);
+        assert!(app.trail.is_empty() && app.tab == 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A click on a name goes through it; a click on a row picks it and a second opens it.
+    #[test]
+    fn a_click_opens_a_door() {
+        use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+        let (dir, _s, mut app) = grown("click", 40);
+        let click = |app: &mut App, x: u16, y: u16| { app.mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: x, row: y, modifiers: KeyModifiers::NONE }); draw_at(app, 80, 24); };
+        // the third row of the Realms table (the header is the body's first row)
+        click(&mut app, 10, 8 + 3);
+        assert!(app.trail.is_empty());
+        assert_eq!(app.ui.cursor_of("realms"), 2);
+        click(&mut app, 10, 8 + 3);
+        assert_eq!(app.trail.len(), 1);
+        let (r, _) = app.ui.hits.iter().find(|(_, id)| id.starts_with("door:")).cloned().expect("the page shows no door");
+        click(&mut app, r.x, r.y);
+        assert_eq!(app.trail.len(), 2, "a click on a door did not go through it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The chronicle travels: a year typed into its box, a decade with a bracket, and Enter on a line opens what it names.
+    #[test]
+    fn the_chronicle_goes_to_a_year_and_opens_what_a_line_names() {
+        let (dir, s, mut app) = grown("travel", 60);
+        app.set_tab(1);
+        draw_at(&mut app, 80, 24);
+        let year_at = |app: &App| { let ev = crate::session::lk(&s.events); ev[app.views.chron_picked[app.ui.cursor_of("chron")]].year };
+        assert_eq!(app.ui.cursor_of("chron"), app.views.chron_picked.len() - 1, "the chronicle does not open on its newest entry");
+        for c in "year:20".chars() { press(&mut app, KeyCode::Char(c)); }
+        draw_at(&mut app, 80, 24);
+        assert_eq!(year_at(&app), 20);
+        app.ui.focus = "chron".into();
+        press(&mut app, KeyCode::Char(']'));
+        draw_at(&mut app, 80, 24);
+        assert_eq!(year_at(&app), 30);
+        press(&mut app, KeyCode::Char('['));
+        press(&mut app, KeyCode::Char('['));
+        draw_at(&mut app, 80, 24);
+        draw_at(&mut app, 80, 24);
+        assert!(year_at(&app) <= 20);
+        // year 0 crowns the first rulers: the line names a person, a house and a realm
+        press(&mut app, KeyCode::Home);
+        draw_at(&mut app, 80, 24);
+        assert!(app.doors_here("chron").len() >= 2, "the first line of the chronicle names nobody");
+        press(&mut app, KeyCode::Enter);
+        draw_at(&mut app, 80, 24);
+        let Modal::Pick(cands) = &app.modal else { panic!("a line that names several did not offer a list") };
+        let first = cands[0];
+        press(&mut app, KeyCode::Enter);
+        draw_at(&mut app, 80, 24);
+        assert_eq!(app.trail.last().map(|c| c.to), Some(first));
+        press(&mut app, KeyCode::Esc);
+        assert!(app.trail.is_empty() && app.ui.focus == "chron");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every page of a grown world: no door leads to something the world does not hold, and none is empty.
+    #[test]
+    fn no_page_holds_a_door_to_nowhere() {
+        let (dir, s, app) = grown("sound", 80);
+        let st = s.world.lock().unwrap();
+        let names = &app.names.as_ref().unwrap().1;
+        let ev = crate::session::lk(&s.events);
+        let mut all: Vec<Ref> = (0..st.realms.len()).map(Ref::Realm).chain((0..st.houses.len()).map(Ref::House)).collect();
+        all.extend((0..st.towns.len()).step_by(7).map(Ref::Town));
+        all.extend(st.living.iter().copied().take(150).map(Ref::Person));
+        all.extend((0..st.chars.len()).step_by(97).map(Ref::Person));
+        let t0 = Instant::now();
+        for &to in &all {
+            let page = pages::build(&st, to, &ev, names);
+            assert!(page.lines.len() >= 3 && !page.title.is_empty(), "{to:?} has an empty page");
+            for d in &page.doors { assert!(!d.is_empty() && d.iter().all(|&r| pages::exists(&st, r)), "{to:?} holds a door to nowhere: {d:?}"); }
+            for l in &page.lines { for seg in l { assert!(seg.link.is_none_or(|k| k < page.doors.len())); } }
+        }
+        assert!(t0.elapsed() < Duration::from_millis(40) * all.len() as u32, "{} pages took {:?}", all.len(), t0.elapsed());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The news desk, what stops time, and the card of a world being opened, at every size; a letter opens what it
+    /// names; a reopened world starts on its last run; Esc calls an opening off.
+    #[test]
+    fn the_news_desk_and_the_opening_card_draw_at_any_size() {
+        let (dir, s, mut app) = grown("desk", 60);
+        assert!(!lk(&s.desk).letters.is_empty(), "sixty years left no letter");
+        assert!(lk(&s.desk).digest.as_ref().is_some_and(|d| (d.from, d.to) == (0, 60)));
+        for stops in [false, true] { app.open_news(stops); for (w, h) in WINDOWS { draw_at(&mut app, w, h); } app.modal = Modal::None; }
+        press(&mut app, KeyCode::Char('l'));
+        assert!(matches!(app.modal, Modal::News));
+        let text = screen(&mut app, 80, 24);
+        assert!(text.contains("The news desk") && text.contains("Years 0 to 60"), "{text}");
+        let mut opened = false;
+        let letters = lk(&s.desk).letters.len();
+        for _ in 0..letters {
+            draw_at(&mut app, 80, 24);
+            if !app.doors_here("letters").is_empty() { press(&mut app, KeyCode::Enter); opened = true; break; }
+            press(&mut app, KeyCode::Down);
+        }
+        assert!(opened && (matches!(app.modal, Modal::Pick(_)) || app.trail.len() == 1), "no letter opened a page");
+        app.modal = Modal::None;
+        // what stops time is kept with the world
+        app.open_news(true);
+        draw_at(&mut app, 80, 24);
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Enter);
+        assert!(!lk(&s.desk).watch.followed(), "unticking the first line of the checklist changed nothing");
+        app.modal = Modal::None;
+        // closed and opened again from the home screen: the card counts the years, then the desk tells the last run
+        app.leave_world();
+        drop(s);
+        let meta: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("meta.json")).unwrap()).unwrap();
+        assert_eq!(meta["watch"].as_array().map(|a| a.len()), Some(news::Watch::default().on.len() - 1));
+        let reopen = |app: &mut App| { app.worlds = vec![(dir.clone(), meta.clone())]; app.ui.cursor.insert("worlds".into(), 0); app.home_act(Act::Pressed("load".into())); assert!(app.opening.is_some()); };
+        reopen(&mut app);
+        for (w, h) in WINDOWS { draw_at(&mut app, w, h); }
+        assert!(screen(&mut app, 80, 24).contains("Opening desk"));
+        let t0 = Instant::now();
+        while app.s.is_none() && t0.elapsed() < Duration::from_secs(120) { app.poll_opening(); draw_at(&mut app, 80, 24); }
+        assert!(app.s.is_some(), "the world did not open");
+        assert!(matches!(app.modal, Modal::News), "a reopened world does not start on its last run");
+        let text = screen(&mut app, 80, 24);
+        assert!(text.contains("Last time: years 0 to 60"), "{text}");
+        app.modal = Modal::None;
+        app.leave_world();
+        // and called off with Esc: no world is entered, and the home screen says so (without its snapshot, so the
+        // world has a replay to call off)
+        let _ = std::fs::remove_file(dir.join(crate::session::SNAPSHOT));
+        reopen(&mut app);
+        press(&mut app, KeyCode::Esc);
+        let t0 = Instant::now();
+        while app.opening.is_some() && t0.elapsed() < Duration::from_secs(120) { app.poll_opening(); draw_at(&mut app, 80, 24); }
+        assert!(app.s.is_none() && app.toasts.iter().any(|t| t.text.contains("cancelled")), "Esc did not call the opening off");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Space starts a watched run and Space stops it; on a button Space still presses the button.
+    #[test]
+    fn space_watches_and_space_stops() {
+        let (dir, s, mut app) = grown("space", 3);
+        press(&mut app, KeyCode::Char(' '));
+        assert!(s.running.load(Ordering::SeqCst) && s.watching.load(Ordering::SeqCst), "Space did not start a watched run");
+        let t0 = Instant::now();
+        while s.running.load(Ordering::SeqCst) && s.year_now.load(Ordering::SeqCst) < 8 && t0.elapsed() < Duration::from_secs(60) { draw_at(&mut app, 80, 24); }
+        for (w, h) in WINDOWS { draw_at(&mut app, w, h); }
+        // (a run that has already stopped for the news is not started again: its digest is up, and takes the key)
+        draw_at(&mut app, 80, 24);
+        if s.running.load(Ordering::SeqCst) { press(&mut app, KeyCode::Char(' ')); }
+        let t0 = Instant::now();
+        while s.running.load(Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(60) { draw_at(&mut app, 80, 24); }
+        assert!(!s.running.load(Ordering::SeqCst), "Space did not stop the watched run");
+        draw_at(&mut app, 80, 24);
+        let year = s.year_now.load(Ordering::SeqCst);
+        assert!(year > 3 && lk(&s.desk).digest.as_ref().is_some_and(|d| (d.from, d.to) == (3, year)));
+        app.modal = Modal::None;
+        app.ui.focus = "close".into();
+        press(&mut app, KeyCode::Char(' '));
+        assert!(app.s.is_none(), "Space on the Close button did not press it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    use crate::session::Event;
+
+    /// What a search of the whole list finds: every event that passes, oldest first, by its place in the list.
+    fn whole(ev: &[Event], cat: &str, major: bool, q: &str) -> Vec<usize> {
+        ev.iter().enumerate().filter(|(_, e)| (cat == "all" || e.cat == cat) && (!major || e.major) && (q.is_empty() || e.text.to_lowercase().contains(q))).map(|(i, _)| i).collect()
+    }
+
+    /// The kept pick shows what a search of the whole list would, as events arrive and as the filter changes.
+    #[test]
+    fn the_chronicle_tab_keeps_up_with_a_whole_search() {
+        let cats = ["war", "people", "magic", "god"];
+        let words = ["A Dragon wakes", "the **harvest** fails", "Peace of Ÿr", "a child is born", "DRAGON tribute"];
+        let mut ev: Vec<Event> = vec![];
+        let mut v = Views::default();
+        let filters = [("all", true, ""), ("all", false, ""), ("war", false, ""), ("all", false, "dragon"), ("magic", true, "peace of ÿ"), ("all", false, "zzz"), ("all", false, "dragon")];
+        let mut n = 0u64;
+        for round in 0..40 {
+            let (cat, major, q) = filters[round % filters.len()];
+            for step in 0..3 {
+                // none, a few, or a great many new events between two frames
+                let add = [0, 7, 900][(round + step) % 3];
+                for _ in 0..add {
+                    n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    let k = (n >> 33) as usize;
+                    ev.push(Event { year: (ev.len() / 9) as i64, cat: cats[k % 4], major: k.is_multiple_of(5), text: format!("{} ({k})", words[k % 5]) });
+                }
+                v.chronicle(&ev, cat, major, q);
+                assert_eq!(v.chron_picked, whole(&ev, cat, major, q), "round {round}, step {step}: {cat} {major} {q:?} over {} events", ev.len());
+            }
+        }
+        // a list that became shorter (another world's) is searched whole
+        ev.truncate(100);
+        v.chronicle(&ev, "all", false, "dragon");
+        assert_eq!(v.chron_picked, whole(&ev, "all", false, "dragon"));
+    }
 }

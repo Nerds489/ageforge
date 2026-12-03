@@ -21,7 +21,7 @@ fn opt<T: DeserializeOwned>(a: &Args, k: &str) -> Result<Option<T>, String> {
 fn ptrait(name: &str) -> Option<usize> { PERSONALITY.iter().position(|p| *p == name) }
 
 impl State {
-    fn god_say(&mut self, text: String) -> String { self.say(format!("**God.** {text}"), false); text }
+    fn god_say(&mut self, text: String) -> String { self.say("god", format!("**God.** {text}"), false); text }
 
     fn full(&self, c: usize) -> String {
         let cc = &self.chars[c];
@@ -84,8 +84,40 @@ impl State {
         Ok(())
     }
 
+    /// Every number an act carries must be one the world can hold. A player can type any number into the god screen
+    /// and a record can be edited by hand; a prowess of 1e18 or a harvest of 1e308 does not crash the year, it turns
+    /// populations, purses and hoards into infinities and NaN that then spread. Refused like a bad id, before the act
+    /// touches anything, so the record replays the same way.
+    fn check_numbers(&self, a: &Args) -> Result<(), String> {
+        const LIMITS: [(&str, f64, f64); 9] = [("age", 0.0, 100_000.0), ("years", 1.0, 10_000.0), ("mult", 0.0, 100.0), ("amount", -1e12, 1e12),
+            ("gold", -1e12, 1e12), ("prowess", 0.0, 10_000.0), ("talent", 0.0, 10.0), ("value", -1e12, 1e12), ("rarity", 0.0, 6.0)];
+        let within = |k: &str, v: &serde_json::Value, lo: f64, hi: f64| -> Result<(), String> {
+            match v.as_f64() {
+                Some(x) if x >= lo && x <= hi => Ok(()),
+                Some(_) => Err(format!("argument {k}: {v} is outside {lo} to {hi}")),
+                None => Ok(()),   // not a number at all: the act's own reading of it says so
+            }
+        };
+        for (k, lo, hi) in LIMITS { if let Some(v) = a.get(k) { within(k, v, lo, hi)?; } }
+        for (k, lo, hi) in [("attrs", -1000.0, 1000.0), ("skills", 0.0, 120.0)] {
+            if let Some(m) = a.get(k).and_then(|v| v.as_object()) { for (name, v) in m { within(&format!("{k}.{name}"), v, lo, hi)?; } }
+        }
+        // a land is named by its place in the list of lands
+        if let Some(v) = a.get("lid") {
+            if !v.as_u64().is_some_and(|n| (n as usize) < self.map.lands.len()) { return Err(format!("argument lid: {v} is not a known land")); }
+        }
+        Ok(())
+    }
+
+    fn two_standing_realms(&self, x: usize, z: usize) -> Result<(), String> {
+        if x == z { return Err("war and peace are between two realms".into()); }
+        for k in [x, z] { if self.realms[k].extinct { return Err(format!("{} is no more", self.realms[k].name)); } }
+        Ok(())
+    }
+
     pub fn god_act(&mut self, act: &str, a: &Args) -> Result<String, String> {
         self.check_ids(act, a)?;
+        self.check_numbers(a)?;
         let y = self.year;
         Ok(match act {
             "create_character" => {
@@ -104,9 +136,9 @@ impl State {
                 for g in opt::<Vec<String>>(a, "latent")?.unwrap_or_default() { if let Some(i) = GENETIC.iter().position(|x| *x == g) { if BLOODLINES.contains(&i) && !self.chars[c].latent.contains(&i) { self.chars[c].latent.push(i); } } }
                 if let Some(at) = opt::<std::collections::HashMap<String, f64>>(a, "attrs")? { for (k, v) in at { if let Some(i) = ATTRS.iter().position(|x| *x == k) { self.chars[c].attrs[i] = v.floor(); } } }
                 if let Some(p) = opt::<f64>(a, "prowess")? { self.chars[c].prowess = p; }
-                if let Some(t) = opt::<f64>(a, "talent")? { self.chars[c].talent = t; }
+                if let Some(t) = opt::<f64>(a, "talent")? { self.chars[c].talent = t.clamp(0.0, 10.0); }
                 if let Some(cls) = opt::<String>(a, "cls")? { if let Some(k) = CLASSES.iter().position(|x| x.name == cls && !x.prestige) { self.chars[c].classes = vec![(k, 1)]; } }
-                if let Some(sk) = opt::<std::collections::HashMap<String, f64>>(a, "skills")? { for (s, v) in sk { if let Some(i) = SKILLS.iter().position(|x| *x == s) { self.chars[c].skills[i] = v; } } }
+                if let Some(sk) = opt::<std::collections::HashMap<String, f64>>(a, "skills")? { for (s, v) in sk { if let Some(i) = SKILLS.iter().position(|x| *x == s) { self.chars[c].skills[i] = v.clamp(0.0, 120.0); } } }
                 let level: u32 = opt(a, "level")?.unwrap_or(1);
                 self.raise_level(c, level);
                 self.chars[c].gold = opt(a, "gold")?.unwrap_or(0.0);
@@ -129,6 +161,10 @@ impl State {
             }
             "set_stat" => {
                 let (c, key, v): (usize, String, f64) = (get(a, "c")?, get(a, "key")?, get(a, "value")?);
+                // each stat has a size past which it is no stat but a fault waiting in next year's sums
+                let cap = match key.as_str() { "prowess" => 1e4, "renown" => 1e9, "stress" | "happy" | "health" => 1e6, "life" => 1e7,
+                                               k if ATTRS.contains(&k) => 1000.0, _ => 1e12 };
+                if v.abs() > cap { return Err(format!("argument value: {v} is outside -{cap} to {cap} for {key}")); }
                 if let Some(i) = ATTRS.iter().position(|x| *x == key) { self.chars[c].attrs[i] = v.floor(); }
                 else if let Some(i) = SKILLS.iter().position(|x| *x == key) { self.chars[c].skills[i] = v.clamp(0.0, 120.0); }
                 else {
@@ -163,6 +199,7 @@ impl State {
             }
             "marry" => {
                 let (x, z): (usize, usize) = (get(a, "a")?, get(a, "b")?);
+                if x == z { return Err("nobody can be wed to themself".into()); }
                 for p in [x, z] { let s = self.chars[p].spouse; if s != NONE && self.chars[s].alive { self.chars[s].spouse = NONE; } }
                 self.chars[x].spouse = z; self.chars[z].spouse = x;
                 self.heart_on_marriage(x, z);
@@ -171,6 +208,7 @@ impl State {
             }
             "make_love" => {
                 let (x, z): (usize, usize) = (get(a, "a")?, get(a, "b")?);
+                if x == z { return Err("love needs two people".into()); }
                 self.love(x, z, "soulmate", 100.0); self.love(z, x, "soulmate", 100.0);
                 let t = format!("{} and {} fall in love, as the gods intend.", self.full(x), self.full(z));
                 self.god_say(t)
@@ -239,7 +277,7 @@ impl State {
                 let towns = self.alive_towns_of(kid);
                 let Some(&src) = towns.iter().max_by(|&&x, &&z| self.towns[x].pop.total_cmp(&self.towns[z].pop)) else { return Ok("No towns there.".into()) };
                 self.epidemics.push(Epidemic { name: format!("the Gods' {}", if great { "Scourge" } else { "Fever" }), start: y, fatality: if great { 0.5 } else { 0.15 },
-                    spread: if great { 0.75 } else { 0.4 }, great, deaths: 0.0, towns: Default::default(), front: vec![(src, 0.3)], end: None });
+                    spread: if great { 0.75 } else { 0.4 }, great, deaths: 0.0, at_risk: 0.0, wave: 0, first: y, again: 0, towns: Default::default(), front: vec![(src, 0.3)], end: None });
                 let t = format!("A plague is sent upon {}, starting in {}.", self.realms[kid].name, self.towns[src].name);
                 self.god_say(t)
             }
@@ -259,12 +297,16 @@ impl State {
             }
             "declare_war" => {
                 let (x, z): (usize, usize) = (get(a, "a")?, get(a, "b")?);
+                self.two_standing_realms(x, z)?;
+                // the declaration is made in the ruler's name (start_war reads them): an empty throne declares nothing
+                if self.realms[x].ruler == NONE { return Err(format!("{} has no ruler to declare a war", self.realms[x].name)); }
                 self.god_war(x, z);
                 let t = format!("The gods set {} against {}.", self.realms[x].name, self.realms[z].name);
                 self.god_say(t)
             }
             "impose_peace" => {
                 let (x, z): (usize, usize) = (get(a, "a")?, get(a, "b")?);
+                self.two_standing_realms(x, z)?;
                 self.god_peace(x, z);
                 let t = format!("The gods impose peace between {} and {}.", self.realms[x].name, self.realms[z].name);
                 self.god_say(t)

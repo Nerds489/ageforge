@@ -74,8 +74,8 @@ impl State {
                     new_era = true;
                 }
                 let era = cu.era;
-                self.say(format!("The {} learn {name}.", PEOPLES[ci]), true);
-                if new_era { self.say(format!("**A new era.** The {} enter the {} age.", PEOPLES[ci], ERAS[era]), false); }
+                self.say("culture", format!("The {} learn {name}.", PEOPLES[ci]), true);
+                if new_era { self.say("culture", format!("**A new era.** The {} enter the {} age.", PEOPLES[ci], ERAS[era]), false); }
             }
             let cu = &self.cultures[ci];
             if cu.culture_points >= 60.0 * (cu.traditions.len() + 1) as f64 && cu.traditions.len() < 5 {
@@ -86,7 +86,7 @@ impl State {
                 cu.traditions.push(t);
                 for a in 0..5 { cu.trend[a] += TRADITIONS[t].2[a]; }
                 cu.history.push((y, format!("adopts the tradition {}", TRADITIONS[t].0)));
-                self.say(format!("The {} take up a new tradition: {}.", PEOPLES[ci], TRADITIONS[t].0), true);
+                self.say("culture", format!("The {} take up a new tradition: {}.", PEOPLES[ci], TRADITIONS[t].0), true);
             }
         }
     }
@@ -162,7 +162,7 @@ impl State {
             self.books.push((k, "taxes", taxes, String::new(), NONE));
             // (hosts in the field are fed from here once warfare is ported)
             let levy = match realm.gov { "tribal" => 0.12, "clan" => 0.1, "feudal" => 0.08, "republic" => 0.05, "theocracy" => 0.07, _ => 0.06 };
-            realm.levy = pop * (levy + levy_b);
+            realm.levy = pop * (levy + levy_b) * crate::war::MUSTER;
             realm.garrison_bonus = garrison_b;
             let upkeep: f64 = realm.maa.iter().map(|&(m, n)| MAA[m].2 * n as f64).sum::<f64>() * 8.0;
             realm.gold -= upkeep;
@@ -197,7 +197,7 @@ impl State {
                 self.books.push((k, "regiments", -MAA[best.1].2 * 40.0, format!("raises a regiment of {}", MAA[best.1].0), NONE));
             }
             let realm = &mut self.realms[k];
-            let maa_power: f64 = realm.maa.iter().map(|&(m, n)| MAA[m].1 * n as f64 * 300.0).sum();
+            let maa_power: f64 = realm.maa.iter().map(|&(m, n)| MAA[m].1 * n as f64 * crate::war::REGIMENT).sum();
             realm.army_power = realm.levy + maa_power;
             realm.battle_mult *= 1.0 + (maa_power / realm.levy.max(1.0)).min(2.0);
             let gb = realm.garrison_bonus;
@@ -240,7 +240,7 @@ impl State {
             if self.realms[k].crown_law < cap && self.chars[r].legitimacy.unwrap_or(0.0) >= 60.0 && v[0] > 0.2 && self.rng.random() < 0.05 {
                 self.realms[k].crown_law += 1;
                 let text = format!("{} raises the crown's authority in {} (level {}).", self.who(r), self.realms[k].name, self.realms[k].crown_law);
-                self.say(text, true);
+                self.say("politics", text, true);
             }
             let realm = &mut self.realms[k];
             realm.aggr *= if realm.expansionist { 1.4 } else { 0.8 };
@@ -263,7 +263,7 @@ impl State {
             self.realms[k].name = crate::titles::style_for(self.realms[k].people, gov, self.realms[k].rank, &place);
         }
         let tail = if gov == "republic" || gov == "theocracy" { format!(", and the realm is {} now", self.realms[k].name) } else { String::new() };
-        self.say(format!("**A new order.** {why}: {old} rule gives way to {gov} rule{tail}."), false);
+        self.say("politics", format!("**A new order.** {why}: {old} rule gives way to {gov} rule{tail}."), false);
     }
 
     fn decisions_year(&mut self) {
@@ -298,7 +298,7 @@ impl State {
                     self.realms[k].name = crate::titles::style_for(ci, self.realms[k].gov, new, &place);
                     let b = if new == "kingdom" || new == "empire" { "**" } else { "" };
                     let text = format!("{b}{} {what}: {old} becomes {}.{b}", self.who(r), self.realms[k].name);
-                    self.say(text, new == "chiefdom");
+                    self.say("politics", text, new == "chiefdom");
                     self.chars[r].renown += 50.0 * (RANKS.iter().position(|x| *x == new).unwrap() + 1) as f64;
                 }
             }
@@ -336,7 +336,7 @@ impl State {
             let orn = self.chars[orul].name.clone();
             self.absorb(k, o);
             let text = format!("The chief of {oname}, {orn}, swears to {}; the two peoples are one now under {}.", self.who(r), self.realms[k].name);
-            self.say(text, false);
+            self.say("politics", text, false);
             return;
         }
     }
@@ -380,7 +380,7 @@ impl State {
                 let win = self.rng.random() < 0.45;
                 for t in self.alive_towns_of(k) { let f = 1.0 - self.rng.uniform(0.02, 0.08); self.towns[t].pop *= f; }
                 let text = format!("**A reform war.** The great of {} rise for {want}; {} {}.", self.realms[k].name, self.who(r), if win { "falls" } else { "crushes them" });
-                self.say(text, false);
+                self.say("politics", text, false);
                 if !win { self.chars[r].tyranny = (self.chars[r].tyranny + 5.0).min(100.0); continue; }
                 let cands: Vec<usize> = self.pool_of(k).into_iter().filter(|&c| c != r).collect();
                 self.kill_by(r, "was overthrown by the reformers".into(), true, NONE);
@@ -401,7 +401,7 @@ impl State {
             if target == "crown" {
                 self.realms[k].crown_law = (self.realms[k].crown_law - 1).max(1);
                 let text = format!("{} yields to the reformers of {} and lowers the crown's authority.", self.who(r), self.realms[k].name);
-                self.say(text, true);
+                self.say("politics", text, true);
             } else {
                 let why = format!("{} yields to the reformers of {}", self.who(r), self.realms[k].name);
                 self.change_gov(k, target, &why);
@@ -423,11 +423,11 @@ impl State {
             if roll < 0.006 && self.cultures[ci].golden < y && !at_war {
                 self.cultures[ci].golden = y + self.rng.integers(20, 50);
                 self.cultures[ci].history.push((y, "a golden age begins".into()));
-                self.say(format!("**A golden age.** The {} flourish: songs, scholars and new ideas pour out of {cname}.", PEOPLES[ci]), false);
+                self.say("culture", format!("**A golden age.** The {} flourish: songs, scholars and new ideas pour out of {cname}.", PEOPLES[ci]), false);
             } else if roll < 0.010 && self.cultures[ci].dark < y && (at_war || y - self.last_plague < 5) {
                 self.cultures[ci].dark = y + self.rng.integers(15, 40);
                 self.cultures[ci].history.push((y, "a dark age begins".into()));
-                self.say(format!("**A dark age.** War and pestilence close the schools of the {}; much is forgotten.", PEOPLES[ci]), false);
+                self.say("culture", format!("**A dark age.** War and pestilence close the schools of the {}; much is forgotten.", PEOPLES[ci]), false);
             } else if roll < 0.016 && self.realms[k].gold > 300.0 {
                 let name = GREAT_WORKS[self.rng.integers(0, GREAT_WORKS.len() as i64) as usize].replace("{}", &cname);
                 if !self.realms[k].great_works.contains(&name) {
@@ -439,7 +439,7 @@ impl State {
                     let l = self.chars[r].legitimacy.unwrap_or(50.0);
                     self.chars[r].legitimacy = Some((l + 10.0).min(100.0));
                     let text = format!("**A great work.** {} completes {name}.", self.who(r));
-                    self.say(text, false);
+                    self.say("culture", text, false);
                 }
             } else if roll < 0.022 {
                 // (the saga of a great hero: slice 6)
@@ -448,7 +448,7 @@ impl State {
                 self.cultures[ci].trend[4] += d;
                 let what = if self.cultures[ci].trend[4] < 0.0 { "a movement of new thinkers" } else { "a return to the old ways" };
                 self.cultures[ci].history.push((y, what.into()));
-                self.say(format!("Among the {}, {what} takes hold.", PEOPLES[ci]), true);
+                self.say("culture", format!("Among the {}, {what} takes hold.", PEOPLES[ci]), true);
             }
         }
     }

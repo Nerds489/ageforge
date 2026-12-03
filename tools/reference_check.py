@@ -52,7 +52,7 @@ PHRASES = [
     ("forced_loans", r"^\*\*A forced loan in "),
     ("new_realms", r"^\*\*A new realm\.\*\* "),
     ("free_communes", r"^\*\*A free commune\.\*\* "),
-    ("realms_fallen", r" is no more\.\*\* Its last town has fallen\."),
+    ("realms_fallen", r" (?:is|are) no more\.\*\* (?:Its|Their) last town has fallen\."),     # "The Doldun Clans are no more"
 ]
 COMPILED = [(k, re.compile(p)) for k, p in PHRASES]
 EVENT_LINE = re.compile(r"^- \*\*Year (-?\d+)\.\*\* (.*)$")

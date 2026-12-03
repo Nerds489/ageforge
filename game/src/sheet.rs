@@ -458,7 +458,7 @@ pub fn sheet(st: &State, cid: usize) -> String {
     }
     let cr = st.cr(c, false);
     lines.push(format!("- **Combat rating:** {} (peak {}); prowess {:.0}, magical talent {:.1}", commas(cr, 0), commas(c.peak_cr.max(cr), 0), c.prowess, c.talent));
-    lines.push(format!("- **Attributes:** {}", (0..6).map(|a| format!("{} {}", ATTR_LABELS[a], c.attr(a, year) as i64)).collect::<Vec<_>>().join(", ")));
+    lines.push(format!("- **Attributes:** {}", (0..6).map(|a| format!("{} {}", ATTR_LABELS[a], (c.attr(a, year) as i64).max(0))).collect::<Vec<_>>().join(", ")));
     lines.push(format!("- **Body and mind:** {}", (0..8).map(|a| format!("{} {}", ATTRIBUTE_LABELS[a], c.attributes[a] as i64)).collect::<Vec<_>>().join(", ")));
     let mut best: Vec<(f64, &str)> = (0..SKILLS.len().min(c.skills.len())).map(|s| (st.skill_val(c, s), SKILLS[s])).collect();
     best.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(a.1)));
@@ -477,7 +477,7 @@ pub fn sheet(st: &State, cid: usize) -> String {
         bits.push(format!("{} of {}", c.guild_rank.unwrap_or("member"), gs.join(", ")));
     }
     if let Some(r) = st.religions.get(c.religion) { bits.push(format!("follows {}", r.name)); }
-    bits.push(format!("{} gold", commas(c.gold, 0)));
+    bits.push(match commas(c.gold, 0).as_str() { "0" | "-0" => "no gold in hand".to_string(), g => format!("{g} gold") });
     if c.bounty > 0.0 && matches!(c.profession, Some("thief" | "assassin" | "bandit")) { bits.push(format!("bounty {}", commas(c.bounty, 0))); }
     lines.push(format!("- **Life:** {}", bits.join("; ")));
 
@@ -508,7 +508,7 @@ pub fn sheet(st: &State, cid: usize) -> String {
                            if c.concord { "; **the Concord**" } else { "" }));
     }
     {
-        let mut b = vec![format!("stress {:.0} (level {})", c.stress, ((c.stress / 100.0) as i64).clamp(0, 3)), format!("happiness {:+.0}", c.happy), format!("health {:.1}/10", c.health)];
+        let mut b = vec![format!("stress {:.0} (level {})", c.stress, ((c.stress / 100.0) as i64).clamp(0, 3)), format!("happiness {:+.0}", crate::books::nz(c.happy, 0)), format!("health {:.1}/10", crate::books::nz(c.health.max(0.0), 1))];
         if !c.coping.is_empty() { b.push(format!("copes as {}", c.coping.join(", "))); }
         let mut loves: Vec<&(usize, &'static str, f64)> = c.loves.iter().filter(|l| l.0 < st.chars.len()).collect();
         loves.sort_by(|a, b| b.2.total_cmp(&a.2));

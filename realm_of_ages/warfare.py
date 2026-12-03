@@ -18,6 +18,14 @@ import numpy as np
 from .data import MOUNTAIN, OCEAN, PEOPLES, FOREST, HILLS
 from .geography import land_name
 
+# The share of the old head count that takes the field. Levies, regiments, risings and the watch on a besieged wall
+# were once counted at a tenth and more of all the people. The record gives a large kingdom's field host as 0.3 to
+# 0.6 of one per cent of its people (England at Falkirk, 1298), with 1 per cent as a ceiling. Every count of men is
+# scaled by this one number, so host against host and host against wall weigh what they did.
+MUSTER = 1.0 / 30.0
+REGIMENT = 300.0 * MUSTER      # the men of one regiment
+BROKEN = 30.0 * MUSTER         # a host with fewer men has ceased to be one
+
 TICKS = 4
 SPEED = 9
 
@@ -50,11 +58,11 @@ def raise_army(realm, k, why=""):
     if cap is None:
         return None
     from .civics import MAA
-    maa_men = sum(n * 300 for n in getattr(k, "maa", {}).values())
-    maa_q = sum(MAA[m][0] * n * 300 for m, n in getattr(k, "maa", {}).items())
+    maa_men = sum(n * REGIMENT for n in getattr(k, "maa", {}).values())
+    maa_q = sum(MAA[m][0] * n * REGIMENT for m, n in getattr(k, "maa", {}).items())
     levy = getattr(k, "levy", 0.0) * 0.6
     men = levy + maa_men
-    if men < 50:
+    if men < 50 * MUSTER:
         return None
     quality = (levy + maa_q) / max(1.0, men)
     r = realm.chars.get(k.ruler)
@@ -66,9 +74,9 @@ def raise_army(realm, k, why=""):
     a.heroes = [h.id for h in heroes]
     a.name = f"the host of {k.name}"
     realm.armies.append(a)
-    k.gold -= men * 0.004                 # muster costs
+    k.gold -= men * 0.004 / MUSTER        # muster costs
     from .events import book
-    book(realm, k.id, "muster", -men * 0.004, f"musters {int(men):,} men")
+    book(realm, k.id, "muster", -men * 0.004 / MUSTER, f"musters {int(men):,} men")
     return a
 
 
@@ -81,7 +89,7 @@ def raise_for_war(realm, a_id, b_id):
 
 
 def raise_rebels(realm, k, town, leader, why):
-    a = Army(realm.next_army, None, town.pos, town.pop * 0.12 + getattr(town, "rallied", 0.0), 0.8, leader.id,
+    a = Army(realm.next_army, None, town.pos, (town.pop * 0.12 + getattr(town, "rallied", 0.0)) * MUSTER, 0.8, leader.id,
              realm.year, side="rebel")
     town.rallied = 0.0
     realm.next_army += 1
@@ -184,7 +192,7 @@ def battle(realm, a, b):
     total = lost_l + lost_w
     realm.battles_fought.append((realm.year, where, win.name, lose.name, int(win.men + lost_w), int(lose.men + lost_l),
                                  int(total)))
-    big = total > 3000
+    big = total > 3000 * MUSTER
     realm.say(f"{'**' if big else ''}The Battle of {where}{'.**' if big else '.'} {win.name[0].upper() + win.name[1:]} "
               f"({int(win.men + lost_w):,} men) breaks {lose.name} ({int(lose.men + lost_l):,}); "
               f"{int(total):,} fall.", minor=not big)
@@ -195,7 +203,7 @@ def battle(realm, a, b):
         realm.kill(cl, f"fell at the Battle of {where}", by=cw)
     if cw is not None and cw.alive:
         from .statecraft import honour
-        honour(realm, cw, 20 + total / 400, "war")
+        honour(realm, cw, 20 + total / (400 * MUSTER), "war")
     for hid in lose.heroes:
         h = realm.chars.get(hid)
         if h is not None and h.alive and rng.random() < 0.1:
@@ -224,7 +232,7 @@ def siege(realm, a, t):
     from .civics import MAA
     k = realm.kingdoms[a.realm] if a.realm is not None else None
     mages = getattr(k, "maa", {}).get("War Mages", 0) if k is not None else 0
-    hold = getattr(t, "garrison", t.pop * 0.02) * (1 + 0.4 * t.walls) + 30
+    hold = (getattr(t, "garrison", t.pop * 0.02) * (1 + 0.4 * t.walls) + 30) * MUSTER      # the watch, on the host's scale
     a.siege += 25 * power(realm, a) / (hold * 10) * (1 + 0.5 * mages)
     if a.siege < 100:
         return
@@ -260,7 +268,7 @@ def rebels_win(realm, a, t, routed=None):
     if r is not None:
         r.legitimacy = max(0.0, (r.legitimacy or 50) - 10)
     home = realm.by_id.get(getattr(a, "home", None))
-    if home is not None and home.alive and home.faction == k.id and home.pop > 800 and realm.rng.random() < 0.4:
+    if home is not None and home.alive and home.faction == k.id and home.pop > 200 and realm.rng.random() < 0.4:
         free_commune(realm, k, home, realm.chars.get(a.commander))
 
 
@@ -332,7 +340,7 @@ def armies_year(realm):
     march_on_calamities(realm)
     for _ in range(TICKS):
         for a in list(realm.armies):
-            if a.men < 30:
+            if a.men < BROKEN:
                 continue
             # a host whose war is over goes home
             if a.side == "realm" and a.monster is None and (a.realm is None or not realm.war[a.realm].any()) and \
@@ -361,7 +369,7 @@ def armies_year(realm):
                 bool(realm.war[a.realm, realm.owner_fac[a.pos]])
             from .economy import harvest_at
             att = 0.006 + 0.01 * hostile + 0.01 * max(0.0, 1 - harvest_at(realm, a.pos)) + \
-                0.004 * max(0.0, a.men / 20000 - 1)
+                0.004 * max(0.0, a.men / (20000 * MUSTER) - 1)
             a.men *= 1 - att
             if kind == "army" and obj.men > 0 and math.hypot(obj.pos[0] - a.pos[0], obj.pos[1] - a.pos[1]) <= 3:
                 battle(realm, a, obj)
@@ -371,7 +379,7 @@ def armies_year(realm):
                 fight_monster(realm, a, obj)
     # beaten risings melt away, their leaders hanged
     for a in realm.armies:
-        if a.side == "rebel" and a.men < 30 and not getattr(a, "done", False):
+        if a.side == "rebel" and a.men < BROKEN and not getattr(a, "done", False):
             a.done = True
             k = realm.kingdoms[a.rebel_of]
             home = realm.by_id.get(getattr(a, "home", None))
@@ -381,7 +389,7 @@ def armies_year(realm):
             r = realm.chars.get(k.ruler)
             if c is not None and c.alive and r is not None:
                 realm.kill(c, f"was hanged when {a.name} was crushed", by=r)
-    realm.armies = [a for a in realm.armies if a.men >= 30]
+    realm.armies = [a for a in realm.armies if a.men >= BROKEN]
 
 
 def end_occupations(realm, a_id, b_id, keep_goal=None):

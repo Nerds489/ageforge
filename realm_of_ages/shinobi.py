@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from .characters import make_character
+from .characters import make_character, realm_of_people
 from .data import ADULT, PEOPLES, ROMAN
 from .data2 import ARTS, CURRENTS, SHINOBI_CLANS, SHINOBI_EYES, SHINOBI_HEAD, SHINOBI_RANKS, SUMMON_PACTS
 from .skills import use
@@ -47,7 +47,8 @@ def recruit(realm, cl, founding=False):
     y = realm.year
     parents = [realm.chars[m] for m in cl.members if realm.chars[m].alive and realm.chars[m].adult(y)]
     f = int(rng.choice(4, p=[0.45, 0.2, 0.15, 0.2]))
-    c = make_character(realm, f, born=y - ADULT[f] - int(rng.integers(0, 10)))
+    age = ADULT[f] + int(rng.integers(0, 10))
+    c = make_character(realm, realm_of_people(realm, f), born=y - age)
     return initiate(realm, cl, c, founding, parents)
 
 

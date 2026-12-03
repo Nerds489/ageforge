@@ -81,7 +81,7 @@ impl State {
                 self.chars[top].titles.push(format!("Guildmaster of {gname} from year {y}"));
                 let succ = if old != NONE { format!(", succeeding {}", self.chars[old].name) } else { String::new() };
                 let t = format!("{} becomes Guildmaster of {gname}{succ}.", self.who(top));
-                self.say(t, true);
+                self.say("politics", t, true);
             }
             for m in self.guilds_soc[gi].members.clone() { let due = self.chars[m].gold * 0.05; self.chars[m].gold -= due; self.guilds_soc[gi].gold += due; }
         }
@@ -161,7 +161,7 @@ impl State {
             self.chars[c].jailed_until = self.year + self.rng.integers(5, 15);
             let wh = if targets[0].1 { "treasury" } else { "market" };
             let t = format!("{} is taken in the {wh} of {} and thrown in irons.", self.who(c), self.realms[k].name);
-            self.say(t, true);
+            self.say("crime", t, true);
             return;
         }
         let &(it, treasury) = targets.iter().max_by(|a, b| self.items[a.0].bonus.total_cmp(&self.items[b.0].bonus)).unwrap();
@@ -173,7 +173,7 @@ impl State {
         let wh = format!("{} of {}", if treasury { "treasury" } else { "market" }, self.realms[k].name);
         let t = format!("**A heist.** {} lifts {} from the {wh}. The bounty on their head is now {} gold.", self.who(c), self.items[it].label(), crate::economy::thousands(self.chars[c].bounty));
         let minor = self.items[it].rarity < 4;
-        self.say(t, minor);
+        self.say("crime", t, minor);
     }
 
     /// Not every ruler at war will buy a murder.
@@ -214,14 +214,14 @@ impl State {
             self.chars[c].gold += fee;
             self.chars[c].bounty += fee;
             self.gain_fame(c, "assassin", if tgt == tr { 80.0 } else { 30.0 });
-            let t = format!("{} is found dead, a black feather on the pillow: the work of the Quiet Hand, paid in {} gold.", self.who(tgt), self.pname(client));
-            self.say(t, tgt != tr);
+            let t = format!("{} is found dead, a black feather on the pillow: the work of the Quiet Hand, paid for with the gold of the {}.", self.who(tgt), self.pname(client));
+            self.say("crime", t, tgt != tr);
             let by = self.realms[client].ruler;
             self.kill_by(tgt, "was murdered by the Quiet Hand".into(), true, by);
             self.realms[tp].security += 40.0;
         } else if self.rng.random() < 0.3 {
             let t = format!("An assassin of the Quiet Hand, {}, is taken in the act and hanged.", self.who(c));
-            self.say(t, true);
+            self.say("crime", t, true);
             self.kill(c, "was hanged after a failed contract".into());
         }
     }
@@ -238,7 +238,7 @@ impl State {
         if (r != NONE && self.chars[r].has_trait("cruel")) || bounty > 1500.0 {
             let wanted = if bounty >= 1.0 { format!(", wanted for {} gold,", crate::economy::thousands(bounty)) } else { String::new() };
             let t = format!("{}{wanted} is taken by the watch of {} and hanged.", self.who(c), self.towns[home].name);
-            self.say(t, bounty < 1000.0);
+            self.say("crime", t, bounty < 1000.0);
             let why = format!("was hanged in {}", self.towns[home].name);
             self.kill(c, why);
             if r != NONE { self.add_tyranny(r, 0.5, ""); }
@@ -262,7 +262,7 @@ impl State {
             let reward = self.chars[c].bounty;
             self.chars[h].gold += reward;
             let t = format!("{} brings in {} and collects a bounty of {} gold.", self.who(h), self.who(c), crate::economy::thousands(reward));
-            self.say(t, reward < 1000.0);
+            self.say("crime", t, reward < 1000.0);
             for it in std::mem::take(&mut self.chars[c].items) { self.give_item(h, it, true); }
             let why = format!("was brought to justice by {}", self.chars[h].name);
             self.kill(c, why);
@@ -317,13 +317,14 @@ impl State {
             }
             let Some(&(major, _)) = shares.iter().max_by(|a, b| a.1.total_cmp(&b.1)) else { continue };
             if major != self.realms[k].faith {
-                let t = format!("{} is now the faith of most of {}.", self.religions[major].name, self.realms[k].name);
-                self.say(t, false);
+                let faith = self.religions[major].name.clone();
+                let t = format!("{faith} {} now the faith of most of {}.", crate::prose::agree(&faith, "is", "are"), self.realms[k].name);
+                self.say("faith", t, false);
                 self.realms[k].faith = major;
             }
             if rel != major && !self.chars[r].has_trait("zealous") && self.rng.random() < 0.1 {
                 let t = format!("{} turns from {} to {}, the faith of their people.", self.who(r), self.religions[rel].name, self.religions[major].name);
-                self.say(t, false);
+                self.say("faith", t, false);
                 self.chars[r].religion = major;
             }
         }
@@ -337,7 +338,7 @@ impl State {
             if rel.founder != NONE && rel.peak > 0.0 && total < 1.0 && !rel.dead && y - rel.founded > 10 {
                 rel.dead = true;
                 let t = format!("The last of {} is gone; its prophet's words are forgotten.", rel.name);
-                self.say(t, true);
+                self.say("faith", t, true);
             }
         }
     }
@@ -372,7 +373,7 @@ impl State {
         self.write_scripture(c, id, home);
         if self.chars[c].profession.is_none() { self.chars[c].profession = Some("priest"); }
         let t = format!("**A new faith.** {} proclaims {name} in {}, breaking from {}. Its teachings: {teach}.", self.who(c), self.towns[home].name, self.religions[parent].name);
-        self.say(t, false);
+        self.say("faith", t, false);
         self.gain_fame(c, "prophet", 100.0);
     }
 

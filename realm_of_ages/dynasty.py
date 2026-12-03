@@ -457,15 +457,15 @@ def dynasty_year(realm):
 
 def mortality(realm, c, a):
     """A year's chance of death, calibrated on the medieval elite (see calibration.md), scaled to a lifespan:
-    about one in six infants dies in the first year, a quarter to a third of children before fifteen, and adult
+    about one infant in four dies in the first year, nearly half of all children before fifteen, and adult
     risk doubles roughly every eight years after thirty."""
     h = a * 75 / max(1.0, c.life)                                     # age in human-equivalent years
     if h < 5:                                                         # (the first year is settled at birth)
-        q = 0.03
+        q = 0.045
     elif h < 15:
-        q = 0.008
+        q = 0.011
     else:
-        q = 0.004 + 0.0025 * math.exp(0.085 * (h - 30))
+        q = 0.008 + 0.004 * math.exp(0.085 * (h - 30))
     q *= 1 + max(0.0, 5 - getattr(c, "health", 5)) / 3                # a failing body
     k = realm.kingdoms[c.realm]
     if getattr(k, "physician", False) and c.house is not None and c.house == k.house:
@@ -492,7 +492,7 @@ def births(realm):
                 continue
             fec *= 0.85
         older = 0.5 if a > ADULT[mum.people] + (FERTILE_END[mum.people] - ADULT[mum.people]) * 0.7 else 1.0
-        if rng.random() < FERTILITY[mum.people] * fec * older * 0.9 ** len(mum.children):
+        if rng.random() < FERTILITY[mum.people] * fec * older * 0.92 ** len(mum.children):
             hs = [(realm.houses[p.house].prestige, p.house) for p in (dad, mum) if p.house is not None]
             house = max(hs)[1] if hs else None
             pid = dad.realm if (house is not None and dad.house == house) else mum.realm
@@ -508,7 +508,7 @@ def births(realm):
                     journal(realm, par, f"A child is born: {kid.name}.", "lives")
             if not mum.undead and rng.random() < 0.012:              # about one birth in eighty killed the mother
                 realm.kill(mum, "died in childbirth")
-            if rng.random() < 0.16:                                   # and about one in six died within the year
+            if rng.random() < 0.27:                                   # and about one in four died within the year
                 realm.kill(kid, "died in infancy")
             from .legends import on_birth
             on_birth(realm, kid)
@@ -621,11 +621,12 @@ def plots(realm, k):
         guard += 10
     from .opinion import opinion as _op
     plotters = [c for c in adults_of(realm, k.id)
-                if c.id != r.id and (("ambitious" in c.personality and c.personality & {"deceitful", "cruel"}
-                                      and _op(realm, c, r) < -20) or r.id in getattr(c, "vendettas", {}))
-                and (c.house == k.house or c.renown > 150 or c.id == k.regent)]
+                if c.id != r.id and (c.house == k.house or c.renown > 150 or c.id == k.regent)
+                and ("ambitious" in c.personality or r.id in getattr(c, "vendettas", {}) or _op(realm, c, r) < 0)]
     for p in plotters:
-        chance = min(0.01, 0.001 * max(0.0, p.attr("intr") - 0.6 * guard - 4))
+        # about one ruler in a hundred is murdered each year (Eisner 2011, European monarchs 600-1800), most by
+        # kin and the great of their own court: ambition, a grudge or plain dislike is motive enough
+        chance = min(0.08, 0.015 * max(1.0, p.attr("intr") - 0.6 * guard - 2))
         if rng.random() < chance:
             realm.say(f"{realm.who(r)} is murdered. The court whispers the name of {realm.who(p)}.")
             from .opinion import remember_kin

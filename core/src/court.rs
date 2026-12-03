@@ -75,7 +75,7 @@ impl State {
                 if self.chars[c].ruled.is_some() && nxt.len() == 1 {
                     let name = ["Diplomacy", "Martial", "Stewardship", "Intrigue", "Learning"][focus];
                     let t = format!("{} completes the {tree} path of the {name} lifestyle: {p}.", self.who(c));
-                    self.say(t, true);
+                    self.say("culture", t, true);
                 }
                 break;
             }
@@ -105,7 +105,7 @@ impl State {
                 let cap = self.capital_of(k);
                 let place = if cap != NONE { self.towns[cap].name.clone() } else { self.realms[k].name.clone() };
                 let t = format!("**A royal court.** {} gathers a royal court at {place}.", self.who(r));
-                self.say(t, false);
+                self.say("politics", t, false);
             }
             let focus = (0..5).max_by(|&a, &b| self.chars[r].attr(a, y).total_cmp(&self.chars[r].attr(b, y))).unwrap();
             let realm = &mut self.realms[k];
@@ -176,7 +176,7 @@ impl State {
             self.chars[r].legitimacy = Some((l + 5.0).min(100.0));
             event = Some("a grand feast".to_string());
             let t = format!("{} holds a grand feast at court; the great of {name} eat and remember.", self.who(r));
-            self.say(t, true);
+            self.say("culture", t, true);
             self.reluct(r, "feast", "a feast");
         } else if roll < 0.08 && get("Champion").is_some() {
             let champ = get("Champion").unwrap();
@@ -184,7 +184,7 @@ impl State {
             self.chars[r].renown += 20.0;
             event = Some(format!("a tournament won by {}", self.chars[champ].name));
             let t = format!("A great tournament at the court of {name}: {} carries the day.", self.who(champ));
-            self.say(t, true);
+            self.say("culture", t, true);
         } else if roll < 0.11 && get("Master of the Hunt").is_some() {
             self.chars[r].renown += 25.0;
             event = Some("a royal hunt".into());
@@ -208,7 +208,7 @@ impl State {
                 self.gain_fame(sm, "Smithing", 80.0);
                 event = Some(format!("{} is inspired: {nm}", self.chars[sm].name));
                 let t = format!("{}, inspired at the court of {name}, makes {nm} for the throne.", self.who(sm));
-                self.say(t, false);
+                self.say("culture", t, false);
             }
         }
         if let Some(e) = event { self.realms[k].court.as_mut().unwrap().events.push((y, e)); }
@@ -285,6 +285,6 @@ impl State {
         let mark = if self.chars[c].marks.contains(&HERO_MARK[0]) { HERO_MARK[0] } else { SEER_GIFT[0] };
         let t = format!("{}, who bears {mark}, comes of age after {years} years of practice in what {who} passed down to them; the songs already speak of them (renown {}).",
                         self.who(c), crate::economy::thousands(self.chars[c].renown));
-        self.say(t, years < 5);
+        self.say("lives", t, years < 5);
     }
 }

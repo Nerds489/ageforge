@@ -146,7 +146,7 @@ pub fn write_png(st: &State, path: &Path, seed: u64) -> std::io::Result<()> {
     for a in &st.armies {
         let (x, y) = at(a.pos);
         let c = if a.realm != NONE { realm_color(st, a.realm) } else { [255, 255, 255] };
-        let r = 3 + ((a.men / 1000.0).sqrt() * 2.0).min(8.0) as i64;
+        let r = 3 + ((a.men / (1000.0 * world::war::MUSTER)).sqrt() * 2.0).min(8.0) as i64;
         cv.rect(x - r, y - r / 2, x + r, y + r / 2, c, Some([0, 0, 0]));
     }
     for m in st.monsters.iter().filter(|m| m.alive) {

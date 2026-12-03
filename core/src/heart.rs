@@ -47,12 +47,14 @@ impl State {
 
     fn mental_break(&mut self, c: usize, level: i64, why: &str) {
         let after = if why.is_empty() { String::new() } else { format!(", after {why}") };
-        if level >= 3 && self.rng.random() < 0.4 && !self.chars[c].coping.contains(&"mad") {
+        // the third stress level is never reached while there is a habit left to take up (each break takes 50 off),
+        // so someone who breaks again with three habits already has nowhere left to go
+        if (level >= 3 || self.chars[c].coping.len() >= 3) && self.rng.random() < 0.4 && !self.chars[c].coping.contains(&"mad") {
             self.chars[c].coping.push("mad");
             self.chars[c].stress -= 80.0;
             let text = format!("**{} breaks under it all and goes mad**{after}.", self.who(c));
             let minor = self.chars[c].ruled.is_none();
-            self.say(text, minor);
+            self.say("heart", text, minor);
             return;
         }
         let cc = &self.chars[c];
@@ -62,8 +64,15 @@ impl State {
         let habit = fits[self.rng.integers(0, fits.len() as i64) as usize];
         self.chars[c].coping.push(habit);
         self.chars[c].stress -= 50.0;
-        let text = format!("{} cracks under the strain{after}, and becomes a {habit}.", self.who(c));
-        self.say(text, true);
+        // the habit's name is the record's key (the sheet reads "copes as ..."); the chronicle says what the person does
+        let does = match habit {
+            "drunkard" => "takes to drink", "reclusive" => "shuts the world out", "flagellant" => "takes up the scourge",
+            "irritable" => "grows short with everyone near", "comfort eater" => "takes comfort at the table", "profligate" => "spends without counting",
+            "journaller" => "pours it all into a journal", "confider" => "leans on a confidant", "hunter" => "rides out to hunt it off",
+            "inappetetic" => "stops eating", _ => "is not the same after",
+        };
+        let text = format!("{} cracks under the strain{after}, and {does}.", self.who(c));
+        self.say("heart", text, true);
     }
 
     pub fn love(&mut self, c: usize, other: usize, kind: &'static str, strength: f64) {
@@ -191,12 +200,12 @@ impl State {
                     self.chars[a].spouse = b; self.chars[b].spouse = a;
                     self.heart_on_marriage(a, b);
                     let text = format!("{} and {} marry for love.", self.who(a), self.who(b));
-                    self.say(text, minor);
+                    self.say("heart", text, minor);
                     continue;
                 }
                 self.chars[a].affair = b; self.chars[b].affair = a;
                 let text = format!("{} and {} become lovers, in secret.", self.who(a), self.who(b));
-                self.say(text, true);
+                self.say("heart", text, true);
                 for (x, other) in [(a, b), (b, a)] {
                     if self.chars[x].ruled.is_some() { self.gain_hook(other, x, "weak", ", the hold of a lover"); }
                     if self.chars[x].has_trait("honest") || self.chars[x].has_trait("chaste") { self.add_stress(x, 15.0, "a secret love"); }
@@ -212,7 +221,7 @@ impl State {
                         self.add_stress(sp, 40.0, "a betrayal");
                         let minor = !(self.chars[a].ruled.is_some() || self.chars[sp].ruled.is_some());
                         let text = format!("**A scandal.** The affair of {} and {} comes out; {} will not forgive it.", self.who(a), self.who(b), self.who(sp));
-                        self.say(text, minor);
+                        self.say("heart", text, minor);
                     }
                 }
             }
@@ -269,7 +278,7 @@ impl State {
             if strength > 70.0 && matches!(kind, "child" | "soulmate" | "spouse") && !self.chars[c].coping.contains(&"heartbroken") { self.chars[c].coping.push("heartbroken"); }
             if by != NONE && self.chars[c].ruled.is_some() && matches!(kind, "child" | "spouse" | "soulmate" | "lover") && self.chars[by].realm != self.chars[c].realm {
                 let text = format!("{} swears vengeance on {} for the death of their {word} {name}.", self.who(c), self.who(by));
-                self.say(text, false);
+                self.say("heart", text, false);
             }
         }
     }
@@ -290,6 +299,6 @@ impl State {
         self.chars[r].stress = (self.chars[r].stress - 80.0).max(0.0);
         self.chars[r].grief = (self.chars[r].grief - 40.0).max(0.0);
         let text = format!("{} has their vengeance on {} for {whom}.", self.who(r), self.chars[v].name);
-        self.say(text, false);
+        self.say("heart", text, false);
     }
 }

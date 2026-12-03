@@ -35,6 +35,7 @@ pub struct State {
     pub next_army: usize,
     pub war_log: Vec<(i64, String, String, String, i64, &'static str, String)>,
     pub battles_fought: Vec<(i64, String, String, String, i64, i64, i64)>,
+    pub battle_sides: Vec<(usize, usize)>, // (winner, loser) realm of each battle in battles_fought; NONE for a rising
     pub sieges_won: u32,
     pub people_peak: [usize; 4],
     pub recent_decl: Vec<((usize, String), i64)>,
@@ -109,11 +110,15 @@ pub struct State {
     pub last_pandemic: i64,
     pub last_plague: i64,
     pub log: Vec<(i64, bool, String)>, // (year, minor, text)
+    /// The kind of each entry of `log`, index for index (`prose::KINDS`).
+    pub log_kind: Vec<&'static str>,
     pub climate: Climate,
     pub blight: i64,
     pub cultures: Vec<crate::people::Culture>,
     pub famines: Vec<(i64, usize, f64)>,
     pub migrants: f64,
+    /// The world's people at the end of each year (index 0 is year 1): the calibration book reads growth off it.
+    pub pop_log: Vec<f64>,
     pub grain_moved: f64,
     /// The minds' own generator (`mind`): network weights, mutation and exploration draw from it, never from `rng`.
     pub mind_rng: Pcg64,
@@ -125,12 +130,38 @@ pub struct State {
     pub doctrine_turns: Vec<(i64, usize, usize, String)>,
     /// Towns each realm has founded (world.founded): the first three and every twenty-fifth are told.
     pub founded_by: Vec<u32>,
+    /// The towns of each realm, by realm id, in id order: every town that is the realm's now, and perhaps some that
+    /// were (they are checked on reading and swept each year). `alive_towns_of` and `capital_of` read it instead of
+    /// walking every town ever founded. A town enters it in `add_town`; a town changes realm only by `set_town_realm`.
+    pub realm_towns: Vec<Vec<usize>>,
+    /// Set if a town was ever given a realm id the index cannot hold; the lookups then walk every town, as before.
+    pub realm_towns_partial: bool,
 }
 
 impl State {
     /// Add the time since `t` to a sub-phase's running total (`World.phase_times`).
     pub fn rebuild_living(&mut self) {
         self.living = (0..self.chars.len()).filter(|&i| self.chars[i].alive).collect();
+    }
+
+    /// Enter town `t` under realm `k` in the towns-by-realm index, keeping the realm's towns in id order.
+    fn note_town_realm(&mut self, t: usize, k: usize) {
+        if k > self.realms.len() + 4096 { self.realm_towns_partial = true; return; }
+        if self.realm_towns.len() <= k { self.realm_towns.resize(k + 1, vec![]); }
+        let v = &mut self.realm_towns[k];
+        if let Err(at) = v.binary_search(&t) { v.insert(at, t); }
+    }
+
+    /// Give a town to another realm. The only way a town's realm changes, so the towns-by-realm index stays whole.
+    pub fn set_town_realm(&mut self, t: usize, k: usize) {
+        self.towns[t].realm = k;
+        self.note_town_realm(t, k);
+    }
+
+    /// Drop from the towns-by-realm index the towns that fell or changed hands (each year; it changes no answer).
+    pub fn sweep_realm_towns(&mut self) {
+        let towns = &self.towns;
+        for (k, v) in self.realm_towns.iter_mut().enumerate() { v.retain(|&t| towns[t].alive && towns[t].realm == k); }
     }
 
     pub fn sub_tick(&mut self, name: &'static str, t: std::time::Instant) {
@@ -143,11 +174,15 @@ impl State {
         let towns: Vec<((usize, usize), f64, String)> =
             self.towns.iter().filter(|t| t.alive).map(|t| (t.pos, t.pop, t.name.clone())).collect();
         let said = self.climate.year(self.year, &mut self.rng, &towns, self.blight > 0);
-        for (text, minor) in said { self.say(text, minor); }
+        for (text, minor) in said { self.say("nature", text, minor); }
     }
 
-    pub fn say(&mut self, text: String, minor: bool) {
-        self.log.push((self.year, minor, text));
+    /// Record an event under its kind (one of `prose::KINDS`). The kind is the teller's, given where the line is
+    /// written, so the chronicle's filter never has to guess it from the words.
+    pub fn say(&mut self, kind: &'static str, text: String, minor: bool) {
+        debug_assert!(crate::prose::KINDS.contains(&kind), "unknown kind of event: {kind}");
+        self.log.push((self.year, minor, crate::prose::sentence(text)));
+        self.log_kind.push(kind);
     }
 
     /// A fresh name from syllables, never used before in this world (world.Realm.name).
@@ -224,6 +259,7 @@ impl State {
             }
         }
         let id = self.towns.len();
+        self.note_town_realm(id, realm);
         self.towns.push(Town { id, name, realm, culture: cu, pos, pop, wealth: 30.0, walls: capital as u32,
                                alive: true, founded: self.year, capital, landmass: self.map.landmass.at(r, c), port,
                                cells: 0, magic: 0.0, soil: 1.0, granary: None, food: 0.0, food_prod: pop, famine: 0.0,
@@ -234,6 +270,18 @@ impl State {
                                coin: None, garrison: 0.0, trade_gain: 0.0, real_income: 0.0, bullion: 0.0, burghers: 0.08,
                                mood_p: None, mood_b: 10.0, rising: None, rallied: 0.0, immune: 0.0, sick_now: 0.0, crime: 0.1, duchy: None, faith: vec![(cu, 1.0)], lord: NONE, occupied_by: NONE, trade: 0.0, guard: 0.0, threat: 0.0, raided: None, raided_by: NONE, raided_year: -99, game: 0.0, curse_mult: 1.0, colony: false, metropole: NONE, land_value: 0.0 });
         id
+    }
+
+    /// A living realm of the given people, drawn at random (any living realm when that people has none), for someone
+    /// born outside the courts: a clan recruit, a speaker of the Four Tongues, a new pirate. Their callers used to
+    /// pass the people's index where a realm's belongs, which made everyone a subject of realms 0 to 3 (the people
+    /// founded first) and, with fewer than four realms, no subject of any realm at all.
+    pub fn realm_of_people(&mut self, people: usize) -> usize {
+        let living: Vec<usize> = (0..self.realms.len()).filter(|&k| !self.realms[k].extinct).collect();
+        let own: Vec<usize> = living.iter().copied().filter(|&k| self.realms[k].people == people).collect();
+        let pool = if own.is_empty() { &living } else { &own };
+        if pool.is_empty() { return 0; }
+        pool[self.rng.integers(0, pool.len() as i64) as usize]
     }
 
     /// A person is born (characters.make_character): genes from the parents and the world, personality, the
@@ -407,7 +455,8 @@ impl State {
             if c.level.is_multiple_of(2) {
                 self.spend_point(cid);
             }
-            if self.chars[cid].level == 40 || self.chars[cid].level == 70 {
+            // second and third classes come where the levelled actually live: nobody has ever reached level 38
+            if self.chars[cid].level == 30 || self.chars[cid].level == 36 {
                 let opts = self.prestige_options(&self.chars[cid]);
                 if !opts.is_empty() {
                     let new = opts[self.rng.integers(0, opts.len() as i64) as usize];
@@ -416,12 +465,12 @@ impl State {
                     let a = if "AEIOU".contains(&name[..1]) { "an" } else { "a" };
                     let text = format!("{} reaches level {} and becomes {a} {name}.", self.who(cid), self.chars[cid].level);
                     self.life(cid, "heroes", format!("Reaches level {} and becomes {a} {name}.", self.chars[cid].level));
-                    self.say(text, false);
+                    self.say("heroes", text, false);
                     if name == "Lich" {
                         self.chars[cid].undead = true;
                         let text = format!("**{} casts off the flesh.** A Lich now walks among the {}, and does not age.",
                                            self.who(cid), PEOPLES[self.chars[cid].people]);
-                        self.say(text, false);
+                        self.say("magic", text, false);
                     }
                 } else {
                     let have: Vec<usize> = self.chars[cid].classes.iter().map(|x| x.0).collect();
@@ -432,7 +481,7 @@ impl State {
             }
             if self.chars[cid].level == LEVEL_CAP_T[1] as u32 {
                 let text = format!("**{} reaches the hundred-and-thirtieth level.** The dragon blood has carried them past the summit of mortals.", self.who(cid));
-                self.say(text, false);
+                self.say("heroes", text, false);
             }
             self.tier_rose(cid, before_tier);
         }
@@ -540,9 +589,15 @@ impl State {
         self.chars[cid].legitimacy = Some(leg.clamp(0.0, 100.0));
         let c = &self.chars[cid];
         let title = if c.female { RULER_TITLE_F[c.people] } else { RULER_TITLE_M[c.people] };
-        let text = format!("{lead}{} {} of {} is crowned {} of {}, {} (legitimacy {:.0}).", c.name, c.regnal.as_ref().unwrap(),
-                           self.houses[h].name, title, self.realms[k].name, reason, c.legitimacy.unwrap());
-        self.say(text, false);
+        // `reason` also sets the legitimacy above, so it is told word for word; only the sentence around it varies
+        let (who, realm, leg) = (format!("{} {} of {}", c.name, c.regnal.as_ref().unwrap(), self.houses[h].name), self.realms[k].name.clone(), c.legitimacy.unwrap());
+        let text = match crate::prose::pick(self.year, cid, k, 3) {
+            0 => format!("{lead}{who} is crowned {title} of {realm}, {reason} (legitimacy {leg:.0})."),
+            1 => format!("{lead}{}, {who} takes the crown of {realm} as {title} (legitimacy {leg:.0}).", crate::prose::cap(reason)),
+            _ => format!("{lead}{} {} a new {title}: {who}, {reason} (legitimacy {leg:.0}).", if lead.is_empty() { crate::prose::cap(&realm) } else { realm.clone() },
+                         crate::prose::agree(&realm, "has", "have")),
+        };
+        self.say("politics", text, false);
     }
 
     /// The peoples begin on three continents (two share the greatest) as scattered tribes (world.place_capitals).
@@ -613,21 +668,7 @@ impl State {
                 for v in c.iter_mut() { *v = (*v as f64 * self.rng.uniform(0.6, 1.3)).clamp(30.0, 255.0) as u8; }
                 c
             };
-            self.realms.push(Realm { id: pid, people: f, name: String::new(), short: String::new(), rank: "tribe",
-                gov: "tribal", law: if f == 3 { "strongest" } else { "elective" }, color, ruler: NONE, house: NONE,
-                regnal: vec![], reigns: vec![], place: String::new(), extinct: false,
-                growth_mult: 1.0, tax_now: 0.06, gold: 50.0, crown_law: 1, tolerant: true, expansionist: false, agenda: "unity", agenda_for: NONE, maa: vec![],
-                army_power: 0.0, garrison_bonus: 0.0, aggr: 1.0, reform: 0.0, agreement: 1.0, great_works: vec![], held: vec![], home_land: -1, known: vec![], overlord: NONE,
-                vassal_limit: 0.0, domain_limit: 0.0, over_vassals: 0.0, domain_penalty: 0.0, last_stand: false, security: 0.0,
-                realm_tier: 0, fear_until: 0, corrupt_seats: vec![], done: vec![], great: vec![], tax_relief: 0, regent: NONE, taken: 0, lost: 0,
-                civil_wars: 0, physician: false, parent: NONE, founded_year: 0, ended: None, battle_mult: 1.0, warships: 4.0,
-                ship_tier: 0, allies: vec![], factions: vec![], faction_since: vec![], ultimatum_cooldown: vec![], council: [NONE; 6],
-                council_for: NONE, econ_distress: 0.0, corruption: 0.0, collect: 1.0, tax_mult: 1.0, surtax: 0.0, levy: 0.0,
-                income: 0.0, real_gdp: 0.0, credit: None, defaults: 0, rate: 0.0, money: 0.0, trade_val: 0.0,
-                trade_net: 0.0, partners: 0, trade_protectionist: false, last_forced: -99, last_default: -99,
-                mint_skill: 0.0, sector_boost: [0.0; 7], econ_prev_gdp: None, goods: vec![], market: vec![], treasury: vec![], soulstones: [0; 5], dragonbone: 0, potions: 0.0,
-                arms: 0.0, made: vec![], court: None, court_mod: 0.0, bodyguard: false, faith: f, persecuting: false, mods: vec![], parts: [0.0; 4], scrolls: [0.0; 11], scroll_power: 0.0,
-            top_scroll: 0, bound_share: 0.0, trade_shock: 0, dragons: 0, merchants: 6.0, blockaded: 0, colonies: 0, discoveries: vec![] });
+            self.realms.push(Realm::new(pid, f, String::new(), String::new(), "tribe", "tribal", color, String::new(), 0));
             let pop = self.rng.integers(120, 260) as f64;
             let cap = self.add_town(pid, pos, pop, true);
             let place = self.towns[cap].name.clone();
@@ -671,7 +712,10 @@ impl State {
             let j = self.rng.integers(0, i as i64 + 1) as usize;
             picks.swap(i, j);
         }
+        // (a map too small to seat anyone has no founders: the game refuses such a world, so this only keeps founding
+        // from dividing by zero before it can say so)
         for (i, (trait_, shown)) in [("dragonblood", true), ("starblood", true), ("titanblood", false), ("elderblood", false)].into_iter().enumerate() {
+            if founders.is_empty() { break; }
             let cid = founders[picks[i % founders.len()]];
             let g = gene(trait_);
             if shown {
@@ -683,7 +727,7 @@ impl State {
                 c.talent = (c.talent + fx[7]).min(10.0);
                 c.life *= fx[8];
                 let hn = self.houses[self.chars[cid].house].name.clone();
-                self.say(format!("It is whispered that {} runs in {}.", trait_.replace("blood", " blood"), hn), false);
+                self.say("magic", format!("It is whispered that {} runs in {}.", trait_.replace("blood", " blood"), hn), false);
             } else if !self.chars[cid].latent.contains(&g) {
                 self.chars[cid].latent.push(g);
             }

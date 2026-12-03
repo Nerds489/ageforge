@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from .characters import make_character
+from .characters import make_character, realm_of_people
 from .data import ADULT, OCEAN, PEOPLES, SINGULAR, TOWN_SYL
 from .data2 import (HAVEN_STYLE, PIRATE_EPITHET, PIRATE_ORIGINS, PIRATE_SHIP_A, PIRATE_SHIP_B, SEA_MONSTER_NAMES,
                     SEA_MONSTERS, SHIPS)
@@ -334,8 +334,9 @@ def new_pirate(realm, src=None):
     y = realm.year
     hv = realm.havens[int(rng.integers(len(realm.havens)))]
     if src is None:
-        f = int(rng.integers(4))
-        p = make_character(realm, f, born=y - ADULT[f] - int(rng.integers(2, 15)))
+        f = realm_of_people(realm, int(rng.integers(4)))
+        age = ADULT[realm.kingdoms[f].people] + int(rng.integers(2, 15))
+        p = make_character(realm, f, born=y - age)
         towns = realm.alive_towns(f) or realm.alive_towns()
         town = towns[int(rng.integers(len(towns)))].name if towns else "nowhere"
         origin = str(rng.choice(PIRATE_ORIGINS)).format(town=town, realm=realm.kingdoms[f].name)

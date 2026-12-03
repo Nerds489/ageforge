@@ -1,171 +1,438 @@
 # Ageforge
 
-**A world that forges its own history.** Ageforge runs *Realm of Ages*: a fantasy world simulation where four
-peoples start as scattered tribes and, over centuries, become chiefdoms, kingdoms and empires, with dynasties,
-wars, plagues, famines, markets, magic, monsters and legends, none of it scripted. You set the world going, move it
-forward a year or a thousand at a time, read everything that happened, and reach in with god mode whenever you like.
+**A world that forges its own history.**
 
-```
+Ageforge runs *Realm of Ages*, a fantasy world that writes itself. Four peoples begin as scattered tribes. Over the
+centuries they become chiefdoms, kingdoms and empires, with dynasties, wars, plagues, famines, markets, magic,
+monsters and legends, and none of it is scripted. You set a world going, run it a year or a thousand at a time,
+read everything that happened, and reach in as a god whenever you like.
+
+```sh
 bin/realm-tui
 ```
 
-Ageforge is a Rust program. `bin/realm-tui` builds it the first time (it needs a Rust toolchain from
-[rustup](https://rustup.rs)) and opens the game.
+That is the whole install. The first run builds the game, which needs a Rust toolchain from
+[rustup.rs](https://rustup.rs), then opens it in your terminal.
+
+- [Quick start](#quick-start)
+- [What lives in a world](#what-lives-in-a-world)
+- [Playing](#playing)
+- [Worlds on disk](#worlds-on-disk)
+- [Running without the interface](#running-without-the-interface)
+- [Measured against history](#measured-against-history)
+- [For developers](#for-developers)
+- [Licence](#licence)
+
+---
+
+## Quick start
+
+1. Run `bin/realm-tui`. Any terminal of at least 72 x 20 will do; a bigger one shows more.
+2. Choose **Start new world**, give it a name, and keep the default seed and size or pick your own.
+3. Press `5` to run a hundred years, or `Space` to let time run until something worth stopping for happens.
+4. Read: the **Chronicle** tab for what happened, **Realms** for who holds what, **People** for anyone in particular.
+   Press `Enter` on any name to open its page.
+5. Press `g` for god mode when you want to change the world's course.
+
+Close the game whenever you like. The world is saved, and opening it again brings back exactly the same world.
 
 ---
 
 ## What lives in a world
 
-**People and dynasties.** Thousands of named characters who are born, age, marry, love, grieve, scheme and die.
-Royal houses with lineages, claims, heirs, regencies, cadet branches and inherited legacies. Genetic traits and
-rare power bloodlines that break the usual limits. Personality traits that drive every decision, with stress,
-happiness and health tied together.
+**People and dynasties.** Thousands of named characters are born, grow up, marry, love, grieve, scheme and die.
+Royal houses carry lineages, claims, heirs, regencies, cadet branches and inherited legacies. Genetic traits and rare
+power bloodlines run in families. Personality drives every decision, and stress, happiness and health are tied
+together.
 
-**Politics.** Titles from county to empire, factions, succession wars, breakaway realms, vassals who expect a seat
-on the council, opinion built from traits, memories and hooks, courts with positions and amenities, legitimacy and
-tyranny, governments and laws, culture eras and innovations from tribal times to the late middle ages, casus belli,
-tributaries, and great decisions that forge empires.
+**Lives with a reason.** Every child is born with an origin drawn from the world around them: a famine year, a
+plague, a war, a ruling house, a hero parent, a temple, a workbench, a harbour, the poorest street. Coming of age,
+they form an ambition from it (glory, wealth, knowledge, faith, power, love, a quiet home, or vengeance on whoever
+orphaned them), and the ambition steers what they do.
 
-**War.** Armies that march on the map, sieges, field battles, levies, garrisons and regiments, fleets and naval
-battles, colonies across the sea, and pirates with their own careers.
+**Politics.** Titles run from county to empire. There are factions, succession wars, breakaway realms, vassals who
+want a seat on the council, and opinion built from traits, memories and hooks. Courts have positions and amenities,
+rulers have legitimacy and tyranny, and realms have governments, laws, casus belli and tributaries. Culture moves
+through eras and innovations from tribal times to the late middle ages, and great decisions forge empires.
 
-**Art, books, heirlooms and monuments.** Only the gifted make them: the artistic trait is about one birth in seventy and
-runs in families. Their paintings, carvings, tapestries, songs, chronicles, epics and treatises record what the world
-really lived through, change hands, are copied, carried off as plunder, burned with their towns and found again in
-ruins. Treatises teach their trade wherever a copy is kept; an epic carries a hero's name into their line's legacy.
-The great leave heirlooms that pass from hand to hand in their house. Rich realms raise monuments to their victories
-and their dead, a decade's work paid out of revenue, and the conquered sometimes pull them down.
+**War.** Armies march on the map. There are sieges, field battles, levies, garrisons and regiments, fleets and naval
+battles, colonies across the sea, and pirates with careers of their own. A realm can field only as many soldiers as
+its people can spare.
 
-**An economy that works the way economies do.** Every town has jobs in farming, mining, crafts, trade, the clergy,
-service and the arcane; skill comes from a people's gifts, their learning and the masters who live there. Lower,
-middle and upper classes own land, houses, stock and coin, and poverty is measured against what bread and a roof
-cost. Coin is gold: it comes from mines and trade surpluses, and crowns that overspend borrow, raise taxes, seize the
-merchants' gold or default. Trade grows from border markets to coastal shipping to a world market. Rulers manage it
-themselves (stewards, buildings, court officers, poor relief), and a realm that is badly run pays for it.
+**An economy that works the way economies do.**
+- **Work:** every town has jobs in farming, mining, crafts, trade, the clergy, service and the arcane. Skill comes
+  from a people's gifts, their learning and the masters who live there.
+- **Wealth:** lower, middle and upper classes own land, houses, stock and coin. Poverty is measured against what
+  bread and a roof cost.
+- **Coin:** coin is gold, from mines and trade surpluses. A crown that overspends borrows, raises taxes, seizes the
+  merchants' gold or defaults.
+- **Trade:** it grows from border markets to coastal shipping to a world market.
+- **Rule:** rulers manage all of it through stewards, buildings, court officers and poor relief, and a realm that is
+  badly run pays for it.
 
-**Climate and weather.** Every region has its own warmth and rain from latitude, height, the sea and the mountains'
-rain shadow. Warm and cold ages drift over centuries, eruptions take summers away, wet and dry years come in runs,
-locusts and blight follow, soils wear out under too many mouths, and grain moves to the hungry only as far as a
-realm's carts and clerks can carry it. Famines come out of all of that.
+**Climate and famine.** Every region has its own warmth and rain, from latitude, height, the sea and the mountains'
+rain shadow.
+- Warm and cold ages drift over centuries.
+- Eruptions take summers away, and wet and dry years come in runs.
+- Locusts and blight follow, and soils wear out under too many mouths.
+- Grain reaches the hungry only as far as a realm's carts and clerks can carry it.
 
-**Magic, with real limits.** Six schools and tiers from cantrips to the tenth. Most casters never pass the third
-tier; the fourth to sixth belong to the rare masters of an age, and no ordinary mortal goes past the seventh. Higher
-magic, and workings beyond the tenth tier, belong to characters you create. Rare innate gifts, battle arts for those
-who fight without magic, the four tongues of the elements as a bloodline art, shinobi clans and their techniques, beast taming
-that can end in merging a bloodline with a beast, and a champion who returns when the world needs one.
+Famines come out of all of that, not from a dice roll.
 
-**Monsters as part of the world.** A real ecosystem of mythic species, monsters that breed and age, dungeons with
-bosses, dragons that hoard gold and wield wild magic at the cost of their own lives, and calamities that can doom a
-continent. Monsters shadow the fields near their lairs, frighten trade away, drive refugees into crowded towns, and
-supply the hides, ash, horn and scale that high scrolls are written on. The heroes who hunt them hold seals from
-the Wardens' Hall, from Ash to Sun.
+**Plague.** Great pestilences sweep the world and return in waves to those they missed, a generation apart.
 
-**Legends.** Relics forged in legendary ways, curses born of great deeds and great crimes, and curses of return: a
-foe who swears, dying, to come back, and does in every age, until a blade sworn against it, a child born with the
-Oath-Scar and a seer of the royal blood put it down again.
+**Art, books, heirlooms and monuments.** Only the gifted make them: the artistic trait comes in about one birth in
+seventy and runs in families.
+- **What they make:** paintings, carvings, tapestries, songs, chronicles, epics and treatises.
+- **What happens to it:** each work records what the world really lived through. It changes hands, is copied, is
+  carried off as plunder, burns with its town and is found again in ruins.
+- **What it does:** a treatise teaches its trade wherever a copy is kept, and an epic carries a hero's name into
+  their line's legacy.
+- **Heirlooms and monuments:** the great leave heirlooms that pass down their house. Rich realms raise monuments to
+  their victories and their dead, and the conquered sometimes pull them down.
+
+**Magic, with real limits.** There are six schools, with tiers from cantrips to the tenth.
+- **Who reaches which tier:** most casters never pass the third tier, and the fourth to sixth belong to the rare
+  masters of an age. No ordinary mortal goes past the seventh. Higher magic belongs to characters you create.
+- **Other arts:**
+  - rare innate gifts;
+  - battle arts for those who fight without magic;
+  - the four tongues of the elements, a bloodline art;
+  - shinobi clans and their techniques;
+  - beast taming, which can end in a bloodline merged with a beast.
+- **The champion:** one returns when the world needs one.
+
+**Monsters as part of the world.** Mythic species live as an ecosystem.
+- **The monsters:** they breed and age, and dungeons have bosses. Dragons hoard gold and wield wild magic at the cost
+  of their own lives, and calamities can doom a continent.
+- **Their effect on the world:** monsters shadow the fields near their lairs, frighten trade away and drive refugees
+  into crowded towns. They also supply the hides, ash, horn and scale that high scrolls are written on.
+- **The hunters:** the heroes who hunt them hold seals from the Wardens' Hall, from Ash to Sun.
+
+**Legends.** Relics are forged in legendary ways, and curses are born of great deeds and great crimes. A foe may
+swear as it dies to come back, and then returns in every age. It stays until a blade sworn against it, a child born
+with the Oath-Scar and a seer of the royal blood put it down again.
+
+**Minds that learn.** Small neural networks lean the world's choices, and they learn from what happens.
+- **Heroes' guilds:** each people's guild learns what each deed is worth from what its heroes earned.
+- **Ruling houses:** each house carries a doctrine on relief, taxes, saving, war, peace, its council and its
+  marriages.
+  - A reign hands the doctrine on a little changed, and a cadet branch carries a changed copy away.
+  - Houses that rule badly lose their thrones, so the doctrines that last are the ones that kept them.
+- **Peoples:** each people's ambitions shift towards the ones its young actually reach.
 
 ---
 
 ## Playing
 
-`bin/realm-tui` opens the game: start a new world (name, seed, size) or load a saved one.
+### The screen
 
-On a world, the row of buttons runs it forward **+1y, +5y, +10y, +50y, +100y, +200y, +300y, +500y or +1000y**
-(or press `1` to `9`), **Stop** ends a run at the end of the year, **God mode** opens every act on the world,
-**End world** closes its chronicle, and **Close** goes back to the worlds list. Everything can be clicked; Tab moves
-between controls and Enter presses them; `←` `→` switch tabs.
+A world opens on the **Realms** tab. Along the top is a row of buttons: the time controls, **Stop**, **God mode**,
+**End world** and **Close**. Below them are the tabs. Everything can be clicked, and everything can be reached from
+the keyboard.
 
-**Tabs:** Realms, Chronicle (filter by kind, search, major only), Transactions (every crown's books and notable
-dealings), Economy (output, debt, poverty, classes and what they own, the richest people), Guild, Wars, People
-(search, sheets, **Track**, **Untrack**, **Edit (god)**; prefix a search with `dead:` for the dead), Tracked (the
-life story of everyone you track), Map, Books, and Minds (what the guilds, the ruling houses and the peoples have
-learnt).
+### Time
 
-**God mode** has the world's acts as buttons (calamities, monsters, plague, famine and plenty, gold, war and peace,
-governments, eras, golden ages, breaking realms, curses, smiting) with the realms, continents and peoples to pick
-from, and **Make a person**: name, people, sex, age, realm, class, level, stats, prowess, talent, gold, personality,
-inborn traits and bloodlines (shown or hidden), hero or not, origin, ambition and their story. Traits and bloodlines
-are checklists that say what each does, and a preset (Warrior, Knight, Ranger, Thief, Wizard, Priest,
-Ruler-in-waiting, Scholar, Artist, Merchant, Runesmith, Hero of legend) fills everything in for you to change.
-**Edit (god)** changes anyone: stats and skills, traits, classes, relics, marriages and loves, tracking, heroes,
-crowns, agelessness, the Concord, death and return.
+| Key | Does |
+|---|---|
+| `1` to `9` | run 1, 5, 10, 50, 100, 200, 300, 500 or 1,000 years |
+| `Space` | run with no end set, until something you have chosen to stop for happens; `Space` again stops it |
+| `Esc` | stop a run at the end of the current year |
+| `n` | choose what stops a watched run |
 
-**Lives.** Every child is born with an origin drawn from the world around them (a famine year, a plague, a war, a
-ruling house, a hero parent, a temple, a workbench, a merchant's house, a harbour, the poorest street) and, coming of
-age, forms an ambition from it: glory, wealth, knowledge, faith, power, love, a quiet home, or vengeance on whoever
-orphaned them. The ambition steers what they do, and fulfilling it makes them content. Tracked characters keep their
-own life story.
+While years run, the news desk's vital signs update every year and the newest headline shows beside the progress
+bar. When `Space` stops a run by itself, it says why. You can stop a watched run when:
+- someone you follow dies or takes a throne;
+- an empire is proclaimed;
+- a dark age falls;
+- a new era begins;
+- the Concord dies or returns;
+- a cold age begins or a kind of creature dies out;
+- a realm falls.
 
-**Minds.** Small networks lean the world's choices, and they learn. Each people's heroes' guild learns the worth of
-each deed (rest, train, hunt, delve, war, guard, study, serve, bounty) from what its heroes' deeds earned. Each
-ruling house carries a doctrine: how readily it relieves the poor, lifts taxes, saves, seizes forced loans, goes to
-war and makes peace, and whom it seats on its council and marries its children to. A reign hands the doctrine on a
-little changed and a cadet branch carries a changed copy away, so houses that rule badly lose their thrones and the
-doctrines that last are the ones that kept them. Each people's ambitions begin from the old table of origins and
-traits and shift towards the ambitions its young actually reach. The minds are grown from the seed, never saved,
-and regrown exactly on replay. The Minds tab and `minds.md` show them.
+### The news desk
 
-A world never ends until you end it. Each lives in `worlds/<name>/` with the chronicle, the books, maps, and
-`meta.json`, which records the seed, every run of years and every act of the gods. A world is deterministic, so
-opening one replays that record and arrives at exactly the same world.
+Press `l` to open it. It shows the world's vital signs, the headline, the letters (everything important since you
+last looked) and a digest of the last run. A run of 10 years or more ends on the digest, and a world you reopen
+starts there too, with "Last time: years A to B".
+
+### Moving around
+
+| Key | Does |
+|---|---|
+| `←` `→` | previous and next tab |
+| `Tab`, `Shift+Tab` | move between controls |
+| `↑` `↓`, `PgUp` `PgDn`, `Home` `End` | move the cursor line in a table or log |
+| `Enter` | press a button, or open the page of whatever the cursor line names |
+| `Esc` or `Backspace` | on a page, go back the way you came |
+| `g` (`Ctrl+g` on Chronicle and People) | god mode |
+| `Ctrl+q` | quit |
+
+A mouse works too. Click a row to put the cursor on it, and click it again to open it.
+
+### Tabs
+
+| Tab | Shows |
+|---|---|
+| **Realms** | every realm: ruler, house, titles, towns, people, gold, wars |
+| **Chronicle** | everything that happened, filtered by kind, searched, or major events only |
+| **Transactions** | every crown's books and notable dealings |
+| **Economy** | output, debt, poverty, the classes and what they own, the richest people |
+| **Guild** | heroes, their ranks and their deeds |
+| **Wars** | wars and battles, past and present |
+| **People** | anyone, living or dead, with **Track**, **Untrack** and **Edit (god)** |
+| **Tracked** | the life story of everyone you track |
+| **Map** | the world, its realms and its towns |
+| **Books** | the books the world has written about itself (see below) |
+| **Minds** | what the guilds, the ruling houses and the peoples have learnt |
+
+### Pages
+
+Every realm, house, town and person has a page, built from what the world holds: rulers and reigns, members, towns,
+wars, allies, kin, and the chronicle lines that name them. Names on a page link to their own pages, and a crumb trail
+shows the way you came. `Enter` on a line that names several opens a short list to choose from.
+
+### Searching and travelling the chronicle
+
+| On | Type | To |
+|---|---|---|
+| **Chronicle** | any words | find the lines that contain them |
+| **Chronicle** | `year:412` | jump to the year 412 |
+| **Chronicle** | `[` `]` | move a decade back or on |
+| **Chronicle** | `{` `}` | move a century back or on |
+| **People** | a name or an id | find them |
+| **People** | `dead:` before a name | include the dead |
+
+On these two tabs, typing a letter anywhere goes straight into the search box.
+
+### God mode
+
+God mode has every act as a button, with the realms, continents and peoples to pick from:
+- calamities, monsters, plague, famine and plenty;
+- gold, war and peace;
+- governments, eras and golden ages;
+- breaking realms, curses and smiting.
+
+**Make a person** creates anyone. You can set their:
+- name, people, sex, age, realm and class;
+- level, stats, prowess, talent and gold;
+- personality, inborn traits and bloodlines (shown or hidden);
+- whether they are a hero, their origin, ambition and story.
+
+Traits and bloodlines are checklists that say what each does. A preset (Warrior, Knight, Ranger, Thief, Wizard,
+Priest, Ruler-in-waiting, Scholar, Artist, Merchant, Runesmith, Hero of legend) fills everything in for you to change.
+
+**Edit (god)**, on the People tab, changes anyone:
+- stats and skills, traits, classes and relics;
+- marriages and loves;
+- tracking, heroes and crowns;
+- agelessness, the Concord, death and return.
+
+Every act is written into the world's record, so a reopened world replays your interventions too.
+
+### Ending a world
+
+A world never ends until you end it. **End world** closes its chronicle for good. **Close** goes back to the worlds
+list, and the world waits there as you left it.
+
+---
+
+## Worlds on disk
+
+Each world lives in `worlds/<name>/`, next to the game. Set `AGEFORGE_WORLDS` to keep them somewhere else. A world's
+folder holds:
+
+| File | What it is |
+|---|---|
+| `meta.json` | the record: the seed, the size, every run of years and every act of the gods |
+| `world.snap` | the whole world at its last save, so it reopens in a fraction of a second |
+| `chronicle.md` and the other books | what the world has written about itself |
+| `maps/` | a map of the world every century, and the latest |
+| `metrics.json` | the world's numbers, for comparing worlds |
+
+**A world is deterministic.** The same seed and the same record always grow the same world, bit for bit.
+
+**The record is the authority.** Reopening reads the snapshot and replays only what the record holds since it. A
+snapshot that is missing, damaged, or belongs to another world is set aside, and the whole record is replayed
+instead. While that happens the screen shows "Replaying its record: year X of Y", and `Esc` calls it off with nothing
+written.
+
+**Rules versions.** When a new version of the game changes the rules of the world, a world grown under the old rules
+opens from its snapshot as it was and grows on under the new ones. Its old record is kept. A world from older rules
+with no snapshot is refused, because replaying its record under new rules would grow a different world from the one
+its chronicle tells.
+
+### The books
+
+Every world writes eighteen books:
+
+| Book | Tells |
+|---|---|
+| `chronicle.md` | the year-by-year history |
+| `details.md` | the lesser events behind the chronicle |
+| `summary.md` | the world at a glance |
+| `world.md` | the land, the climate and the peoples |
+| `realms.md` | every realm and its story |
+| `dynasties.md` | the ruling houses and their lines |
+| `society.md` | guilds, classes, wealth and work |
+| `tracked.md` | the lives of the people you track |
+| `legends.md` | the greatest names of the age |
+| `myths.md` | myths, curses and the curses of return |
+| `magic.md` | the casters and their arts |
+| `works.md` | the art, books, heirlooms and monuments |
+| `bestiary.md` | the creatures of the world |
+| `dungeons.md` | the dungeons and their bosses |
+| `seas.md` | fleets, colonies and the sea |
+| `pirates.md` | the pirates and their careers |
+| `minds.md` | what the minds have learnt |
+| `calibration.md` | the world's numbers beside the historical record |
+
+---
 
 ## Running without the interface
 
-```
-target/release/ageforge run --years 1000 --seed 7 --dir my-run
+The game can grow worlds from the command line, for long runs, scripts and experiments.
+
+```sh
+cargo build --release -p ageforge
+target/release/ageforge run --years 1000 --seed 7 --dir my-world
 ```
 
-Options: `--years`, `--seed`, `--width`/`--height` (16 to 4096, default 480 x 270), `--dir`, `--fresh`. A run
-writes the chronicle, the books, a map every century and `calibration.md`, and picks up where it left off when run
-again on the same `--dir`. `--fresh` starts that world again; it only ever clears a folder that holds a world (and
-then only the world's own files), and a folder that holds anything else is refused.
+| Option | Default | Meaning |
+|---|---|---|
+| `--years N` | 1000 | years to run |
+| `--seed S` | 1 | the world's seed |
+| `--width W`, `--height H` | 480 x 270 | map size, 16 to 4096 each way |
+| `--dir D` | `realm_run` | the world's folder |
+| `--fresh` | off | start the world in `D` again |
+
+- **Resuming:** run again on the same `--dir` and the world picks up where it left off.
+- **`--fresh`:** clears only a folder that holds a world, and then only the world's own files. A folder that holds
+  anything else is refused.
+- **Bad input:** a value that is not a number, a number below its floor, and an unknown command are all refused with
+  exit code 1 and the reason.
+
+Two more commands:
+
+```sh
+ageforge stats A B        # compare two folders of worlds, paired by seed (B against A)
+ageforge verify --dir D   # open a world from its snapshot and by replaying its record, and compare every byte
+```
+
+`stats` prints for each measure:
+- the geometric-mean ratio and its range;
+- the totals;
+- how many seeds went up, went down or stayed the same.
+
+It is the tool for judging a change to the rules: grow the same seeds before and after, then compare.
+
+---
 
 ## Measured against history
 
-Every run writes `calibration.md`, which sets the world's numbers beside the medieval record: infant and child
-deaths, age at death, children per woman, deaths in childbirth, pandemics, famines, risings, bankrupt crowns,
-forced loans, the share of people on the land, poverty, the classes, and how wealth is held.
+Every world writes `calibration.md`, which sets its numbers beside ranges taken from the historical record of
+pre-modern societies. A measure that falls outside its range is marked.
+- **Births and deaths:** infant deaths, deaths before 15, age at death, children per woman and deaths in childbirth.
+- **People and land:** growth, food grown per head, the share of people on the land, people in large towns, and
+  clergy.
+- **Plague, famine and unrest:** pestilence deaths and returns, famines and risings.
+- **Crowns:** bankrupt crowns, forced loans, rulers murdered and the size of armies.
+- **Wealth:** poverty, the classes, and how wealth is held.
 
-## Tests
+A test keeps three full-size worlds inside the demographic ranges. A change that pushes them out fails the build.
 
-`cargo test --workspace --release` runs the networks' own tests and whole-world checks:
+---
 
-- one seed grows one world bit for bit, and a world run in steps equals one run at once;
-- a world with acts of the gods in its record (one failing on purpose) reopens as the same world;
-- the minds stay in range, and a line of house minds drifted a thousand reigns keeps its spread;
-- hundreds of malformed acts of the gods cannot bring a world down, and a small world runs a millennium with every
-  number finite;
-- three full-size worlds grown 300 years keep the demography inside the calibration bands (infant deaths, deaths
-  before 15, age at death, children per woman, deaths in childbirth, the share working the land).
+## For developers
 
-CI runs those, clippy with warnings as errors, a short world grown twice that must write the same books, and a check
-that `core/src/tables.rs` is exactly what `core/gen_tables.py` makes from the Python engine's data.
+### Building and testing
 
-`tools/reference_check.py` grows the same seeds in the original Python engine and in the Rust world and sets their
-numbers side by side (it needs `pip install -r requirements.txt` and the built game):
-
+```sh
+cargo build --release -p ageforge             # the game
+cargo test --workspace --release              # every test
+cargo clippy --workspace --release --all-targets -- -D warnings
+tools/ci-local.sh                             # everything CI runs, in CI's order, ending in a RESULT line
 ```
+
+The tests check that:
+- **Determinism:** one seed grows one world, bit for bit. A world run in steps equals one run at once, in one process
+  or across two.
+- **Snapshots:** a world reopened from its snapshot and run on is the same, byte for byte, as one that was never
+  closed. The snapshot's layout is pinned, so changing it without a new format number fails.
+- **Books:** the eighteen books of a short world are pinned by hash under the rules version, so any change to what a
+  world writes is caught and named.
+- **Golden fingerprint:** one fingerprint of a whole world's history is pinned under the rules version.
+- **God mode:** hundreds of malformed acts cannot bring a world down, and hundreds of well-formed ones give the same
+  world every time.
+- **Command line:** every refusal exits 1, says why and changes nothing on disk, and every success exits 0.
+- **World invariants:** every id, index and owner, and every population and amount of gold, is checked after every
+  year in test builds. A small world runs a millennium with every number finite.
+- **History:** three full-size worlds stay inside the calibration ranges.
+- **Speed:** a century of processor time is held to a budget measured against fixed arithmetic on the same thread,
+  so the test does not depend on how busy the machine is.
+- **Interface:** every screen draws at twelve window sizes, from 0 x 0 up.
+
+**Changing the rules.** A change to what the world does raises `RULES_VERSION` in `core/src/lib.rs`, then re-stores
+the golden fingerprint in `core/tests/world.rs` and the books in `game/tests/cli.rs`. Each failing test prints the
+value to store. Read the changed books before storing them. Judge the change on at least twelve paired seeds with
+`ageforge stats`.
+
+### CI
+
+The `ci` workflow runs:
+- **`rust`:** clippy with warnings as errors, then the tests (which run even if clippy fails);
+- **`tables`:** checks that `core/src/tables.rs` is exactly what `core/gen_tables.py` makes from the Python engine's
+  data;
+- **`scripts`:** shellcheck on the shell scripts.
+
+Markdown-only changes skip the build, and Python-only changes skip the Rust job. `tools/ci-local.sh` runs the same
+checks locally. Add `--reference` to include the reference check below.
+
+### The reference engine
+
+`realm_of_ages/` is the original Python engine, kept as the reference the Rust world was ported from. The game does
+not use it. `tools/reference_check.py` grows the same seeds in both engines and sets their numbers side by side. It
+needs `pip install -r requirements.txt` and the built game:
+
+```sh
 python3 tools/reference_check.py --seeds 1 4 7 --years 300 --out realm_run/reference-check
 ```
 
-## Layout
+`core/PORT.md` records the method, the numbers and the bugs the port found.
 
-`core/` is the world: `state.rs` holds it and founds it, `engine.rs` seeds it and runs its years, and each system has
-its module (`climate`, `economy`, `stewardship`, `populace`, `dynasty`, `titles`, `civics`, `governance`, `war`, `sea`,
-`court`, `heart`, `opinion`, `crafts`, `society`, `power`, `monsters`, `ecology`, `heroes`, `wardens`, `legends`,
-`beasts`, `tongues`, `shinobi`, `works`, `lives`). `mind.rs` is a small neural network and `minds.rs` the houses'
-and the peoples' minds built on it. `godmode.rs` takes the gods' acts.
+### Layout
 
-`game/` is the game: `ui.rs` the terminal interface, `kit.rs` its buttons, tabs, inputs and dialogs, `god.rs` god mode, the
-creator and the editor, `session.rs` a world in play, `sheet.rs` character sheets and the tabs' tables, `books.rs`
-the books, `map.rs` the maps, `events.rs` the chronicle's kinds.
+| Path | Holds |
+|---|---|
+| `core/` | the world (crate `ageforge_core`) |
+| `core/src/state.rs` | the world's state, and its founding |
+| `core/src/engine.rs` | seeding and running the years |
+| `core/src/snapshot.rs` | the snapshot format |
+| `core/src/godmode.rs` | the acts of the gods |
+| `core/src/mind.rs`, `minds.rs` | the small neural network, and the houses' and peoples' minds built on it |
+| `core/src/<system>.rs` | one module per system: `climate`, `economy`, `stewardship`, `populace`, `dynasty`, `titles`, `civics`, `governance`, `war`, `sea`, `court`, `heart`, `opinion`, `crafts`, `society`, `power`, `monsters`, `ecology`, `heroes`, `wardens`, `legends`, `beasts`, `tongues`, `shinobi`, `works`, `lives` |
+| `core/src/tables.rs` | data tables generated by `core/gen_tables.py`; regenerate rather than edit |
+| `game/` | the game (binary `ageforge`) |
+| `game/src/ui.rs`, `kit.rs` | the terminal interface, and its buttons, tabs, inputs and dialogs |
+| `game/src/session.rs` | a world in play: running, saving and opening |
+| `game/src/news.rs` | the news desk |
+| `game/src/god.rs` | god mode, the creator and the editor |
+| `game/src/sheet.rs` | character sheets and the tabs' tables |
+| `game/src/pages.rs` | the pages of realms, houses, towns and people |
+| `game/src/stats.rs` | `metrics.json` and `ageforge stats` |
+| `game/src/books.rs`, `map.rs`, `events.rs` | the books, the maps, and the chronicle's kinds |
+| `realm_of_ages/` | the Python reference engine |
+| `tools/` | `ci-local.sh` and `reference_check.py` |
+| `bin/realm-tui` | builds the game when its sources change, then opens it |
 
-`realm_of_ages/` is the original Python engine, kept as the reference the Rust world was ported from and checked
-against (`core/PORT.md` has the method, the numbers and the bugs the port found). The game does not use it.
+---
 
-## License
+## Licence
 
-BSD 3-Clause, the standard permissive license with a non-endorsement clause. In plain words: use, copy, change and
-sell Ageforge freely; every copy, source or binary, keeps the copyright line, which names **Jay** and links to
-https://github.com/otmof-ops/ageforge; and Jay's name may not be used to endorse a derivative without permission.
+BSD 3-Clause, the standard permissive licence with a non-endorsement clause. In plain words:
+- use, copy, change and sell Ageforge freely;
+- every copy, source or binary, keeps the copyright line, which names **Jay** and links to
+  https://github.com/otmof-ops/ageforge;
+- Jay's name may not be used to endorse a derivative without permission.
+
 Full text in [LICENSE](LICENSE).
