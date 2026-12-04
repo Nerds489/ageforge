@@ -388,6 +388,11 @@ fn house(pen: &mut Pen, h: usize, events: &[Event]) {
     pen.text(format!("A house of the {}, founded in year {}. Prestige {}; {} of its blood have ruled, {} years on thrones in all.{}",
                      PEOPLES[x.people], x.founded, commas(x.prestige), x.rulers, x.reign_years, if x.cursed { " It is cursed." } else { "" }));
     if !x.origin.is_empty() { pen.text(x.origin.clone()); }
+    if x.merchant.0 > 0 && x.merchant.1 < st.towns.len() {
+        let holds = st.trade.houses.iter().any(|e| e.0 == h);
+        pen.row(vec![dim("A merchant house: it grew great in "), P::D(Ref::Town(x.merchant.1)),
+                     dim(format!(" in year {}, and {}.", x.merchant.0, if holds { "holds a great market still" } else { "has lost the markets it held" }))]);
+    }
     pen.lines.push(vec![]);
     pen.field("Founder", vec![P::D(Ref::Person(x.founder))]);
     if x.parent != NONE { pen.field("A branch of", vec![P::D(Ref::House(x.parent))]); }
@@ -474,10 +479,40 @@ fn market(pen: &mut Pen, tn: usize) {
         pen.row(row);
         if shut > 0 { pen.row(vec![dim(format!("              {shut} of its roads are shut by war, siege or the gods."))]); }
     }
-    for l in rt.links.iter().filter(|l| l.way == world::trade::Way::Quay && l.a as usize == me) {
-        let sea = rt.seas[l.b as usize - rt.towns.len()];
-        let name = st.map.sea_names.iter().find(|x| x.0 as i32 == sea).map(|x| x.1.as_str()).unwrap_or("the open sea");
-        pen.row(vec![dim("  quay on     "), t(name.to_string()), dim(if !l.open { " (shut)".to_string() } else if l.risk > 0.0 { format!(" ({:.0}% of what sails is lost)", 100.0 * l.risk) } else { String::new() })]);
+    // (a quay into a league's waters is the league's, and its section says so)
+    let waters = rt.seas.len() - rt.leagues.len();
+    for l in rt.links.iter().filter(|l| l.way == world::trade::Way::Quay && l.a as usize == me && (l.b as usize - rt.towns.len()) < waters) {
+        let name = sea_name(st, rt.seas[l.b as usize - rt.towns.len()]);
+        pen.row(vec![dim("  quay on     "), t(name), dim(if !l.open { " (shut)".to_string() } else if l.risk > 0.0 { format!(" ({:.0}% of what sails is lost)", 100.0 * l.risk) } else { String::new() })]);
+    }
+}
+
+fn sea_name(st: &State, sea: i32) -> String {
+    st.map.sea_names.iter().find(|x| x.0 as i32 == sea).map(|x| x.1.clone()).unwrap_or_else(|| "the open sea".into())
+}
+
+/// A town of a living trade league: at its seat, the league, its ports and any realm it has shut out; elsewhere, a
+/// line naming the league and its seat.
+fn league(pen: &mut Pen, tn: usize) {
+    use world::goods::GOODS;
+    let st = pen.st;
+    let Some(l) = st.trade.leagues.iter().find(|l| l.ended == 0 && l.members.contains(&tn)) else { return };
+    let sea = sea_name(st, l.sea);
+    pen.head("LEAGUE");
+    if l.seat != tn {
+        pen.row(vec![dim(format!("A port of {}, whose seat is ", l.name)), P::D(Ref::Town(l.seat)), dim(".")]);
+        return;
+    }
+    pen.text(format!("The seat of {}, sworn in year {}: {} ports of {sea} that take no toll of each other's loads and sail in convoy, so pirates and sea beasts take half as much of what they ship. Its ports sold most in {} the year it rose.",
+                     l.name, l.founded, l.members.len(), GOODS.get(l.good as usize).map_or("goods", |d| d.name)));
+    let mut row = vec![dim("  its ports   ")];
+    for (i, &m) in l.members.iter().enumerate() {
+        if i > 0 { row.push(dim(", ")); }
+        row.push(P::D(Ref::Town(m)));
+    }
+    pen.row(row);
+    if l.grudge != NONE && l.grudge_until >= st.year && l.grudge < st.realms.len() {
+        pen.row(vec![dim("  shut out    "), P::D(Ref::Realm(l.grudge)), dim(format!(": no ship of the league puts in at its harbours on {sea} until year {}", l.grudge_until))]);
     }
 }
 
@@ -499,6 +534,9 @@ fn trade(pen: &mut Pen, k: usize) {
     }
     let mut terms = vec![t(if st.realms[k].trade_protectionist { "a tenth on what enters (it protects its own)" } else { "three in the hundred on what enters" })];
     if st.realms[k].blockaded > st.year { terms.push(dim("; its harbours are blockaded")); }
+    for l in st.trade.leagues.iter().filter(|l| l.ended == 0 && l.grudge == k && l.grudge_until >= st.year) {
+        terms.push(dim(format!("; {} has shut its harbours on {} until year {}", l.name, sea_name(st, l.sea), l.grudge_until)));
+    }
     pen.field("Tariff", terms);
     let lanes: Vec<&world::trade::Lane> = st.trade.lanes.iter().filter(|l| [l.from, l.to].iter().any(|&x| st.towns.get(x).is_some_and(|s| s.realm == k))).take(5).collect();
     for l in lanes {
@@ -526,7 +564,7 @@ fn town(pen: &mut Pen, tn: usize, events: &[Event]) {
         for &c in here.iter().take(20) { pen.row(vec![t("  "), P::D(Ref::Person(c)), dim(format!("  aged {}, level {}", st.chars[c].age(st.year), st.chars[c].level))]); }
         if here.len() > 20 { pen.row(vec![dim(format!("  ... and {} more", here.len() - 20))]); }
     }
-    if x.alive { market(pen, tn); }
+    if x.alive { market(pen, tn); league(pen, tn); }
     pen.story(events, Ref::Town(tn), std::slice::from_ref(&x.name), "ITS STORY");
 }
 

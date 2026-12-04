@@ -223,7 +223,13 @@ impl State {
         let credit = realm.credit?;
         let st = stage(&self.cultures[realm.people].innovations);
         let revenue = (realm.income * realm.tax_now * realm.collect).max(1.0);
-        Some((0.5 * revenue).max(revenue * if st == 2 { 4.0 } else { 2.0 } * credit / 60.0))
+        Some((0.5 * revenue).max(revenue * if st == 2 { 4.0 } else { 2.0 } * credit / 60.0) * self.houses_lend(k))
+    }
+
+    /// How much more the lenders carry for a crown whose realm has great merchant houses (`crafts::great_houses`): a
+    /// house that has grown great on its markets lends to its crown, two at most counted.
+    fn houses_lend(&self, k: usize) -> f64 {
+        1.0 + crate::crafts::HOUSE_LENDS * self.great_houses(k).len().min(2) as f64
     }
 
     /// The most a crown with coin can put on the table today: its treasury and what is left of its credit.
@@ -298,6 +304,7 @@ impl State {
             let ports: Vec<usize> = { let p: Vec<usize> = towns.iter().copied().filter(|&t| self.towns[t].port).collect(); if p.is_empty() { towns.clone() } else { p } };
             for &t in &ports { let s = &mut self.towns[t]; s.coin = Some((s.coin.unwrap() + settle / ports.len() as f64).max(0.0)); }
             let money: f64 = towns.iter().map(|&t| self.towns[t].coin.unwrap_or(0.0)).sum();
+            let lend = self.houses_lend(k);
             let realm = &mut self.realms[k];
             realm.money = money;
             let royalties = royalty(k);
@@ -307,7 +314,7 @@ impl State {
             let debt = (-realm.gold).max(0.0);
             let revenue = (realm.income * realm.tax_now * realm.collect).max(1.0);
             let credit = realm.credit.unwrap();
-            let line = |c: f64| (0.5 * revenue).max(revenue * if st == 2 { 4.0 } else { 2.0 } * c / 60.0);
+            let line = |c: f64| (0.5 * revenue).max(revenue * if st == 2 { 4.0 } else { 2.0 } * c / 60.0) * lend;
             // credit mends only in the years the crown owes no more than the lenders agreed to carry
             let mend = if debt > line(credit) { 0.0 } else { 1.0 };
             let credit = (credit + mend - 0.8 * (debt / revenue - 3.0).max(0.0)).clamp(0.0, 100.0);
@@ -346,8 +353,9 @@ impl State {
                 self.realms[k].credit = Some((self.realms[k].credit.unwrap() - 10.0).max(0.0));
                 self.stats_forced.push((self.year, k));
                 self.books.push((k, "forced loans", take, String::new(), NONE));
+                let first = self.rob_great_houses(k);
                 let what = if take >= 1.0 { format!("{} gold", thousands(take)) } else { "the last coin".into() };
-                let t = format!("**A forced loan in {}.** {} seizes {what} from the merchants and guilds, against promises no one believes.",
+                let t = format!("**A forced loan in {}.** {} seizes {what} from the merchants and guilds, {first}against promises no one believes.",
                                 self.realms[k].name, self.who(r));
                 self.say("economy", t, take < revenue);
                 return;
@@ -379,6 +387,22 @@ impl State {
                 self.say("economy", t, true);
             }
         }
+    }
+
+    /// A forced loan falls first on the great merchant houses of the realm, which lent to the crown: their merchants
+    /// there lose `HOUSE_ROBBED` of their purses, and a house lends no more until it has held its market
+    /// `RISES_AFTER` years again. The houses robbed, for the chronicle's line ("House Varn first, "), or nothing.
+    pub fn rob_great_houses(&mut self, k: usize) -> String {
+        let y = self.year;
+        let great = self.great_houses(k);
+        if great.is_empty() { return String::new(); }
+        for &i in &self.living {
+            let c = &mut self.chars[i];
+            if c.alive && c.realm == k && c.profession == Some("merchant") && great.contains(&c.house) { c.gold *= 1.0 - crate::crafts::HOUSE_ROBBED; }
+        }
+        for e in self.trade.houses.iter_mut() { if great.contains(&e.0) && self.chars[e.1].realm == k { e.3 = y; } }
+        let names: Vec<String> = great.iter().map(|&h| self.houses[h].name.clone()).collect();
+        format!("{} first, ", crate::prose::list(&names))
     }
 
     /// A crown the lenders have stopped strips its court and pays off regiments, dearest first, until it owes no more

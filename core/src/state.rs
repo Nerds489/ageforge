@@ -609,7 +609,8 @@ impl State {
         let legacy = self.chars[founder].legacy.iter().map(|x| x.1).sum::<f64>() * 0.5;
         let origin = format!("founded in year {} by {}", self.year, self.chars[founder].name);
         self.houses.push(House { id, name: HOUSE_STYLE[f].replace("{}", &name), people: f, founder,
-                                 founded: self.year, prestige: 0.0, rulers: 0, track, legacy, origin, cursed: false, reign_years: 0, mind: None, parent: NONE });
+                                 founded: self.year, prestige: 0.0, rulers: 0, track, legacy, origin, cursed: false, reign_years: 0, mind: None, parent: NONE,
+                                 merchant: (0, NONE) });
         self.chars[founder].house = id;
         id
     }

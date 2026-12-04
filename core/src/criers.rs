@@ -18,7 +18,7 @@ use crate::goods::*;
 use crate::people::NONE;
 use crate::prose::{cap, count_words, list, pick};
 use crate::state::State;
-use crate::trade::Heard;
+use crate::trade::{Heard, LeagueNews, Parting, GRUDGE_YEARS};
 
 /// A price is told when it stands at this many times what its town is used to (its norm), or under the inverse.
 pub const MOVED: f64 = 2.0;
@@ -59,6 +59,12 @@ fn many(g: usize) -> bool { GOODS[g].name.ends_with('s') }
 
 fn verb<'a>(g: usize, one: &'a str, more: &'a str) -> &'a str { if many(g) { more } else { one } }
 
+/// A good as it names a trade: "the horse trade", "the arms trade".
+fn trade_word(g: usize) -> &'static str {
+    let n = GOODS[g].name;
+    if !many(g) || g == ARMS || g == WARES { n } else { &n[..n.len() - 1] }
+}
+
 /// "two years", "a year", or nothing for a war begun this year.
 fn shut_for(years: i64) -> String {
     match years { i64::MIN..=0 => "is shut".into(), 1 => "has been shut a year".into(), n => format!("has been shut {}", count_words(n, "year")) }
@@ -76,12 +82,12 @@ fn compass(from: (usize, usize), to: (usize, usize)) -> &'static str {
 }
 
 impl State {
-    fn sea_named(&self, sea: i32) -> String {
+    pub(crate) fn sea_named(&self, sea: i32) -> String {
         self.map.sea_names.iter().find(|x| x.0 as i32 == sea).map(|x| x.1.clone()).unwrap_or_else(|| "the open sea".into())
     }
 
     /// The sea a living town's quay stands on (`Map.sea_of`), if it has one.
-    fn sea_of_town(&self, town: usize) -> Option<i32> {
+    pub(crate) fn sea_of_town(&self, town: usize) -> Option<i32> {
         let lie = &self.trade.lie;
         let i = lie.towns.binary_search(&town).ok()?;
         let ix = *lie.sea.get(i)?;
@@ -328,6 +334,81 @@ impl State {
             if sea { m.by_sea |= 1 << g; } else { m.by_sea &= !(1 << g); }
         }
         for (text, minor) in lines { self.say("trade", text, minor); }
+    }
+
+    /// A merchant house rises (`crafts.rs` `merchant_houses`): once a house, in its own line. It names the good that
+    /// passes through its market for the most gold, and the sea where that market is a port that ships, and where else
+    /// the house trades.
+    pub fn house_rises(&mut self, h: usize, merchant: usize, t: usize) {
+        if self.trade.quiet { return; }
+        let y = self.year;
+        let house = cap(&self.houses[h].name);
+        let town = self.towns[t].name.clone();
+        let worth = |m: &crate::trade::Market, g: usize| (m.sold.0[g] + m.bought.0[g]) * m.price.0[g];
+        let m = self.market_of(t);
+        let good = m.and_then(|m| (0..G).filter(|&g| worth(m, g) > 0.0).max_by(|&a, &b| worth(m, a).total_cmp(&worth(m, b)).then(b.cmp(&a))));
+        let place = match (m.is_some_and(|m| m.shipped > 0.0), self.sea_of_town(t)) { (true, Some(s)) => self.sea_named(s), _ => town.clone() };
+        let lead = match good {
+            Some(g) => match pick(y, h, t, 3) {
+                0 => format!("**{house} grows great on the {} of {place}.**", GOODS[g].name),
+                1 => format!("**{house} grows rich on the {} trade of {place}.**", trade_word(g)),
+                _ => format!("**{house} is master of the {} trade in {town}.**", trade_word(g)),
+            },
+            None => format!("**{house} grows great on the trade of {town}.**"),
+        };
+        // the other towns where the house's merchants trade
+        let mut towns: Vec<usize> = vec![];
+        for &i in &self.living {
+            let c = &self.chars[i];
+            if !c.alive || c.house != h || c.profession != Some("merchant") || c.home == NONE || c.home == t || !self.towns[c.home].alive { continue; }
+            if !towns.contains(&c.home) { towns.push(c.home); }
+        }
+        let named = place == town || lead.contains("trade in");
+        let tail = if towns.is_empty() {
+            format!(" Its counting-house is {}, under {}.", if named { "there".to_string() } else { format!("in {town}") }, self.chars[merchant].name)
+        } else {
+            let names: Vec<String> = towns.iter().map(|&x| self.towns[x].name.clone()).collect();
+            format!(" Its factors trade in {} as well.", list(&names))
+        };
+        self.say("trade", lead + &tail, false);
+    }
+
+    /// A league's rise, its embargo and its end (`trade.rs` `leagues_year`), each told once, in the league's own line.
+    pub fn cry_league(&mut self, news: LeagueNews) {
+        if self.trade.quiet { return; }
+        let y = self.year;
+        let towns = |s: &State, v: &[usize]| list(&v.iter().map(|&t| s.towns[t].name.clone()).collect::<Vec<_>>());
+        let (line, minor) = match news {
+            LeagueNews::Rose(li) => {
+                let l = &self.trade.leagues[li];
+                let (name, sea, ports) = (l.name.clone(), self.sea_named(l.sea), towns(self, &l.members));
+                (match pick(y, l.seat, l.members.len(), 3) {
+                    0 => format!("**The ports of {sea} bind themselves into {name}.** {ports} will take no toll of each other's ships, and sail in convoy against the pirates."),
+                    1 => format!("**{} is sworn at {}.** The merchants of {ports} will pay no toll in each other's harbours and sail {sea} together.", cap(&name), self.towns[l.seat].name),
+                    _ => format!("**{ports} swear {name}:** no toll between them, and convoys on {sea}."),
+                }, false)
+            }
+            LeagueNews::Shut(li, loan, out) => {
+                let l = &self.trade.leagues[li];
+                let (name, realm, sea) = (cap(&l.name), self.realms[l.grudge].name.clone(), self.sea_named(l.sea));
+                let why = if loan { "whose crown has seized its merchants' gold".to_string() } else { "which has walled its markets with a tenth on all that enters".to_string() };
+                let put = if out.is_empty() { String::new() } else { format!(" {} {} put out of the league.", towns(self, &out), if out.len() == 1 { "is" } else { "are" }) };
+                (format!("**{name} shuts the harbours of {realm}**, {why}: no ship of the league will put in on {sea} for {}.{put}", crate::prose::count_words(GRUDGE_YEARS, "year")), false)
+            }
+            LeagueNews::Ended(li, why) => {
+                let l = &self.trade.leagues[li];
+                let name = cap(&l.name);
+                let cause = match why {
+                    Parting::Fell(t) if !self.towns[t].alive => format!("{} has fallen", self.towns[t].name),
+                    Parting::Fell(t) => format!("{} no longer trades on {}", self.towns[t].name, self.sea_named(l.sea)),
+                    Parting::War(a, b) => format!("{} and {} are at war", self.realms[a].name, self.realms[b].name),
+                    Parting::Out(k) => format!("the ports of {} are put out of it", self.realms[k].name),
+                    Parting::Away => format!("the trade of {} has gone elsewhere", self.sea_named(l.sea)),
+                };
+                (format!("**{name} breaks apart:** {cause}, and too few ports are left to keep it."), false)
+            }
+        };
+        self.say("trade", line, minor);
     }
 
     /// What a new war between two realms cuts of last year's busiest lanes, as a sentence to close the war's entry

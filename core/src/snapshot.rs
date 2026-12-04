@@ -23,7 +23,7 @@ use crate::grid::Grid;
 use crate::state::State;
 
 /// The layout a snapshot is written in. Raise it with every change to the lists at the foot of this file.
-pub const SNAPSHOT_FORMAT: u32 = 9;
+pub const SNAPSHOT_FORMAT: u32 = 10;
 /// The oldest layout this build still reads.
 pub const MIN_FORMAT: u32 = 1;
 
@@ -427,7 +427,11 @@ snap_structs! {
     }
     crate::trade::Market {
         town, stock, price, demand, norm, supply, sold, bought, from, through, told, sales (since 6 = 0.0), purchases (since 6 = 0.0),
-        shipped (since 6 = 0.0), way (since 9 = vec![]), by_sea (since 9 = 0), far (since 9 = u32::MAX)
+        shipped (since 6 = 0.0), way (since 9 = vec![]), by_sea (since 9 = 0), far (since 9 = u32::MAX), busy (since 10 = 0.0),
+        top (since 10 = 0)
+    }
+    crate::trade::League {
+        name, founded, ended, seat, members, sea, good, grudge, grudge_until, walled
     }
     crate::trade::SeaMarket {
         sea, price
@@ -440,7 +444,7 @@ snap_structs! {
     }
     crate::trade::Trade {
         markets, seas, lanes, realms, world, want, made, used, moved, spoiled, lost, dropped, value, hist, links, closed,
-        dearths (since 9 = vec![]),
+        dearths (since 9 = vec![]), houses (since 10 = vec![]), leagues (since 10 = vec![]),
         asleep [skip false], quiet [skip false], chart [skip None], lie [skip Default::default()], work [skip Default::default()]
     }
     crate::people::Character {
@@ -459,7 +463,7 @@ snap_structs! {
     }
     crate::people::House {
         id, name, people, founder, founded, prestige, rulers, track, legacy, origin, cursed, reign_years, mind,
-        parent
+        parent, merchant (since 10 = (0, crate::people::NONE))
     }
     crate::people::Town {
         id, name, realm, culture, pos, pop, wealth, walls, alive, founded, capital, landmass, port, cells,

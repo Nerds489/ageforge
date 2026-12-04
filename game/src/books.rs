@@ -617,6 +617,22 @@ fn trade_book(st: &State) -> Vec<String> {
         let name = |g: Option<usize>| g.map(|g| GOODS[g].name).unwrap_or("-");
         l.push(format!("| {} | {} | {:.1} | {} | {} |", st.towns[m.town].name, st.realms[st.towns[m.town].realm].name, 10.0 * m.through, name(sells), name(lacks)));
     }
+    l.extend(["".into(), "## The leagues".into(), "".into()]);
+    if t.leagues.is_empty() { l.push("No ports have bound themselves into a league.".into()); } else {
+        l.extend(["| League | Sea | Sworn | Ended | Seat | Ports | Shut out |".into(), "|---|---|---|---|---|---|---|".into()]);
+        let sea = |s: i32| st.map.sea_names.iter().find(|x| x.0 as i32 == s).map(|x| x.1.clone()).unwrap_or_else(|| "the open sea".into());
+        for g in &t.leagues {
+            let shut = if g.ended == 0 && g.grudge != world::people::NONE && g.grudge_until >= st.year { format!("{} until {}", st.realms[g.grudge].name, g.grudge_until) } else { "-".into() };
+            l.push(format!("| {} | {} | {} | {} | {} | {} | {} |", g.name, sea(g.sea), g.founded, if g.ended == 0 { "-".to_string() } else { g.ended.to_string() },
+                           st.towns[g.seat].name, g.members.iter().map(|&x| st.towns[x].name.as_str()).collect::<Vec<_>>().join(", "), shut));
+        }
+    }
+    l.extend(["".into(), "## The merchant houses".into(), "".into()]);
+    let risen: Vec<&world::people::House> = st.houses.iter().filter(|h| h.merchant.0 > 0 && h.merchant.1 < st.towns.len()).collect();
+    if risen.is_empty() { l.push("No merchant family has grown great yet.".into()); } else {
+        l.extend(["| House | Grew great in | Year | Holds a great market now |".into(), "|---|---|---|---|".into()]);
+        for h in risen { l.push(format!("| {} | {} | {} | {} |", h.name, st.towns[h.merchant.1].name, h.merchant.0, if t.houses.iter().any(|e| e.0 == h.id) { "yes" } else { "no" })); }
+    }
     l.extend(["".into(), "## The realms".into(), "".into(), "| Realm | Sold abroad | Bought abroad | Balance | Customs | Freight | Chief export | Chief import | Lacks |".into(), "|---|---|---|---|---|---|---|---|---|".into()]);
     for row in crate::sheet::trade_rows(st) { l.push(format!("| {} |", row.join(" | "))); }
     l
