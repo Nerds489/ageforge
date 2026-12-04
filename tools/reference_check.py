@@ -41,7 +41,7 @@ TIER_WORDS = ["cantrip", "first", "second", "third", "fourth", "fifth", "sixth",
 PHRASES = [
     ("wars_declared", r"^\*\*War\.\*\* .* declares war on "),
     ("wars_joined", r" joins the fight against "),
-    ("battles", r"^(\*\*)?The Battle of .*\) breaks .* fall\.$"),
+    ("battles", r"^((\*\*)?The Battle of .*\) breaks|A skirmish .*\) drives off) .* fall\.$"),   # a skirmish is a battle told small
     ("sieges", r" after a siege\.$"),
     ("naval_battles", r" break the fleet of "),
     ("famines", r"The harvest fails across .* go hungry and some "),

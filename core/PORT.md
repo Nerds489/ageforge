@@ -290,6 +290,20 @@ warships are about a quarter fewer (1,860 to 1,390) and merchants' purses about 
 merchants now gather where cargo moves. `tests/trade.rs` holds that a town gains only what its market sold and bought,
 and that a world whose markets sleep gains nothing from trade.
 
+### Skirmishes are told as skirmishes (rules 11, 0.11.0)
+
+A field host is a thirtieth of the old head count (`MUSTER`), so a chiefdom of a few hundred people fields a handful of
+men, and a third or more of all land battles in a 300-year world had fewer than ten men on each side (seeds 1 to 3 at
+480 by 270: 40%, 37% and 22%; 3 to 4% had fewer than three). Each was told as "The Battle of", down to "(1 man)
+breaks the host of the Dolhold Clans (0)". Now a clash where both sides bring fewer than thirty men (`war::SKIRMISH`)
+is told as "A skirmish near Dolhold. The host of ... drives off the host of ... ; none fall.", and a commander killed
+in one "fell in a skirmish near Dolhold". Monuments, the books' great battles and the sheet name it "the skirmish at
+Dolhold" (`war::clash_name`). It is fought, counted and remembered exactly as before: the same draws, the same losses,
+the same entry in `battles_fought`, and `tools/reference_check.py` counts it as a battle. A host that took the field is
+kept and told as at least one man, where its count once rounded to none, and the world keeps each side's count
+rounded to the nearest man, as the chronicle tells it (it once kept it cut down). The world's counts at seed 3 are unchanged;
+only its fingerprint moves, because the chronicle's words did. `tests/battles.rs` holds both kinds apart.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.

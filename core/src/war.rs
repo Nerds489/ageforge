@@ -18,6 +18,17 @@ pub const MUSTER: f64 = 1.0 / 30.0;
 pub const REGIMENT: f64 = 300.0 * MUSTER;
 /// A host with fewer men than this has ceased to be one.
 const BROKEN: f64 = 30.0 * MUSTER;
+/// When both sides bring fewer men than this, the clash is a skirmish, not a battle: it is fought and counted the
+/// same, but told as a skirmish and never remembered as "the Battle of" anywhere.
+pub const SKIRMISH: i64 = 30;
+
+/// Whether a clash of `winner` and `loser` men (as `State.battles_fought` keeps them) was only a skirmish.
+pub fn is_skirmish(winner: i64, loser: i64) -> bool { winner < SKIRMISH && loser < SKIRMISH }
+
+/// How a clash fought near `place` is named: "the Battle of Dolhold", or for a skirmish "the skirmish at Dolhold".
+pub fn clash_name(place: &str, winner: i64, loser: i64) -> String {
+    if is_skirmish(winner, loser) { format!("the skirmish at {place}") } else { format!("the Battle of {place}") }
+}
 /// The share of its men a crown army must lose in one battle for a rising to win.
 const REBEL_ROUT: f64 = 0.3;
 const SPEED: usize = 9;
@@ -736,15 +747,18 @@ impl State {
         let where_ = self.towns.iter().filter(|t| t.alive).min_by(|x, y| dist(x.pos, apos).total_cmp(&dist(y.pos, apos))).map(|t| t.name.clone()).unwrap_or("the field".into());
         let total = lost_l + lost_w;
         let (wn0, ln0) = (self.armies[win].name.clone(), self.armies[lose].name.clone());
-        let (wm0, lm0) = ((self.armies[win].men + lost_w) as i64, (self.armies[lose].men + lost_l) as i64);
+        // each side as the chronicle tells it, to the nearest man; a host that took the field had at least one man in it
+        let (wm0, lm0) = (((self.armies[win].men + lost_w).round() as i64).max(1), ((self.armies[lose].men + lost_l).round() as i64).max(1));
+        let skirmish = is_skirmish(wm0, lm0);
         self.battles_fought.push((self.year, where_.clone(), wn0, ln0, wm0, lm0, total as i64));
         self.battle_sides.push((self.armies[win].realm, self.armies[lose].realm));
         let big = total > 3000.0 * MUSTER;
         let (wn, ln) = (self.armies[win].name.clone(), self.armies[lose].name.clone());
         let (cl, cw) = (self.armies[lose].commander, self.armies[win].commander);
         // the same facts three ways: plainly, led by the victor's commander, or naming the commander who lost.
-        // Every form opens "The Battle of", holds ") breaks" and ends "fall." (tools/reference_check.py counts on it).
-        let (wmen, lmen, dead) = (crate::economy::thousands(self.armies[win].men + lost_w), crate::economy::thousands(self.armies[lose].men + lost_l), crate::economy::thousands(total));
+        // Every battle opens "The Battle of", holds ") breaks" and ends "fall."; every skirmish opens "A skirmish",
+        // holds ") drives off" and ends "fall." (tools/reference_check.py counts both as battles).
+        let (wmen, lmen, dead) = (crate::economy::thousands(wm0 as f64), crate::economy::thousands(lm0 as f64), crate::economy::thousands(total));
         let wmen = if wmen == "1" { "1 man".to_string() } else { format!("{wmen} men") };
         let fall = match dead.as_str() { "0" => "none fall".to_string(), "1" => "only one is seen to fall".to_string(), _ => format!("{dead} fall") };
         let named = |c: usize| c != NONE && self.chars[c].alive;
@@ -753,9 +767,17 @@ impl State {
             2 if named(cl) => (cap1(&wn), format!(" led by {}", self.who(cl))),
             _ => (cap1(&wn), String::new()),
         };
-        let text = format!("{}The Battle of {where_}{} {lead} ({wmen}) breaks {ln} ({lmen}){under}; {fall}.", if big { "**" } else { "" }, if big { ".**" } else { "." });
+        let text = if skirmish {
+            let at = if where_ == "the field" { "in the open field".to_string() } else { format!("near {where_}") };
+            format!("A skirmish {at}. {lead} ({wmen}) drives off {ln} ({lmen}){under}; {fall}.")
+        } else {
+            format!("{}The Battle of {where_}{} {lead} ({wmen}) breaks {ln} ({lmen}){under}; {fall}.", if big { "**" } else { "" }, if big { ".**" } else { "." })
+        };
         self.say("war", text, !big);
-        if cl != NONE && self.chars[cl].alive && self.rng.random() < 0.08 { self.kill_by(cl, format!("fell at the Battle of {where_}"), false, cw); }
+        if cl != NONE && self.chars[cl].alive && self.rng.random() < 0.08 {
+            let how = if skirmish { format!("fell in a skirmish near {where_}") } else { format!("fell at the Battle of {where_}") };
+            self.kill_by(cl, how, false, cw);
+        }
         if cw != NONE && self.chars[cw].alive { self.honour(cw, 20.0 + total / (400.0 * MUSTER), "war"); }
         for (side, lost) in [(lose, lost_l), (win, lost_w)] {
             let r = self.armies[side].realm;

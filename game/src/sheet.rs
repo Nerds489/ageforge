@@ -422,7 +422,7 @@ pub fn war_lines(st: &State) -> Vec<String> {
     let mut bs: Vec<&(i64, String, String, String, i64, i64, i64)> = st.battles_fought.iter().collect();
     bs.sort_by_key(|x| std::cmp::Reverse(x.6));
     for (y, place, wn, ln, wm, lm, d) in bs.into_iter().take(30) {
-        out.push(format!("  {y}: the Battle of {place}: {wn} ({}) over {ln} ({}); {} fell", commas_i(*wm), commas_i(*lm), commas_i(*d)));
+        out.push(format!("  {y}: {}: {wn} ({}) over {ln} ({}); {} fell", world::war::clash_name(place, *wm, *lm), commas_i(*wm), commas_i(*lm), commas_i(*d)));
     }
     out
 }
