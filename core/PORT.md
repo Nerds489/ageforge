@@ -162,7 +162,7 @@ world was a remnant from year 6,000 on. `metrics.json` still counts the whole hi
 `ageforge verify` on that world: "the snapshot and the record are the same world, in all 172010199 bytes of it"
 (replayed in 22 min 9 s on the machine alone, 133 ms a year on average; peak memory 1.2 GB with both worlds held).
 
-**A year still gets slower, more slowly.** Under one load, seed 2 took 39 ms a year over its first 500 years, 133
+**Under rules 6 a year still got slower, more slowly.** Under one load, seed 2 took 39 ms a year over its first 500 years, 133
 to year 1,000, 138 at 4,000, 228 at 8,000 and 282 at 10,000. What is left is the rolls that are not bounded yet:
 at year 10,000, houses 52,705 (5.3 a year), ruins 28,099 (2.8), monsters 21,062 (2.1), works 12,596 (1.3). The
 phases that grew are the ones that ask every monster or every ruin there ever was, once per town or per hero:
@@ -178,6 +178,51 @@ towns have (a year of ending, `free_*`, `clear_*_place`) is the next step, and u
 
 Also still growing, slowly: cycles (43 at 10,000), religions, epidemics, names in use other than towns', and
 `pop_log` (one number a year).
+
+### Flat years (rules 7, 0.7.0)
+
+**Houses, ruins, monsters and works are forgotten like people** (`core/src/memory.rs`). Each is a `Roll` now. A
+house goes when its last member died over a thousand years ago and nothing still names it (no one living or kept, no
+standing realm, no curse, no heirloom); a beast dead longer than memory goes unless something still points to it; a
+work lost longer than memory goes; a ruin goes when it is older than memory and no one has reached its bottom within
+it. The names they held are free again. Seed 2 at year 4,000, kept of ever: houses 6,313 of 21,666, monsters 2,294 of 6,537, ruins 2,940 of
+8,461. Names in use at year 4,000: 34,710 before, 18,052 after. A work's history is trimmed to memory, all but its
+making (at year 7,000 the 3,929 works kept had held 502,283 lines).
+
+**Every scan of everything there ever was now walks what is alive or near**, each giving the same world:
+
+| ms a year at year 4,000 (seed 2) | before | after | how |
+|---|---|---|---|
+| `threat_year` (arcana) | 13.1 | 1.5 | each beast's nearness to each town kept between years; only towns founded or fallen and beasts moved or new are worked again |
+| `add_town` / `free_town` | 7.0 | 0.8 | the forgetting pass notes which gone towns and realms the remembered name (`State.named`); a new town asks only the living and those born since |
+| `routes_on` (markets) | 6.3 | under 1 | a host before a wall asks the cells about it, not every town |
+| `migrate` | 3.6 | under 0.5 | a hungry town asks the squares about it (`Near`) |
+| `pick_target` (armies) | 5.3 | 2.2 | a rising's seats walked from its realm's own towns |
+| `heroes_act`, `heroes_resolve` (year 7,000) | 4.5, 4.3 | 1.5, 1.5 | 33 sites walk the living beasts (`alive_beasts()`) |
+
+`SNAPSHOT_FORMAT` 5 writes `State.named`. Seed 2 over 10,000 years: 38 ms a year at 500, 67 at 1,000, 97 at 2,000,
+then between 92 and 139 to year 10,000 (112 at the end, 282 under rules 6). Seed 1 to 10,000 years through the CLI:
+17 min 53 s, 719 MB at the peak, 164 MB on disk, and `ageforge verify` passes (129,030,155 bytes).
+
+**100,000 years** (seed 1, `ageforge run --years 100000`): 3 h 3 min 35 s, 1.0 GB at the peak, 251 MB on disk;
+779,480 people in 1,226 towns, 24 realms and 27 wars at year 100,000. `ageforge verify` replays it to the same
+world, all 159,151,382 bytes (2 h 56 min, 1.4 GB at the peak).
+
+### Risings go home (rules 8, 0.8.0)
+
+**A rising stood in the field for ever.** `pick_target` gives a rising nothing to march on once no seat of its realm
+is left on its landmass, and `armies_year` then skipped it before the wear of the march: it never shrank, never
+ended, kept the siege it last sat (shutting that town's roads in `routes_on`) and kept its realm's own host in the
+field. Seed 2 under rules 7: 120 rebel hosts at year 1,000, 612 at 2,000, 1,395 at 4,000, with 319 sieges standing.
+
+**Now a rising is of its town and its day** (`war.rs`, `armies_year`): its host goes home when the town has fallen
+or its rising is over (`moods_year` ends it thirty years on), no one is hanged for it, and the chronicle says so.
+Seed 2: 15 rebel hosts at year 1,000, 85 at 2,000, 44 at 4,000, sieges standing 20 to 59; a year at 4,000 costs 57 ms
+(60 before). On 12 seeds at 300 years it changes 7 worlds (3, 4, 5, 6, 7, 10, 12); medians before and after: growth
+0.439 and 0.440, food per head 1.02 and 1.00, clergy 1.31% and 1.32%, people in towns over 10,000 1.9% and
+4.2%. Food per head at year 300 reads
+lower on seeds 7 and 10 (0.873, 0.783), a famine year: on either side of it (years 280 to 320) both run 1.01 to 1.07
+under both rules. `core/tests/risings.rs` holds it.
 
 ## Built in Rust only
 
