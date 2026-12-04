@@ -604,6 +604,8 @@ pub struct Monster {
     pub eco_cell: usize,
     pub cycle: usize,
     pub sealed: bool,
+    /// The year the world first found it dead (`memory.rs`); 0 while it lives.
+    pub gone: i64,
 }
 
 pub struct SocGuild {
@@ -663,12 +665,14 @@ pub struct Ruin {
     pub boss: (String, f64, bool),
     pub reinfest: i64,
     pub stocked: bool,
+    /// The year the world first counted it (`memory.rs`).
+    pub made: i64,
 }
 
 impl Ruin {
     pub fn new(name: String, pos: (usize, usize), riches: i64, depth: f64) -> Self {
         Ruin { name, pos, riches, depth, loot: vec![], kind: "", floors: 0, grand: false, floor: 0, conquered: None, conquests: vec![],
-               minis: vec![], boss: (String::new(), 0.0, true), reinfest: i64::MAX, stocked: false }
+               minis: vec![], boss: (String::new(), 0.0, true), reinfest: i64::MAX, stocked: false, made: 0 }
     }
 }
 
@@ -723,6 +727,7 @@ pub fn xp_needed(level: u32) -> f64 {
 
 /// What someone forgotten reads as: no one, long dead, of no house.
 impl crate::roll::Shade for Character {
+    const SINCE: u32 = 4;
     fn shade() -> Self {
         Character {
             id: NONE, name: "one long forgotten".into(), people: 0, realm: 0, female: false, born: 0, house: NONE, father: NONE, mother: NONE, spouse: NONE, children: vec![],
@@ -745,5 +750,38 @@ impl crate::roll::Shade for Character {
 
 /// What a forgotten thing reads as.
 impl crate::roll::Shade for Item {
+    const SINCE: u32 = 4;
     fn shade() -> Self { Item::new("a thing long forgotten".into(), 0, 0, String::new()) }
+}
+
+/// What a forgotten monster reads as: dead, and nothing more.
+impl crate::roll::Shade for Monster {
+    const SINCE: u32 = 5;
+    fn shade() -> Self {
+        Monster { kind: "troll", name: "a beast long forgotten".into(), pos: (0, 0), alive: false, base: 0.0, power: 0.0, hoard: 0.0, born: 0, sleep_until: 0, last_said: -999,
+            items: vec![], landmass: -1, world: false, slain_by: NONE, lifespan: 0.0, adult_base: 0.0, parents: vec![],
+            generation: 0, children: vec![], title: None, kills: 0, traits: vec![], size: None, temper: "", settled: 0, game0: None, hungry: 0,
+            tributaries: vec![], wrath: vec![], fled: None, fled_told: None, wild_ready: 0, gate: false, crashed: false, sea: false, spilled: false,
+            bounties: vec![], species: None, eco_cell: 0, cycle: NONE, sealed: true, gone: 1 }
+    }
+}
+
+/// What a forgotten ruin reads as: bare ground, long since searched.
+impl crate::roll::Shade for Ruin {
+    const SINCE: u32 = 5;
+    fn shade() -> Self {
+        let mut r = Ruin::new("a ruin long forgotten".into(), (0, 0), 0, 0.0);
+        r.conquered = Some(0);
+        r.made = 1;
+        r
+    }
+}
+
+/// What a forgotten house reads as.
+impl crate::roll::Shade for House {
+    const SINCE: u32 = 5;
+    fn shade() -> Self {
+        House { id: NONE, name: "a house long forgotten".into(), people: 0, founder: NONE, founded: 0, prestige: 0.0, rulers: 0, track: Default::default(), legacy: Default::default(),
+                origin: Default::default(), cursed: false, reign_years: 0, mind: None, parent: NONE }
+    }
 }

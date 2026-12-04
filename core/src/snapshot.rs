@@ -23,7 +23,7 @@ use crate::grid::Grid;
 use crate::state::State;
 
 /// The layout a snapshot is written in. Raise it with every change to the lists at the foot of this file.
-pub const SNAPSHOT_FORMAT: u32 = 4;
+pub const SNAPSHOT_FORMAT: u32 = 5;
 /// The oldest layout this build still reads.
 pub const MIN_FORMAT: u32 = 1;
 
@@ -354,7 +354,8 @@ impl State {
         if head.format == SNAPSHOT_FORMAT && head.layout != layout_hash() {
             return Err(format!("it names layout {} but was written with other lists than this build's", head.format));
         }
-        let st = State::get(&mut r).map_err(|_| format!("it cannot be read as a world (it fails near byte {} of {})", r.at, bytes.len()))?;
+        let mut st = State::get(&mut r).map_err(|_| format!("it cannot be read as a world (it fails near byte {} of {})", r.at, bytes.len()))?;
+        st.beasts = st.monsters.ids().filter(|&m| st.monsters[m].alive).collect();
         if r.at != bytes.len() { return Err(format!("it holds {} bytes more than a world", bytes.len() - r.at)); }
         if st.year != head.year { return Err(format!("its heading says year {} and its world year {}", head.year, st.year)); }
         Ok((st, head))
@@ -368,15 +369,17 @@ snap_structs! {
         battles_fought, battle_sides, sieges_won, people_peak, recent_decl, avenge_goal, items, monsters,
         guilds_soc, eco, town_dist, pop_log, sovereign_line, calamity_log, last_cal, gates, gate_history, dungeon_log,
         slain, god_harvest, hero_guilds, acted, people_tier, world_tier, tier_events, rites, hall, myths,
-        curses, cycles, materials, watch, corrupted, scar (since 4 = Grid::new(0, 0, -1)), books, ledger, tx, phase_times [skip vec![]], living,
+        curses, cycles, materials, watch, corrupted, scar (since 4 = Grid::new(0, 0, -1)), books, ledger, tx, phase_times [skip vec![]], beasts [skip vec![]], ruin_squares [skip vec![]], living,
         deep_sea, works, monument_works, tribes, concord, concord_next, concord_waiting_child, concord_line,
         clans, clan_rivalry, clan_war, clan_truce, first_clan, havens, pirates, pirate_king, pirate_kings,
         piracy, sea_terror, naval_battles, dragon_riders, merges, religions, item_names, greatest,
         stats_defaults, stats_forced, mined, bankruptcies, risings, epidemics, last_pandemic, last_plague, log,
         log_kind, climate, blight, cultures, famines, migrants, grain_moved, mind_rng, policy, ambition_minds,
         doctrine_turns, founded_by, realm_towns, realm_towns_partial, trade (since 3 = Default::default()),
-        memory_years (since 4 = crate::memory::HORIZON), forgotten (since 4 = Default::default())
+        memory_years (since 4 = crate::memory::HORIZON), forgotten (since 4 = Default::default()),
+        named (since 5 = Default::default()), scratch [skip Default::default()]
     }
+    crate::memory::Named { chars, towns, realms }
     crate::memory::Forgotten {
         people, things, entries, minor, kinds, records
     }
@@ -507,7 +510,7 @@ snap_structs! {
         kind, name, pos, alive, base, power, hoard, born, sleep_until, last_said, items, landmass, world,
         slain_by, lifespan, adult_base, parents, generation, children, title, kills, traits, size, temper,
         settled, game0, hungry, tributaries, wrath, fled, fled_told, wild_ready, gate, crashed, sea, spilled,
-        bounties, species, eco_cell, cycle, sealed
+        bounties, species, eco_cell, cycle, sealed, gone (since 5 = 0)
     }
     crate::people::SocGuild {
         id, name, kind, people, members, master, gold, masters
@@ -520,7 +523,7 @@ snap_structs! {
     }
     crate::people::Ruin {
         name, pos, riches, depth, loot, kind, floors, grand, floor, conquered, conquests, minis, boss, reinfest,
-        stocked
+        stocked, made (since 5 = 0)
     }
     crate::rng::Pcg64 {
         state, inc

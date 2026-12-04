@@ -50,7 +50,7 @@ impl State {
             ("risings", n(self.risings.len()) + self.forgotten.of("risings") as f64),
             ("bankruptcies", n(self.bankruptcies.len()) + self.forgotten.of("bankruptcies") as f64),
             ("famines", n(self.famines.len()) + self.forgotten.of("famines") as f64),
-            ("epidemics", n(self.epidemics.len())),
+            ("epidemics", n(self.epidemics.len()) + self.forgotten.of("epidemics") as f64),
             ("calamities", n(self.calamity_log.len()) + self.forgotten.of("calamities") as f64),
             ("monsters_alive", n(self.monsters.iter().filter(|m| m.alive).count())),
             ("monsters_ever", n(self.monsters.len())),

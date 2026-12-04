@@ -15,7 +15,7 @@ fn found(seed: u64, w: usize, h: usize) -> State {
 /// changed without a new format number fails here, because snapshots already on players' disks would be read with
 /// the wrong lists. When the layout changes on purpose: raise `SNAPSHOT_FORMAT`, mark each new field
 /// `(since N = default)`, and store the new hash (printed on failure) here with it.
-const LAYOUT: (u32, u64) = (4, 13721412401000122022);
+const LAYOUT: (u32, u64) = (5, 3413942375806882556);
 
 #[test]
 fn the_format_number_names_the_layout() {
@@ -118,4 +118,11 @@ fn a_world_that_forgets_reopens_and_runs_on_bit_for_bit() {
     assert_eq!(back.log, kept.log, "the chronicles parted");
     assert!(back.to_snapshot("") == kept.to_snapshot(""), "reopened, a world that forgets is not the world that was never closed");
     if let Err(e) = kept.check_invariants() { panic!("{e}"); }
+    // the houses, beasts and ruins long gone leave their rolls too, and the rolls still count them
+    for (what, held, ever) in [("houses", kept.houses.count(), kept.houses.len()), ("beasts", kept.monsters.count(), kept.monsters.len()), ("ruins", kept.ruins.count(), kept.ruins.len())] {
+        assert!(held < ever, "no {what} were forgotten: {held} of {ever} are kept");
+    }
+    assert!(kept.beasts.iter().all(|&m| kept.monsters.has(m)), "a beast on the list of the living was forgotten");
+    assert!(kept.chars.iter().all(|c| c.house == _core::people::NONE || kept.houses.has(c.house)), "someone remembered is of a house that was forgotten");
+    assert!(kept.realms.iter().filter(|k| !k.extinct).all(|k| kept.houses.has(k.house)), "a standing realm's house was forgotten");
 }

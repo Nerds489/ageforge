@@ -319,10 +319,25 @@ fn routes_on(st: &State, chart: &Chart, lie: &Lie) -> Routes {
     let (coin, sails, far) = (of(&coined), of(&sailing), of(&faring));
     // towns under siege, and towns the gods have shut
     let mut shut = vec![false; nt];
+    // (a late world keeps hundreds of hosts before walls, so a host asks the cells about it which town stands
+    // there, and not every town how far it is: the nearest within two and a half cells, as it was)
+    let mut by_cell: Vec<(usize, usize)> = vec![];
     for a in st.armies.iter().filter(|a| a.siege > 0.0) {
-        let near = (0..nt).filter(|&i| st.towns[towns[i]].realm != a.realm)
-            .map(|i| { let p = st.towns[towns[i]].pos; ((p.0 as f64 - a.pos.0 as f64).hypot(p.1 as f64 - a.pos.1 as f64), i) })
-            .filter(|x| x.0 <= 2.5).min_by(|x, z| x.0.total_cmp(&z.0).then(x.1.cmp(&z.1)));
+        if by_cell.is_empty() {
+            by_cell = (0..nt).map(|i| { let p = st.towns[towns[i]].pos; (p.0 * st.map.w + p.1, i) }).collect();
+            by_cell.sort_unstable();
+        }
+        let mut near: Option<(f64, usize)> = None;
+        for r in a.pos.0.saturating_sub(2)..(a.pos.0 + 3).min(st.map.h) {
+            for c in a.pos.1.saturating_sub(2)..(a.pos.1 + 3).min(st.map.w) {
+                let d = (r as f64 - a.pos.0 as f64).hypot(c as f64 - a.pos.1 as f64);
+                if d > 2.5 { continue; }
+                let cell = r * st.map.w + c;
+                for &(_, i) in by_cell[by_cell.partition_point(|x| x.0 < cell)..].iter().take_while(|x| x.0 == cell) {
+                    if st.towns[towns[i]].realm != a.realm && near.is_none_or(|n| d.total_cmp(&n.0).then(i.cmp(&n.1)).is_lt()) { near = Some((d, i)); }
+                }
+            }
+        }
         if let Some((_, i)) = near { shut[i] = true; }
     }
     for &(t, until) in &st.trade.closed { if until >= y { if let Ok(i) = towns.binary_search(&t) { shut[i] = true; } } }

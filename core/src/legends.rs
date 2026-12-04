@@ -189,7 +189,7 @@ impl State {
                 if slayer != NONE && self.chars[slayer].house != NONE && self.rng.random() < 0.3 { let h = self.chars[slayer].house; self.curse_house(h, &short, "the death of the Wyrm-Sovereign"); }
             }
         }
-        self.watch = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && (self.monsters[m].kind == "calamity" || self.monsters[m].title.is_some())).collect();
+        self.watch = self.beasts.iter().copied().filter(|&m| self.monsters[m].alive && (self.monsters[m].kind == "calamity" || self.monsters[m].title.is_some())).collect();
         let conts: Vec<usize> = (0..self.map.lands.len()).filter(|&l| self.map.lands[l].kind == "continent").collect();
         if !conts.is_empty() && self.rng.random() < 0.004 {
             let l = conts[self.rng.integers(0, conts.len() as i64) as usize];
@@ -448,8 +448,8 @@ impl State {
             if self.realms[k].market.contains(&blade) { self.realms[k].market.retain(|&x| x != blade); return format!(" from the market of {}", self.realms[k].name); }
         }
         for c in self.living.clone() { if self.chars[c].alive && self.chars[c].items.contains(&blade) { self.chars[c].items.retain(|&x| x != blade); return format!(", given up by {}", self.chars[c].name); } }
-        for r in 0..self.ruins.len() { if self.ruins[r].loot.contains(&blade) { self.ruins[r].loot.retain(|&x| x != blade); return format!(" from {}", self.ruins[r].name); } }
-        for m in 0..self.monsters.len() { if self.monsters[m].items.contains(&blade) { self.monsters[m].items.retain(|&x| x != blade); return format!(" out of the hoard of {}", self.monsters[m].name); } }
+        for r in self.ruins.all() { if self.ruins[r].loot.contains(&blade) { self.ruins[r].loot.retain(|&x| x != blade); return format!(" from {}", self.ruins[r].name); } }
+        for m in self.monsters.all() { if self.monsters[m].items.contains(&blade) { self.monsters[m].items.retain(|&x| x != blade); return format!(" out of the hoard of {}", self.monsters[m].name); } }
         String::new()
     }
 
@@ -579,7 +579,7 @@ impl State {
         for t in self.towns.iter_mut() { if t.alive && mdist(t.pos, c0) <= rad { t.curse_mult = t.curse_mult.min(0.5); t.pop *= 0.985; } }
         if self.rng.random() < 0.1 {
             let mut kind = ["wraith", "demon", "troll"][self.rng.integers(0, 3) as usize];
-            if kind == "demon" && self.monsters.iter().filter(|m| m.alive && m.kind == "demon" && !m.gate).count() >= 2 { kind = "wraith"; }
+            if kind == "demon" && self.alive_beasts().filter(|m| m.alive && m.kind == "demon" && !m.gate).count() >= 2 { kind = "wraith"; }
             let pr = MONSTER.iter().find(|x| x.0 == kind).unwrap().2;
             let p = self.rng.uniform(pr.0, pr.1) * 1.5;
             self.new_monster(kind, c0, p, None, &[], false, false);

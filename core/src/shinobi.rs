@@ -215,7 +215,7 @@ impl State {
             }
             "beast" => {
                 let cp = self.clans[cl].pos;
-                let Some(m) = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].kind != "calamity" && !self.monsters[m].sea && mdist(self.monsters[m].pos, cp) < 30.0)
+                let Some(m) = self.beasts.iter().copied().filter(|&m| self.monsters[m].alive && self.monsters[m].kind != "calamity" && !self.monsters[m].sea && mdist(self.monsters[m].pos, cp) < 30.0)
                     .min_by(|&a, &b| mdist(self.monsters[a].pos, cp).total_cmp(&mdist(self.monsters[b].pos, cp))) else { return };
                 if self.rng.random() < pw / (pw + 0.6 * self.monsters[m].power) {
                     self.hit(m, pw * 1.5);

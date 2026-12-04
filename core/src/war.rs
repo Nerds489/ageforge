@@ -690,9 +690,12 @@ impl State {
         let a = &self.armies[ai];
         let lid = self.map.landmass.at(a.pos.0, a.pos.1);
         if a.rebel {
-            let seats: Vec<usize> = self.alive_towns_of(a.rebel_of).into_iter().filter(|&t| self.towns[t].landmass == lid
-                && (self.towns[t].capital || self.towns[t].lord != NONE) && t != a.home).collect();
-            return seats.into_iter().min_by(|&x, &y| dist(self.towns[x].pos, a.pos).total_cmp(&dist(self.towns[y].pos, a.pos))).map(|t| (1, t));
+            // (a late world keeps a thousand risings in the field, each asking four times a year: the realm's towns
+            // are walked where they lie, with no list made of them)
+            let seat = |t: usize| { let s = &self.towns[t]; s.alive && s.realm == a.rebel_of && s.landmass == lid && (s.capital || s.lord != NONE) && t != a.home };
+            let nearest = |x: &usize, y: &usize| dist(self.towns[*x].pos, a.pos).total_cmp(&dist(self.towns[*y].pos, a.pos));
+            if self.realm_towns_partial { return (0..self.towns.len()).filter(|&t| seat(t)).min_by(nearest).map(|t| (1, t)); }
+            return self.realm_towns.get(a.rebel_of).and_then(|v| v.iter().copied().filter(|&t| seat(t)).min_by(nearest)).map(|t| (1, t));
         }
         let near = (0..self.armies.len()).filter(|&j| j != ai && self.armies[j].men > 0.0 && self.enemies(a, &self.armies[j])
             && self.map.landmass.at(self.armies[j].pos.0, self.armies[j].pos.1) == lid && dist(self.armies[j].pos, a.pos) < 30.0)
@@ -1062,7 +1065,7 @@ impl State {
         let name = format!("the ruins of {}", self.towns[s].name);
         let riches = 1 + ((self.towns[s].wealth / 40.0) as i64).min(5);
         let depth = 1.0 + self.towns[s].walls as f64 * 0.4;
-        self.ruins.push(Ruin::new(name, self.towns[s].pos, riches, depth));
+        self.add_ruin(Ruin::new(name, self.towns[s].pos, riches, depth));
         self.reopen_ground(s);
     }
 

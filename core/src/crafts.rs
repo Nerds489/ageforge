@@ -322,8 +322,9 @@ impl State {
             }
         } else if k < self.realms.len() && !self.realms[k].extinct {
             self.realms[k].treasury.extend(items);
-        } else if !self.ruins.is_empty() {
-            let r = self.rng.integers(0, self.ruins.len() as i64) as usize;
+        } else if self.ruins.count() > 0 {
+            let ruins = self.ruins.all();
+            let r = ruins[self.rng.integers(0, ruins.len() as i64) as usize];
             self.ruins[r].loot.extend(items);
         }
     }

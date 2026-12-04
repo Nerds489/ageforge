@@ -240,7 +240,7 @@ impl State {
             }
         }
         // books are copied by scribes where learning is kept, and travel along the roads of trade
-        for w in 0..self.works.len() {
+        for w in self.works.all() {
             if self.works[w].lost.is_some() || !matches!(self.works[w].kind, "treatise" | "chronicle" | "epic" | "scripture" | "theology" | "philosophy") { continue; }
             let holy = matches!(self.works[w].kind, "scripture" | "theology");
             let n = self.works[w].copies.len();
@@ -349,7 +349,7 @@ impl State {
 
     /// Heirlooms passing from hand to hand.
     fn heirlooms_year(&mut self, _y: i64) {
-        for w in 0..self.works.len() {
+        for w in self.works.all() {
             if self.works[w].kind != "heirloom" || self.works[w].lost.is_some() { continue; }
             let h = self.works[w].holder;
             if h == NONE || self.chars[h].alive { continue; }
@@ -377,7 +377,7 @@ impl State {
 
     /// What becomes of works when towns change hands or burn, when realms fall, and when ruins are cleared.
     fn fates_year(&mut self, y: i64) {
-        for w in 0..self.works.len() {
+        for w in self.works.all() {
             let kind = self.works[w].kind;
             if kind == "heirloom" { continue; }
             if self.works[w].lost.is_some() {
@@ -475,7 +475,7 @@ impl State {
         let pos = self.towns[town].pos;
         self.works[w].lost = Some(self.year);
         self.works[w].realm = NONE;
-        self.works[w].ruin = self.ruins.iter().position(|r| r.pos == pos).unwrap_or(NONE);
+        self.works[w].ruin = self.ruins.ids().find(|&r| self.ruins[r].pos == pos).unwrap_or(NONE);
         self.note(w, why);
     }
 
@@ -544,3 +544,12 @@ fn title_case(s: &str) -> String {
 use crate::prose::cap as cap_first;
 
 pub fn sector_name(i: usize) -> &'static str { SECTORS.get(i).copied().unwrap_or("") }
+
+/// What a forgotten work reads as: lost long ago.
+impl crate::roll::Shade for Work {
+    const SINCE: u32 = 5;
+    fn shade() -> Self {
+        Work { id: NONE, kind: "painting", title: "a work long forgotten".into(), maker: NONE, year: 0, subject: String::new(), quality: 0.0, realm: NONE, town: NONE, house: NONE, holder: NONE, hero: NONE,
+               sector: usize::MAX, faith: NONE, field: "", copies: vec![], lost: Some(0), ruin: NONE, history: vec![] }
+    }
+}

@@ -35,7 +35,7 @@ impl State {
         if self.log.len() != self.log_kind.len() || self.battles_fought.len() != self.battle_sides.len() { return Err(format!("year {y}: a record and the list beside it have parted in length")); }
         if let Some(i) = (0..nt).find(|&i| self.towns[i].id != i) { return Err(format!("year {y}: town {i} carries id {}", self.towns[i].id)); }
         if let Some(i) = (0..nk).find(|&i| self.realms[i].id != i) { return Err(format!("year {y}: realm {i} carries id {}", self.realms[i].id)); }
-        if let Some(i) = (0..nh).find(|&i| self.houses[i].id != i) { return Err(format!("year {y}: house {i} carries id {}", self.houses[i].id)); }
+        if let Some(i) = self.houses.ids().find(|&i| self.houses[i].id != i) { return Err(format!("year {y}: house {i} carries id {}", self.houses[i].id)); }
 
         // the living list: in id order, in range, and holding everyone alive
         if let Some(w) = self.living.windows(2).find(|w| w[0] >= w[1]) { return Err(format!("year {y}: the living list is out of order at {} then {}", w[0], w[1])); }

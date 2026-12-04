@@ -353,7 +353,7 @@ impl State {
         if cc.has_trait("kind") { bias.extend(["charity", "pacifism"]); }
         if cc.has_trait("wrathful") || cc.has_trait("cruel") { bias.extend(["holy war", "martyrdom"]); }
         if cc.has_trait("greedy") { bias.push("wealth gospel"); }
-        if self.monsters.iter().any(|m| m.alive && m.kind == "dragon") && self.rng.random() < 0.2 { bias.push("dragon veneration"); }
+        if self.alive_beasts().any(|m| m.alive && m.kind == "dragon") && self.rng.random() < 0.2 { bias.push("dragon veneration"); }
         let mut pool: Vec<&str> = TENETS.iter().map(|t| t.0).collect();
         for i in (1..pool.len()).rev() { let j = self.rng.integers(0, i as i64 + 1) as usize; pool.swap(i, j); }
         let mut tenets: Vec<&'static str> = vec![];

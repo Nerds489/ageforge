@@ -56,11 +56,11 @@ impl State {
         let (h, w) = (height, width);
         // relations start empty; each realm's row is seeded from its people's feelings for the others (grow_tables)
         let relation: Vec<Vec<f64>> = vec![];
-        let st = State { year: 0, phase_times: vec![], living: vec![], deep_sea: vec![], works: vec![], monument_works: vec![], rng, map, res_grid: Grid::new(h, w, -1), chars: crate::roll::Roll::new(), houses: vec![], towns: vec![],
-                         realms: vec![], ruins: vec![], used_names: HashSet::new(), blocked: Grid::new(h, w, false),
+        let st = State { year: 0, phase_times: vec![], living: vec![], deep_sea: vec![], works: crate::roll::Roll::new(), beasts: vec![], ruin_squares: vec![], named: Default::default(), scratch: Default::default(), monument_works: vec![], rng, map, res_grid: Grid::new(h, w, -1), chars: crate::roll::Roll::new(), houses: crate::roll::Roll::new(), towns: vec![],
+                         realms: vec![], ruins: crate::roll::Roll::new(), used_names: HashSet::new(), blocked: Grid::new(h, w, false),
                          owner: Grid::new(h, w, -1), relation, war: vec![], truce: vec![], duchies: Default::default(),
                          ktitles: Default::default(), breakaways: vec![], wars: vec![], war_since: vec![], weariness: vec![], armies: vec![],
-                         next_army: 0, war_log: vec![], battles_fought: vec![], battle_sides: vec![], sieges_won: 0, people_peak: [0; 4], recent_decl: vec![], avenge_goal: (NONE, NONE, NONE), items: crate::roll::Roll::new(), monsters: vec![], guilds_soc: vec![], religions: vec![], eco: crate::ecology::Ecology::empty(), town_dist: Grid::new(h, w, 1e9),
+                         next_army: 0, war_log: vec![], battles_fought: vec![], battle_sides: vec![], sieges_won: 0, people_peak: [0; 4], recent_decl: vec![], avenge_goal: (NONE, NONE, NONE), items: crate::roll::Roll::new(), monsters: crate::roll::Roll::new(), guilds_soc: vec![], religions: vec![], eco: crate::ecology::Ecology::empty(), town_dist: Grid::new(h, w, 1e9),
                          sovereign_line: vec![], calamity_log: vec![], last_cal: vec![], gates: None, gate_history: vec![], dungeon_log: vec![], slain: 0, god_harvest: vec![],
                          hero_guilds: (0..4).map(|p| crate::heroes::HeroGuild::new(p, &mut mind_rng)).collect(), acted: vec![], people_tier: [0; 4], world_tier: 3,
                          tier_events: vec![], rites: vec![], hall: Default::default(), myths: vec![], curses: vec![], cycles: vec![], materials: vec![],

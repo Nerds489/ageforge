@@ -321,15 +321,20 @@ impl State {
         if hungry.is_empty() { return; }
         let fed: Vec<usize> = (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].famine == 0.0).collect();
         if fed.is_empty() { return; }
+        // the fed towns about a hungry one, from the squares about it: the three nearest within 25 cells on its own
+        // landmass, and of two as near the one with the lower id, as when every fed town was asked
+        let about = Near::new(&self.towns, &fed, 25.0);
+        let mut close: Vec<usize> = vec![];
         for &s in hungry {
             let (pos, land) = (self.towns[s].pos, self.towns[s].landmass);
             let n = self.towns[s].pop * (0.04 + 0.3 * self.towns[s].famine);
-            let mut by: Vec<(f64, usize)> = fed.iter().map(|&t| {
+            about.of(pos, &fed, &mut close);
+            let mut by: Vec<(f64, usize)> = close.iter().map(|&t| {
                 let p = self.towns[t].pos;
                 ((p.0 as f64 - pos.0 as f64).hypot(p.1 as f64 - pos.1 as f64), t)
-            }).collect();
+            }).filter(|x| x.0 < 25.0 && self.towns[x.1].landmass == land).collect();
             by.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let near: Vec<usize> = by.iter().filter(|x| x.0 < 25.0 && self.towns[x.1].landmass == land).take(3).map(|x| x.1).collect();
+            let near: Vec<usize> = by.iter().take(3).map(|x| x.1).collect();
             if near.is_empty() { continue; }
             self.towns[s].pop -= n;
             for &t in &near { self.towns[t].pop += n / near.len() as f64; }

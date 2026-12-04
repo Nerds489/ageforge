@@ -238,7 +238,7 @@ impl State {
         let deep = std::mem::take(&mut self.deep_sea);
         let share = (deep.len() / 15000).max(1);
         for &(kind, prange, cap, _, p0, life) in SEA_MONSTERS.iter() {
-            let n = self.monsters.iter().filter(|m| m.alive && m.kind == kind).count();
+            let n = self.alive_beasts().filter(|m| m.alive && m.kind == kind).count();
             if n < cap * share && self.rng.random() < p0 * share as f64 && !deep.is_empty() {
                 let pos = deep[self.rng.integers(0, deep.len() as i64) as usize];
                 let name = format!("{} the {}", self.name(&SEA_MONSTER_A, &SEA_MONSTER_B), crate::place_title(kind));
@@ -252,7 +252,7 @@ impl State {
         self.deep_sea = deep;
         // every realm's ports, once: towns do not change hands while the monsters swim
         let ports: Vec<Vec<usize>> = (0..self.realms.len()).map(|k| self.ports_of(k)).collect();
-        for m in 0..self.monsters.len() {
+        for m in self.beasts.clone() {
             if !self.monsters[m].alive || !self.monsters[m].sea { continue; }
             for _ in 0..3 {
                 let p = self.monsters[m].pos;
@@ -429,7 +429,7 @@ impl State {
                 }
             }
             "treasure" => {
-                let ruins: Vec<usize> = (0..self.ruins.len()).filter(|&r| !self.ruins[r].loot.is_empty() || self.ruins[r].riches > 0).collect();
+                let ruins: Vec<usize> = self.ruins.ids().filter(|&r| !self.ruins[r].loot.is_empty() || self.ruins[r].riches > 0).collect();
                 let unknown: Vec<usize> = (0..self.map.lands.len()).filter(|&l| self.map.lands[l].found_by.is_empty()).collect();
                 if !unknown.is_empty() && self.rng.random() < 0.3 {
                     let l = unknown[self.rng.integers(0, unknown.len() as i64) as usize];
@@ -469,7 +469,7 @@ impl State {
                 let mine: Vec<usize> = self.chars[p].items.iter().copied().filter(|&it| self.items[it].rarity >= 3).take(2).collect();
                 self.chars[p].items.retain(|it| !mine.contains(it));
                 ru.loot = mine.clone();
-                self.ruins.push(ru);
+                self.add_ruin(ru);
                 self.chars[p].gold -= amt;
                 let ln = self.map.lands[l].name.clone();
                 let what = if mine.is_empty() { String::new() } else { format!(" and {}", mine.iter().map(|&i| self.items[i].label()).collect::<Vec<_>>().join(", ")) };
@@ -490,7 +490,7 @@ impl State {
             }
             "beast" => {
                 let hp = self.havens[self.chars[p].haven].pos;
-                let Some(m) = (0..self.monsters.len()).filter(|&m| self.monsters[m].alive && self.monsters[m].sea).min_by(|&a, &b| mdist(self.monsters[a].pos, hp).total_cmp(&mdist(self.monsters[b].pos, hp))) else { return };
+                let Some(m) = self.beasts.iter().copied().filter(|&m| self.monsters[m].alive && self.monsters[m].sea).min_by(|&a, &b| mdist(self.monsters[a].pos, hp).total_cmp(&mdist(self.monsters[b].pos, hp))) else { return };
                 let mn = self.monsters[m].name.clone();
                 if self.rng.random() < pw * 3.0 / (pw * 3.0 + self.monsters[m].power) {
                     self.monsters[m].power -= pw * 4.0;

@@ -303,7 +303,8 @@ impl State {
         let lid = self.map.landmass.at(pos.0, pos.1);
         let mut best = NONE;
         let mut bd = 0.0;
-        for (i, m) in self.monsters.iter().enumerate() {
+        for &i in &self.beasts {
+            let m = &self.monsters[i];
             if !m.alive || m.sea || (m.landmass != lid && !m.world) || m.kind == "dragon" { continue; }
             let lim = if m.kind == "calamity" { 45.0 } else { reach };
             let d = crate::monsters::mdist(m.pos, pos);
@@ -321,11 +322,13 @@ impl State {
         let lid = self.map.landmass.at(pos.0, pos.1);
         let mut best = NONE;
         let mut bd = reach + 1.0;
-        for (i, r) in self.ruins.iter().enumerate() {
-            if self.map.landmass.at(r.pos.0, r.pos.1) != lid || !(!r.loot.is_empty() || r.conquered.is_none()) { continue; }
+        // the nearest, and of two as near the one with the lower id: what walking the roll in order finds
+        self.ruins_near(pos, reach + 1.0, |i| {
+            let r = &self.ruins[i];
+            if self.map.landmass.at(r.pos.0, r.pos.1) != lid || !(!r.loot.is_empty() || r.conquered.is_none()) { return; }
             let d = crate::monsters::mdist(r.pos, pos);
-            if d < bd { best = i; bd = d; }
-        }
+            if d < bd || (d == bd && best != NONE && i < best) { best = i; bd = d; }
+        });
         best
     }
 
@@ -341,7 +344,7 @@ impl State {
         let k = c.realm;
         let war = k < self.war.len() && self.war[k].iter().any(|&w| w);
         let ruin = self.nearest_ruin(self.towns[home].pos, 20.0) != NONE;
-        let cal = self.monsters.iter().any(|m| m.alive && m.kind == "calamity");
+        let cal = self.alive_beasts().any(|m| m.alive && m.kind == "calamity");
         let (potions, council) = if k < self.realms.len() { (self.realms[k].potions, self.realms[k].council.contains(&h)) } else { (0.0, false) };
         let b = |x: bool| x as u8 as f64;
         vec![(c.level as f64 / 50.0).min(2.0), (c.hp / 100.0).clamp(0.0, 1.0), (ratio / 3.0).min(1.0), b(m != NONE), b(war), b(ruin), b(cal),
@@ -351,6 +354,7 @@ impl State {
 
     /// The heroes' year (heroes.heroes_act); returns what each realm's heroes add to its war.
     pub fn heroes_act(&mut self) -> Vec<f64> {
+        self.square_ruins();
         let mut war_power = vec![0.0; self.realms.len()];
         let mut hunters: Vec<(usize, usize)> = vec![];
         self.acted.clear();
@@ -562,7 +566,7 @@ impl State {
         let k = c.realm;
         let rite = WORLD_RITES[s];
         let at_war = self.war[k].iter().any(|&w| w);
-        let cal = (0..self.monsters.len()).find(|&m| self.monsters[m].alive && self.monsters[m].kind == "calamity");
+        let cal = self.beasts.iter().copied().find(|&m| self.monsters[m].alive && self.monsters[m].kind == "calamity");
         let text: Option<String> = if let Some(m) = cal {
             let dmg = self.cr(&self.chars[h], true) * 4.0;
             self.monsters[m].power -= dmg;

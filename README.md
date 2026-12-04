@@ -307,7 +307,9 @@ Every world writes nineteen books:
 
 **A world remembers a thousand years.** A world can run for many thousands of years, and it cannot keep everyone
 who ever lived in it. People dead more than a thousand years, things made that long ago that no one holds, and chronicle
-entries that old pass out of its memory; realms and towns gone that long give up their place on the rolls. The
+entries that old pass out of its memory; realms and towns gone that long give up their place on the rolls. So do
+houses whose last member is forgotten, beasts dead that long, works lost that long, and ruins no one has reached the
+bottom of in a thousand years, which fall in and grow over with whatever lay in them. The
 living, their forebears to the third generation, the rulers of every realm that still stands and everything
 anyone still holds are kept whatever their age. The books say how much came before them, and the totals in
 `summary.md` and `metrics.json` still count it all. Forgetting is part of the rules, so a world replays exactly.

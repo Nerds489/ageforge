@@ -1169,7 +1169,7 @@ pub fn minds_book(st: &State) -> Vec<String> {
                        if together.is_empty() { "they lean no way at all: for every house that favours a thing, another favours its opposite.".to_string() } else { format!("the average house {}.", list(&together)) }));
         l.push(String::new());
         // houses that hold no throne today still carry their mind, and may rule again
-        let mut others: Vec<usize> = (0..st.houses.len()).filter(|&h| st.houses[h].mind.is_some() && !ruling.contains(&h)).collect();
+        let mut others: Vec<usize> = st.houses.ids().filter(|&h| st.houses[h].mind.is_some() && !ruling.contains(&h)).collect();
         others.sort_by(|&a, &b| st.houses[b].prestige.total_cmp(&st.houses[a].prestige).then(a.cmp(&b)));
         if !others.is_empty() {
             l.push(format!("**Houses off the throne** keep their minds, and each is told in full on its own page. The {} of most standing:", others.len().min(OFF_THRONE_MOST)));

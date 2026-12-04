@@ -39,7 +39,7 @@ impl State {
             if !tt.alive { continue; }
             let raided = self.year - tt.raided_year <= 8;
             if (tt.threat < 0.25 && !raided) || tt.wealth < 30.0 || self.rng.random() > 0.3 { continue; }
-            let near: Vec<usize> = (0..self.monsters.len()).filter(|&m| { let mo = &self.monsters[m];
+            let near: Vec<usize> = self.beasts.iter().copied().filter(|&m| { let mo = &self.monsters[m];
                 mo.alive && !mo.sea && mo.kind != "calamity" && mo.landmass == tt.landmass && mdist(mo.pos, tt.pos) <= MONSTER.iter().find(|x| x.0 == mo.kind).unwrap().3 + 10.0 }).collect();
             let Some(&m) = near.iter().max_by(|&&a, &&b| { let f = |m: usize| self.monsters[m].power * (-mdist(self.monsters[m].pos, tt.pos) / 15.0).exp(); f(a).total_cmp(&f(b)) }) else { continue };
             if self.monsters[m].bounties.iter().any(|b| b.0 == t) && !raided { continue; }
@@ -178,7 +178,7 @@ impl State {
     }
 
     fn post(&mut self) {
-        for m in 0..self.monsters.len() {
+        for m in self.beasts.clone() {
             let mo = &self.monsters[m];
             if !mo.alive || mo.sea || mo.kind == "calamity" || self.dragon_hidden(m) { continue; }
             let purse: f64 = mo.bounties.iter().map(|b| b.1).sum();
@@ -204,7 +204,7 @@ impl State {
             let (b, l, p) = (self.chars[c].bounty, self.towns[t].landmass, self.towns[t].pos);
             self.add_quest("outlaw", title, danger, b, l, p, ('c', c), 6);
         }
-        for r in 0..self.ruins.len() {
+        for r in self.ruins.all() {
             if self.ruins[r].conquered.is_some() || self.rng.random() > 0.05 { continue; }
             self.ensure_dungeon(r);
             let land = self.map.landmass.at(self.ruins[r].pos.0, self.ruins[r].pos.1);
@@ -391,7 +391,7 @@ impl State {
                         let found = if self.rng.random() < 0.5 {
                             let name = format!("the ruins of {}", self.name(&["Ny", "Aza", "Quel", "Oro", "Tes", "Vael", "Hy", "Esk"], &["thar", "marath", "lorn", "essa", "vane", "dor", "ul", "ith"]));
                             let (rich, depth) = (self.rng.integers(3, 9), self.rng.uniform(1.0, 2.5));
-                            self.ruins.push(Ruin::new(name.clone(), pos, rich, depth));
+                            self.add_ruin(Ruin::new(name.clone(), pos, rich, depth));
                             name
                         } else {
                             let i = self.rng.integers(0, RESOURCES.len() as i64) as usize;

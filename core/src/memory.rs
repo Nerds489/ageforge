@@ -34,8 +34,33 @@ pub struct Forgotten {
 }
 
 /// The records that keep a window of `memory_years` and a count of what fell out of it.
-pub const RECORDS: [&str; 22] = ["realms", "towns", "wars", "battles", "naval battles", "risings", "bankruptcies", "famines", "calamities", "delves", "myths", "payments",
-    "merges", "gates", "tiers", "rites", "riders", "pirate kings", "doctrine turns", "breakaways", "sovereigns", "hall"];
+pub const RECORDS: [&str; 24] = ["realms", "towns", "wars", "battles", "naval battles", "risings", "bankruptcies", "famines", "calamities", "delves", "myths", "payments",
+    "merges", "gates", "tiers", "rites", "riders", "pirate kings", "doctrine turns", "breakaways", "sovereigns", "hall", "curses", "epidemics"];
+
+/// The towns and realms that anyone remembered named when the world last looked (`forget_year`), and how many
+/// people had been born by then. A new town or realm asking for a place on the roll (`free_town`, `free_realm`)
+/// reads this and looks only at the living and at those born since, in place of everyone remembered: the dead do
+/// not move house. It is part of the world, and written with it, so a world grown twice or loaded half way gives
+/// the same places.
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Named {
+    pub chars: usize,
+    pub towns: Vec<bool>,
+    pub realms: Vec<bool>,
+}
+
+/// What the world keeps between years to spare working it out again. Never written, and never read before it is
+/// checked against the world as it stands.
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Scratch {
+    /// `threat_year`: each town's place as the rows last saw it (standing, where, which landmass), and for each
+    /// living beast of the land how near every town is to it.
+    pub threat_towns: Vec<(bool, (usize, usize), i32)>,
+    pub threat_rows: Vec<ThreatRow>,
+}
+
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct ThreatRow { pub id: usize, pub pos: (usize, usize), pub land: i32, pub reach: f64, pub near: Vec<f64> }
 
 impl Forgotten {
     /// How many entries of a record have been let go.
@@ -57,8 +82,142 @@ impl State {
     pub fn forget_year(&mut self) {
         if self.memory_years <= 0 || self.year % EVERY != 0 { return; }
         self.forget_people();
+        self.forget_houses();
+        self.forget_beasts();
+        self.forget_works();
+        self.forget_ruins();
         self.forget_things();
         self.forget_records();
+        self.forget_ties();
+        self.name_places();
+    }
+
+    /// Note which towns and realms anyone remembered names (`Named`).
+    fn name_places(&mut self) {
+        let (nt, nk) = (self.towns.len(), self.realms.len());
+        let (mut towns, mut realms) = (vec![false; nt], vec![false; nk]);
+        for c in self.chars.iter() { Self::name_of(c, &mut towns, &mut realms); }
+        self.named = Named { chars: self.chars.len(), towns, realms };
+    }
+
+    fn name_of(c: &crate::people::Character, towns: &mut [bool], realms: &mut [bool]) {
+        for t in [c.home, c.birthplace].into_iter().chain(c.lordships.iter().copied()) { if t < towns.len() { towns[t] = true; } }
+        if c.realm < realms.len() { realms[c.realm] = true; }
+        if let Some(r) = c.ruled { if r.0 < realms.len() { realms[r.0] = true; } }
+    }
+
+    /// The towns and realms named by anyone remembered: by the last look, by those born since, and by the living.
+    fn named_places(&self) -> (Vec<bool>, Vec<bool>) {
+        let (nt, nk) = (self.towns.len(), self.realms.len());
+        let (mut towns, mut realms) = (self.named.towns.clone(), self.named.realms.clone());
+        towns.resize(nt, false);
+        realms.resize(nk, false);
+        for c in (self.named.chars..self.chars.len()).filter_map(|c| self.chars.get(c)) { Self::name_of(c, &mut towns, &mut realms); }
+        for &c in &self.living { Self::name_of(&self.chars[c], &mut towns, &mut realms); }
+        (towns, realms)
+    }
+
+    /// A house no one remembered belongs to any more: none of the living, none of the dead still kept, no realm
+    /// that stands, no curse still lying, no heirloom still in the world. Its last member died a thousand years
+    /// ago or more. A branch of it that lives on is a house of its own from now.
+    fn forget_houses(&mut self) {
+        let n = self.houses.len();
+        let mut named = vec![false; n];
+        let mut mark = |h: usize| if h < n { named[h] = true; };
+        for c in self.chars.iter() { mark(c.house); }
+        for k in self.realms.iter().filter(|k| !k.extinct) { mark(k.house); }
+        for cu in self.curses.iter().filter(|cu| cu.lifted.is_none()) { mark(cu.house); }
+        for w in self.works.iter().filter(|w| w.lost.is_none()) { mark(w.house); }
+        let gone: Vec<usize> = self.houses.ids().filter(|&h| !named[h]).collect();
+        if gone.is_empty() { return; }
+        for h in gone {
+            // its name is free again: the bare name under the style of its people
+            let name = std::mem::take(&mut self.houses[h].name);
+            for style in crate::tables::HOUSE_STYLE {
+                let (a, b) = style.split_once("{}").unwrap_or((style, ""));
+                if let Some(bare) = name.strip_prefix(a).and_then(|x| x.strip_suffix(b)) { self.used_names.remove(bare); }
+            }
+            self.houses.forget(h);
+        }
+        self.houses.settle();
+        for h in self.houses.iter_mut() { if h.parent < n && !named[h.parent] { h.parent = NONE; } }
+    }
+
+    /// The beasts dead longer than memory. Kept: one a living beast was born of, the body a dominion wears, an
+    /// alpha, one watched, the lord of the gates, one a town was raided by or the hall has a notice for.
+    fn forget_beasts(&mut self) {
+        let (y, before) = (self.year, self.year - self.memory_years);
+        for m in self.monsters.iter_mut() { if !m.alive && m.gone == 0 { m.gone = y; } }
+        let mut keep: HashSet<usize> = HashSet::new();
+        for m in self.monsters.iter().filter(|m| m.alive) { keep.extend(m.parents.iter().copied()); }
+        for cy in &self.cycles { keep.insert(cy.monster); }
+        for a in &self.eco.alphas { keep.insert(a.0); }
+        keep.extend(self.watch.iter().copied());
+        if let Some(g) = &self.gates { keep.insert(g.lord); }
+        for t in self.towns.iter().filter(|t| t.alive) { keep.insert(t.raided_by); }
+        for q in self.hall.quests.iter().filter(|q| q.target.0 == 'm') { keep.insert(q.target.1); }
+        let gone: Vec<usize> = self.monsters.ids().filter(|&m| { let mo = &self.monsters[m]; !mo.alive && mo.gone < before && !keep.contains(&m) }).collect();
+        if gone.is_empty() { return; }
+        for m in gone {
+            let name = std::mem::take(&mut self.monsters[m].name);
+            let bare = name.split(", ").next().unwrap_or(&name);
+            self.used_names.remove(bare.split(" (").next().unwrap_or(bare));
+            self.monsters.forget(m);
+        }
+        self.monsters.settle();
+    }
+
+    /// A work lost longer than memory is forgotten: no one is left who knows there was such a thing to look for.
+    fn forget_works(&mut self) {
+        let before = self.year - self.memory_years;
+        // what befell a work longer ago than memory goes with it, all but its making: an heirloom gains a line each
+        // time it changes hands, for as long as its house lasts
+        for w in self.works.iter_mut() {
+            if w.history.len() > 1 && w.history[1].0 < before {
+                let mut first = true;
+                w.history.retain(|e| std::mem::take(&mut first) || e.0 >= before);
+            }
+        }
+        let gone: Vec<usize> = self.works.ids().filter(|&w| self.works[w].lost.is_some_and(|l| l < before)).collect();
+        if gone.is_empty() { return; }
+        for w in gone { self.works.forget(w); }
+        self.works.settle();
+    }
+
+    /// A ruin falls in and grows over when no one has reached its bottom within memory, and it is older than
+    /// memory itself: what lay in it is lost with it. One the hall has a notice for, or where a lost work is still
+    /// said to lie, stands a while longer.
+    fn forget_ruins(&mut self) {
+        let (y, before) = (self.year, self.year - self.memory_years);
+        for r in self.ruins.iter_mut() { if r.made == 0 { r.made = y; } }
+        let mut keep: HashSet<usize> = HashSet::new();
+        for q in self.hall.quests.iter().filter(|q| q.target.0 == 'r') { keep.insert(q.target.1); }
+        for w in self.works.iter() { keep.insert(w.ruin); }
+        let gone: Vec<usize> = self.ruins.ids().filter(|&r| { let ru = &self.ruins[r];
+            ru.made < before && !ru.conquests.last().is_some_and(|c| c.0 >= before) && !keep.contains(&r) }).collect();
+        if gone.is_empty() { return; }
+        for r in gone {
+            let name = self.ruins[r].name.clone();
+            self.used_names.remove(name.strip_prefix("the ").unwrap_or(&name));
+            self.ruins.forget(r);
+        }
+        self.ruins.settle();
+        self.ruin_squares.clear();
+    }
+
+    /// What a realm long gone was still said to be to the standing: a mother realm, an overlord, an ally. Its place on
+    /// the roll can then be taken (`free_realm`). A town it occupied when it ended is occupied still, and holds the
+    /// place: occupation ends by a peace and by nothing else, and that rule is not this file's to change.
+    fn forget_ties(&mut self) {
+        let before = self.year - self.memory_years;
+        let gone: Vec<bool> = self.realms.iter().map(|k| k.extinct && k.ended.is_some_and(|e| e < before)).collect();
+        if !gone.iter().any(|&g| g) { return; }
+        let is = |k: usize| k < gone.len() && gone[k];
+        for k in self.realms.iter_mut().filter(|k| !k.extinct) {
+            if is(k.overlord) { k.overlord = NONE; }
+            if is(k.parent) { k.parent = NONE; }
+            k.allies.retain(|&a| !is(a));
+        }
     }
 
     /// The chronicle and the other records keep the last `memory_years`; what falls out is counted.
@@ -99,6 +258,13 @@ impl State {
         f.add("breakaways", drop_old(&mut self.breakaways, before, |e| e.0));
         f.add("sovereigns", drop_old(&mut self.sovereign_line, before, |e| e.0));
         f.add("hall", drop_old(&mut self.hall.log, before, |e| e.0));
+        // curses lifted and sicknesses ended before memory begins
+        let n = self.curses.len();
+        self.curses.retain(|cu| !cu.lifted.is_some_and(|l| l < before));
+        f.add("curses", n - self.curses.len());
+        let n = self.epidemics.len();
+        self.epidemics.retain(|e| !e.end.is_some_and(|x| x < before));
+        f.add("epidemics", n - self.epidemics.len());
         // the ledgers of years out of memory
         self.ledger = self.ledger.split_off(&(before, 0));
         drop_old(&mut self.eco.events, before, |e| e.0);
@@ -118,9 +284,8 @@ impl State {
         let n = self.realms.len();
         let gone = |k: &crate::people::Realm| k.extinct && k.ended.is_some_and(|e| e < before);
         if !self.realms.iter().any(gone) { return None; }
-        let mut named = vec![false; n];
+        let mut named = self.named_places().1;
         let mut mark = |k: usize| if k < n { named[k] = true; };
-        for c in self.chars.iter() { mark(c.realm); if let Some(r) = c.ruled { mark(r.0); } }
         for t in self.towns.iter().filter(|t| t.alive) { mark(t.realm); mark(t.occupied_by); }
         for k in self.realms.iter().filter(|k| !k.extinct) { mark(k.overlord); mark(k.parent); for &a in &k.allies { mark(a); } }
         for a in &self.armies { mark(a.realm); mark(a.rebel_of); }
@@ -141,9 +306,8 @@ impl State {
         let n = self.towns.len();
         let gone = |t: &crate::people::Town| !t.alive && t.fell < before;
         if !self.towns.iter().any(gone) { return None; }
-        let mut named = vec![false; n];
+        let mut named = self.named_places().0;
         let mut mark = |t: usize| if t < n { named[t] = true; };
-        for c in self.chars.iter() { mark(c.home); mark(c.birthplace); for &t in &c.lordships { mark(t); } }
         for t in self.towns.iter().filter(|t| t.alive) { mark(t.metropole); }
         for &o in &self.owner.v { if o >= 0 { mark(o as usize); } }
         for a in &self.armies { mark(a.home); }
@@ -183,7 +347,7 @@ impl State {
         self.forgotten.add("realms", 1);
         // what the realm long gone was still said to hold passes to whoever holds it now, or is lost
         let y = self.year;
-        for w in 0..self.works.len() {
+        for w in self.works.all() {
             if self.works[w].realm != k || self.works[w].lost.is_some() { continue; }
             let (town, holder) = (self.works[w].town, self.works[w].holder);
             if holder != NONE && self.chars[holder].alive { self.works[w].realm = self.chars[holder].realm; }
@@ -227,7 +391,11 @@ impl State {
         for k in self.realms.iter().filter(|k| !k.extinct) { for r in &k.reigns { keep.insert(r.id); } }
         let gone: Vec<usize> = self.chars.iter().filter(|c| !c.alive && c.died.is_some_and(|d| d < before) && !keep.contains(&c.id)).map(|c| c.id).collect();
         self.forgotten.people += gone.len() as u64;
-        for c in gone { self.chars.forget(c); }
+        for c in gone {
+            let name = std::mem::take(&mut self.chars[c].name);
+            self.used_names.remove(&name);
+            self.chars.forget(c);
+        }
         self.chars.settle();
     }
 

@@ -19,6 +19,8 @@ use crate::snapshot::{Bad, Reader, Snap};
 
 /// What a forgotten entry reads as.
 pub trait Shade {
+    /// The snapshot format from which the list of these is written as a roll; before it, as a plain list.
+    const SINCE: u32;
     fn shade() -> Self;
 }
 
@@ -45,8 +47,12 @@ impl<T: Shade> Roll<T> {
     }
 
     /// The next id to be given: how many were ever entered, kept or not.
-    #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize { self.base + self.v.len() }
+
+    pub fn is_empty(&self) -> bool { self.len() == 0 }
+
+    /// The ids of the kept entries, in order, as a list of their own: for a pass that changes the roll as it goes.
+    pub fn all(&self) -> Vec<usize> { self.ids().collect() }
 
     /// How many are kept.
     pub fn count(&self) -> usize { self.kept }
@@ -157,7 +163,7 @@ impl<T: Shade + Snap> Snap for Roll<T> {
     }
     fn get(r: &mut Reader) -> Result<Self, Bad> {
         let mut roll = Roll::new();
-        if r.format < 4 {
+        if r.format < T::SINCE {
             let all = Vec::<T>::get(r)?;
             for x in all { roll.push(x); }
             return Ok(roll);
@@ -187,13 +193,19 @@ impl<T: Shade + Snap> Snap for Roll<T> {
     }
 }
 
+impl<'a, T: Shade> IntoIterator for &'a Roll<T> {
+    type Item = &'a T;
+    type IntoIter = Box<dyn Iterator<Item = &'a T> + 'a>;
+    fn into_iter(self) -> Self::IntoIter { Box::new(self.kept()) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[derive(Debug, PartialEq, Clone)]
     struct N(i64);
-    impl Shade for N { fn shade() -> Self { N(-1) } }
+    impl Shade for N { const SINCE: u32 = 3; fn shade() -> Self { N(-1) } }
     impl Snap for N {
         fn put(&self, w: &mut Vec<u8>) { self.0.put(w); }
         fn get(r: &mut Reader) -> Result<Self, Bad> { Ok(N(i64::get(r)?)) }
