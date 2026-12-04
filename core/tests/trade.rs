@@ -10,7 +10,7 @@ use _core::populace::{COMFORT_MOOD, WARES_MOOD};
 use _core::snapshot::{Reader, Snap};
 use _core::state::State;
 use _core::tables::RESOURCES;
-use _core::trade::{Reads, Way, BOUGHT_MOST, GAIN, HOPS, LANES, RING};
+use _core::trade::{Reads, Way, BOUGHT_MOST, GAIN, HOPS, LANES, LEAGUES_KEPT, RING};
 
 const W: usize = 120;
 const H: usize = 68;
@@ -196,7 +196,8 @@ fn no_market_holds_a_number_it_cannot() {
 }
 
 /// Nothing the markets keep grows with the years: one market for each living town and none for a fallen one, four
-/// rings of history, the busiest lanes of one year, books for the realms that hold a town.
+/// rings of history, the busiest lanes of one year, books for the realms that hold a town, the living leagues and the
+/// last that ended, a merchant family for each busy market at most.
 #[test]
 fn the_markets_are_the_living_towns() {
     let mut st = world(5, 0);
@@ -210,6 +211,8 @@ fn the_markets_are_the_living_towns() {
         assert!(st.trade.lanes.len() <= LANES && st.trade.hist.len() == 4 && st.trade.hist.iter().all(|h| h.len() <= RING));
         assert!(st.trade.realms.len() <= st.realms.iter().filter(|k| !k.extinct).count() + 4 && st.trade.realms.windows(2).all(|w| w[0].realm < w[1].realm));
         assert!(st.trade.seas.len() <= st.map.sea_names.len().max(64) && st.trade.closed.is_empty());
+        assert!(st.trade.leagues.len() <= st.trade.leagues.iter().filter(|l| l.ended == 0).count() + LEAGUES_KEPT);
+        assert!(st.trade.houses.len() <= st.trade.markets.len());
     }
     assert_eq!(st.trade.hist.iter().map(|h| h.len()).collect::<Vec<_>>(), vec![RING, RING, 10, 1]);
     // the whole of it is small: the bytes the markets add to a snapshot

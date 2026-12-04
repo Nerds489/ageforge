@@ -16,6 +16,20 @@ const FAME_WORD: [(&str, &str); 14] = [("artist", "artist"), ("scholar", "schola
     ("shinobi", "shinobi"), ("element-speaker", "element-speaker"), ("prophet", "prophet")];
 const GREATEST_AT: f64 = 5000.0;
 
+/// A merchant family holds a market when its merchants have at least this share of the merchants' skill there, and so
+/// take at least this share of the merchants' part of the dealers' tenth (`trade::MERCHANTS_SHARE`),
+pub const HOLDS: f64 = 0.5;
+/// in a market whose dealers' tenth is at least this many times the mean of the world's markets.
+pub const BUSY_MARKET: f64 = 3.0;
+/// A family that has held one this many years running rises as a merchant house (told once), and is great while it
+/// holds one: it lends to its crown and the realm's new merchants are its factors.
+pub const RISES_AFTER: i64 = 20;
+/// The lenders of a crown carry this much more for each great merchant house of its realm, two at most
+/// (`stewardship.rs` `credit_line`).
+pub const HOUSE_LENDS: f64 = 0.25;
+/// A forced loan takes this share of the purses of a great house's merchants first (`stewardship.rs` `crisis`).
+pub const HOUSE_ROBBED: f64 = 0.5;
+
 pub fn rarity_of(bonus: f64) -> usize {
     [0.08, 0.15, 0.28, 0.45, 0.75].iter().position(|&t| bonus < t).unwrap_or(5)
 }
@@ -175,7 +189,9 @@ impl State {
                     Some((c, false)) => (c, Some(format!("becomes {}, as they always meant to", crate::prose::a(pname)))),
                     None => {
                         let age = ADULT[self.realms[f].people] as i64 + self.rng.integers(0, 15);
-                        let c = self.make_character(f, y - age, None, NONE, NONE, NONE);
+                        // a realm with a great merchant house takes up its new merchants from that house's factors
+                        let house = if pname == "merchant" { self.great_houses(f).first().copied().unwrap_or(NONE) } else { NONE };
+                        let c = self.make_character(f, y - age, None, NONE, NONE, house);
                         let t = towns[self.rng.integers(0, n.min(6) as i64) as usize];
                         self.chars[c].home = t;
                         (c, None)
@@ -196,6 +212,71 @@ impl State {
         if home != NONE && home < self.towns.len() && self.towns[home].alive { home } else { self.capital_of(self.chars[i].realm) }
     }
 
+    /// The merchant families holding a busy market this year (`HOLDS`, `BUSY_MARKET`), each in the busiest it holds,
+    /// kept with the year they began (`Trade.houses`). Of those that have held one `RISES_AFTER` years and never risen,
+    /// the one in the busiest market rises as a merchant house, one a year. A merchant with no house founds one as they
+    /// rise. The fall needs no rule: a family that no longer holds a busy market is dropped, and is great no more.
+    fn merchant_houses(&mut self, skill_at: &[f64], families: &[(usize, usize, usize, f64, f64)]) {
+        let y = self.year;
+        let n = self.trade.markets.len();
+        let mean = if n > 0 { self.trade.markets.iter().map(|m| m.through).sum::<f64>() / n as f64 } else { 0.0 };
+        let same = |a: (usize, usize), b: (usize, usize)| a.0 == b.0 && (a.0 != NONE || a.1 == b.1);
+        let mut now: Vec<(usize, usize, usize, f64)> = vec![];
+        for &(h, i, t, sk, _) in families {
+            let Some(m) = self.market_of(t) else { continue };
+            if m.through <= 0.0 || m.through < BUSY_MARKET * mean || sk < HOLDS * skill_at[t] { continue; }
+            match now.iter_mut().find(|x| same((x.0, x.1), (h, i))) {
+                Some(x) => if m.through > x.3 { *x = (h, i, t, m.through); },
+                None => now.push((h, i, t, m.through)),
+            }
+        }
+        let old = std::mem::take(&mut self.trade.houses);
+        let mut held: Vec<(usize, usize, usize, i64)> = now.iter().map(|&(h, i, t, _)| {
+            (h, i, t, old.iter().find(|o| same((o.0, o.1), (h, i))).map_or(y, |o| o.3))
+        }).collect();
+        let due = (0..held.len()).filter(|&j| y - held[j].3 >= RISES_AFTER && (held[j].0 == NONE || self.houses[held[j].0].merchant.0 == 0))
+            .max_by(|&a, &b| now[a].3.total_cmp(&now[b].3).then(b.cmp(&a)));
+        if let Some(j) = due {
+            let (h, i, t, _) = held[j];
+            let h = if h != NONE { h } else { self.merchant_house(i, t) };
+            held[j].0 = h;
+            self.houses[h].merchant = (y, t);
+            self.trade.houses = held;
+            self.house_rises(h, i, t);
+        } else {
+            self.trade.houses = held;
+        }
+    }
+
+    /// The great merchant houses of a realm: risen, and holding a busy market through one of its merchants there for
+    /// `RISES_AFTER` years unbroken (and unrobbed). The longest-held first.
+    pub fn great_houses(&self, k: usize) -> Vec<usize> {
+        let y = self.year;
+        let mut v: Vec<(i64, usize)> = self.trade.houses.iter()
+            .filter(|e| e.0 != NONE && y - e.3 >= RISES_AFTER && self.houses[e.0].merchant.0 > 0 && self.chars[e.1].realm == k)
+            .map(|e| (e.3, e.0)).collect();
+        v.sort_unstable();
+        v.dedup_by_key(|x| x.1);
+        v.into_iter().map(|x| x.1).collect()
+    }
+
+    /// A house for a merchant who has none, named for them (or for their market, where that name is taken). It draws
+    /// nothing from either generator.
+    fn merchant_house(&mut self, i: usize, t: usize) -> usize {
+        let (f, y) = (self.chars[i].people, self.year);
+        let taken = |s: &State, n: &str| s.used_names.contains(n) || s.houses.iter().any(|x| x.name == HOUSE_STYLE[f].replace("{}", n));
+        let own = self.chars[i].name.clone();
+        let name = [own.clone(), self.towns[t].name.clone()].into_iter().find(|n| !taken(self, n)).unwrap_or_else(|| format!("{own} of {}", self.towns[t].name));
+        self.used_names.insert(name.clone());
+        let id = self.houses.len();
+        let legacy = self.chars[i].legacy.iter().map(|x| x.1).sum::<f64>() * 0.5;
+        let origin = format!("founded in year {y} by {own}, a merchant of {}", self.towns[t].name);
+        self.houses.push(House { id, name: HOUSE_STYLE[f].replace("{}", &name), people: f, founder: i, founded: y, prestige: 0.0, rulers: 0,
+                                 track: "merchant".into(), legacy, origin, cursed: false, reign_years: 0, mind: None, parent: NONE, merchant: (0, NONE) });
+        self.chars[i].house = id;
+        id
+    }
+
     pub fn specialists_year(&mut self) {
         let y = self.year;
         for k in self.realms.iter_mut() { k.made.clear(); }
@@ -203,12 +284,22 @@ impl State {
         // their share of it by their skill at the trade, and the rest, or all of it where no merchant lives, is the town's
         let nt = self.towns.len();
         let mut skill_at = vec![0.0f64; nt];
+        // each family's skill in each town: (house or NONE, its most skilled merchant there, town, skill, theirs)
+        let mut families: Vec<(usize, usize, usize, f64, f64)> = vec![];
         for &i in &self.living {
             let c = &self.chars[i];
             if !c.alive || c.jailed_until > y || c.profession != Some("merchant") || c.realm >= self.realms.len() || self.realms[c.realm].extinct { continue; }
             let home = self.merchant_town(i);
-            if home != NONE { skill_at[home] += self.skill_val(c, skill_ix("Mercantile")).max(1.0); }
+            if home == NONE { continue; }
+            let sk = self.skill_val(c, skill_ix("Mercantile")).max(1.0);
+            skill_at[home] += sk;
+            let h = c.house;
+            match families.iter_mut().find(|f| f.2 == home && f.0 == h && (h != NONE || f.1 == i)) {
+                Some(f) => { f.3 += sk; if sk > f.4 { f.1 = i; f.4 = sk; } }
+                None => families.push((h, i, home, sk, sk)),
+            }
         }
+        self.merchant_houses(&skill_at, &families);
         let mut pool = vec![0.0f64; nt];
         for m in &self.trade.markets {
             if m.town >= nt || !self.towns[m.town].alive { continue; }

@@ -578,6 +578,85 @@ The golden world (seed 3, 40 years at 120 x 68) is a different world under this 
 595, 74 towns where there were 68), and its books are stored again with it: read beside the rules 13 books, every book
 but the tracked list changes because the history does, the tables are whole and no number is out of its place. No
 court is kept in that small world in 40 years, so the realms book shows none.
+### Merchant houses and trade leagues (rules 16, 0.16.0)
+
+Drafted and measured against rules 14, beside comforts and materials (rules 15), which landed first; the bounds and
+the tests below run on the rules 16 tree.
+
+**Merchants had no families and ports had no allies.** Since rules 10 a merchant has been paid from the dealers'
+tenth of the town they live in, but a merchant taken up from nothing has no house and never marries, so a merchant
+family was one person and their fortune died with them; the crown's credit knew nothing of them, and a forced loan
+took from the towns' coin alone. The ports of a sea traded with each other on the same terms as with anyone.
+
+**Merchant houses** (`crafts.rs`; no new kind of thing, a house is a `House`):
+- A family (a house, or a houseless merchant alone) **holds a market** when its merchants there have half the
+  merchants' Mercantile skill (so take at least half the merchants' share of its tenth) and the market's tenth is
+  three times the world's mean (`HOLDS`, `BUSY_MARKET`). `Trade.houses` keeps the families holding one and the year
+  they began; a family that holds none is dropped. Its income is unchanged: it follows the goods through the towns
+  its merchants live in, so a house with merchants in three busy towns earns on all three.
+- Twenty years unbroken (`RISES_AFTER`) and it **rises**, once a house, one a year in the world, told by the criers:
+  "**The Azgob Blood is master of the mana crystal trade in Grashthak.** Its factors trade in Gornar and Durzthak as
+  well." A houseless merchant founds a house as they rise, named for them or their market (no draw). `House.merchant`
+  keeps the year and the market.
+- While it holds a market it is **great**: the lenders of its realm's crown carry a quarter more for each (two at
+  most: `credit_line` and `money_year`'s line), and a merchant the realm takes up from nothing is born into it, its
+  factor (only the house id given to `make_character` changes; no draw moves). The **fall** is automatic: a house that
+  no longer holds a busy market lends and gathers factors no more.
+- A **forced loan robs it first** (`crisis`, `rob_great_houses`): its merchants in the realm lose half their purses,
+  the line names it ("seizes 1,234 gold from the merchants and guilds, House Varn first, against promises no one
+  believes"), and its twenty years begin again.
+
+**Trade leagues** (`trade.rs` `leagues_year`, after the markets' year; no draw):
+- A port's sea freight is smoothed over ten years (`Market.busy`) and each sea's five busiest are marked
+  (`Market.top`). A league **rises** on a sea with none (and none ended there within thirty years) when three or more
+  ports of two realms or more have been among the five thirty years and none of their realms is at war with another.
+  At most one a sea; `Trade.leagues` keeps the living and the last 64 that ended. Ports thirty years among the busiest
+  join later, twelve at most.
+- It **does**: no toll between members. A road between two members tolls nothing, and each living league is a place of
+  its own in the routes, its waters, joined only to its members' quays, with their carriage and risk but no toll or
+  dues, so loads between members cross untaxed while loads from anyone else still pay at the quay. A league's quay
+  shares its port's harbour room, so a league adds no ships. Members' harbours lose half what pirates and sea beasts
+  take (convoys). Its seat is the member with the most passing through it, and its town page has a LEAGUE section.
+- It **bites**: when a member's crown took a forced loan the year before (`State.stats_forced`, which `crisis` writes
+  only when coin was taken; `last_forced` is set even when nothing was, so the design's one-line memory in `crisis`
+  was not needed), or a realm with a port on the sea that is no member begins to protect its trade, it shuts that
+  realm's harbours on its sea for five years and puts its ports out, told once: "**The Compact of Marhalwick shuts
+  the harbours of the Kingdom of Marwelhaven**, whose crown has seized its merchants' gold: no ship of the league will
+  put in on the Gulf of Norheim Isle for five years. Marwelhaven is put out of the league." This is the only embargo
+  the world lays by itself; one grudge at a time, and walls already answered are not answered again while they stand
+  (a league remembers a walled realm while its ports are shut).
+- It **ends** under three members, told once with the cause of the last departure: a member town fell or left the
+  sea's ports, a war between two members' realms (the side with fewer members leaves), a robbing crown's ports put
+  out, or its freight fell under a tenth of the sea's busiest port's.
+- Snapshot format 10: `League`, `Trade.leagues`, `Trade.houses`, `Market.busy`, `Market.top`, `House.merchant`, all
+  `since 10`, bounded by the seas, the busy markets and the 64 ended.
+
+**What moved.** Twelve seeds at 300 years, medians, rules 14 without and with houses and leagues, with in brackets the same twelve under the two
+harmless nudges (one town's people a part in a billion more, another's a part in a billion less):
+
+| Measure | Rules 14 | Rules 15 |
+|---|---|---|
+| Growth, % a year | 0.473 (0.468; 0.478) | 0.492 (0.465; 0.487) |
+| Food per head | 1.036 (1.019; 1.035) | 1.026 (1.020; 1.028) |
+| Clergy, % of people | 1.28 (1.32; 1.26) | 1.29 (1.25; 1.32) |
+| People in towns over 10,000, % | 6.1 (4.6; 4.7) | 5.9 (5.3; 4.5) |
+| Richest merchant family's share of merchant gold, mean of the decades | 0.235 (0.231; 0.243) | 0.250 (0.244; 0.235) |
+| Forced loans a century | 1.34 (1.83; 1.67) | 1.33 (1.17; 1.50) |
+| Bankruptcies a century | 0 (0.17; 0.67) | 0 (0.33; 0) |
+| Leagues alive, mean of the years | none | 0.45 (0.34; 0.40) |
+| Leagues founded, ended, embargoes laid, in 300 years | none | 4.5, 3.5, 3.0 (4.5, 3.0, 2.0; 5.0, 3.5, 3.0) |
+| Merchant houses risen | none | 5.0 (5.0; 4.5) |
+
+Every band stays inside what the nudges move among themselves. Sea trade starts late (on seed 1 no quay ships before
+year 250), so at 300 years leagues are young. Seeds 1 and 2 at 1,000 years, each plain and under ten nudges: 24 to
+56 leagues founded and nearly as many ended, 12 to 57 embargoes, 9 to 20 houses risen, never two living leagues on
+one sea and never more than 56 in the list. Leagues are short-lived (most end in a war between two members' realms,
+then a robbing crown's expulsion). The same eleven worlds a seed without and with them read alike at 1,000 years:
+growth 0.245 and 0.249 against 0.233 and 0.232 (medians; rules 14 ranges from 0.146), forced loans a century 11.4
+and 13.2 against 11.8 and 11.0, bankruptcies 1.7 and 1.6 against 1.5 and 1.3.
+
+The golden world (seed 3, 40 years at 120 x 68) has no sea trade and no house rises in forty years: the same world,
+stored again under the new version. Of its books only `trade.md` changed, by its two new sections.
 
 ## Built in Rust only
 
@@ -640,8 +719,8 @@ Systems added after the port live only in the Rust world; the Python engine has 
   carts and before the towns eat, they draw no random number and they write only `State.trade`, so the golden
   fingerprint did not move and the rules version did not rise. Each effect on the world is a rules version of its
   own: money came first (rules 10, above), then strategic supply (rules 12), then food (rules 13), then the
-  chronicle (rules 14, words only), then comforts and materials (rules 15); coin, merchant houses, leagues and
-  plague along the lanes are to follow.
+  chronicle (rules 14, words only), then comforts and materials (rules 15), then merchant houses and trade leagues
+  (rules 16); coin and plague along the lanes are to follow.
   Trade is built in Rust only, by the operator's decision of 3 December 2026: the Python twin has no markets and
   is not to be given them, so the reference check has nothing to set these beside.
 

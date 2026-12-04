@@ -95,6 +95,30 @@ pub struct Heard {
     pub makes: Vec<u32>,
 }
 
+/// A port's sea freight is smoothed over about this many years (`Market.busy`).
+const BUSY_YEARS: f64 = 10.0;
+/// A league rises from its sea's busiest ports, this many of them, that have been among them this many years; it has
+/// this many members at most, and ends under this many.
+pub const LEAGUE_TOP: usize = 5;
+pub const LEAGUE_YEARS: i64 = 30;
+pub const LEAGUE_MOST: usize = 12;
+pub const LEAGUE_LEAST: usize = 3;
+/// A member whose freight falls under this share of its sea's busiest port's has seen the trade move away.
+const AWAY: f64 = 0.1;
+/// The years a league's embargo lasts; the leagues that ended kept in the list (the living are kept besides).
+pub const GRUDGE_YEARS: i64 = 5;
+pub const LEAGUES_KEPT: usize = 64;
+
+/// Why a town left a league: its town fell or left the sea's ports, a war between two members' realms (the realm that
+/// left, the realm it fought), the sea's trade moved away from it, or its realm was put out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Parting { Fell(usize), War(usize, usize), Away, Out(usize) }
+
+/// What the leagues did this year, for the criers: a league rose; one shut a realm's harbours (and whether for a forced
+/// loan, and the member towns it put out); one ended, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LeagueNews { Rose(usize), Shut(usize, bool, Vec<usize>), Ended(usize, Parting) }
+
 /// A town offers as food what it holds above this many years of its need.
 const FED: f64 = 1.06;
 
@@ -134,6 +158,11 @@ pub struct Market {
     pub by_sea: u32,
     /// A bit for each good the chronicle has told this town to sell far away: a new source is told once, ever.
     pub far: u32,
+    /// Gold of sea carriage through its quay (`shipped`), smoothed over about ten years: how busy a port it is, for
+    /// the leagues (`leagues_year`).
+    pub busy: f64,
+    /// The year it entered its sea's five busiest ports, unbroken since, or 0 while it is not among them.
+    pub top: i64,
 }
 
 /// What a rule of comfort reads of a town's supply (rules 15): each a share of the town's want met this year, nought
@@ -242,6 +271,13 @@ pub struct Trade {
     pub links: [u32; 4],
     /// Towns whose roads and quays are shut until a year (an act of the gods; none is offered yet).
     pub closed: Vec<(usize, i64)>,
+    /// The merchant families holding a busy market (`crafts.rs` `merchant_houses`, which alone writes it): the house,
+    /// or NONE for a merchant who has none; the merchant who holds it for them; the market's town; and the year they
+    /// began to hold one, unbroken since (or the year the crown last robbed them). A family that holds none is dropped,
+    /// so it is bounded by the busy markets.
+    pub houses: Vec<(usize, usize, usize, i64)>,
+    /// The trade leagues (`leagues_year`): the living, one a sea at most, and the last `LEAGUES_KEPT` that ended.
+    pub leagues: Vec<League>,
     /// The dearths at the realms' seats: (realm, good, the year it began, the year it was told or nought). One begins
     /// when a seat meets under a quarter of its want of a strategic good the year after its realm was supplied with it;
     /// it is dropped if the seat is supplied again before it is told, and kept thirty years once told (`criers.rs`).
@@ -257,6 +293,31 @@ pub struct Trade {
     pub lie: Lie,
     /// Working arrays kept between years to spare their allocation. Never read before they are written.
     pub work: Work,
+}
+
+/// A trade league: ports of one sea, of two realms or more, that take no toll of each other's loads and sail in convoy
+/// (`leagues_year`). It rises when three of the sea's five busiest ports have been among them thirty years and their
+/// realms are at peace with each other, and it ends when it falls under three members.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct League {
+    pub name: String,
+    pub founded: i64,
+    /// The year it broke up; 0 while it lives.
+    pub ended: i64,
+    /// The member with the most passing through it: where its merchants meet.
+    pub seat: usize,
+    /// Its towns, in id order, `LEAGUE_MOST` at most.
+    pub members: Vec<usize>,
+    /// Its sea (`Map.sea_of`).
+    pub sea: i32,
+    /// The good its members sold most of, by worth, the year it rose.
+    pub good: u8,
+    /// The realm whose harbours on its sea it has shut (NONE for none), and the last year they stay shut.
+    pub grudge: usize,
+    pub grudge_until: i64,
+    /// The realms with a port on its sea that protected their own trade when it last looked, and those it saw before
+    /// that still do (their ports shut or idle): one that begins to is the league's enemy.
+    pub walled: Vec<usize>,
 }
 
 /// The named seas and the pairs of them that share a boundary, with the distance between their centres in cells.
@@ -296,6 +357,9 @@ pub struct Routes {
     pub links: Vec<Link>,
     /// For each town under siege, the realm whose host besieges it (`NONE` for a rising's host).
     pub siege: Vec<Option<usize>>,
+    /// The leagues' waters: the last `leagues.len()` places of `seas` are each a living league's (an index into
+    /// `Trade.leagues`), a place on its sea joined only to its members' quays, where they take no toll of each other.
+    pub leagues: Vec<usize>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -445,6 +509,13 @@ fn routes_on(st: &State, chart: &Chart, lie: &Lie) -> Routes {
         if let Some((_, i)) = near { shut[i] = true; siege[i].get_or_insert(a.realm); }
     }
     for &(t, until) in &st.trade.closed { if until >= y { if let Ok(i) = towns.binary_search(&t) { shut[i] = true; } } }
+    // the leagues: the league of each member town, and the realms each has shut out of its sea
+    let mut fellow = vec![NO; nt];
+    let mut shut_out: Vec<(usize, i32)> = vec![];
+    for (li, l) in st.trade.leagues.iter().enumerate().filter(|x| x.1.ended == 0) {
+        for &t in &l.members { if let Ok(i) = towns.binary_search(&t) { fellow[i] = li as u32; } }
+        if l.grudge != NONE && l.grudge_until >= y { shut_out.push((l.grudge, l.sea)); }
+    }
     let shock: Vec<bool> = st.realms.iter().map(|k| k.trade_shock > y).collect();
     let tariff: Vec<f64> = st.realms.iter().map(|k| if k.trade_protectionist { 0.10 } else { 0.03 }).collect();
     let safe: Vec<f64> = towns.iter().map(|&t| 1.0 - (0.25 * st.towns[t].threat).min(0.4)).collect();
@@ -458,7 +529,9 @@ fn routes_on(st: &State, chart: &Chart, lie: &Lie) -> Routes {
         let war = abroad && st.war[ra][rb];
         let cold = abroad && !war && st.relation[ra][rb] < -60.0;
         let bound = abroad && (st.realms[ra].overlord == rb || st.realms[rb].overlord == ra);
-        let into = |k: usize| if !abroad || bound || !coin[k] { 0.0 } else if cold { 0.10 } else { tariff[k] };
+        // members of one league take no toll of each other
+        let fellows = fellow[i] != NO && fellow[i] == fellow[j];
+        let into = |k: usize| if !abroad || bound || fellows || !coin[k] { 0.0 } else if cold { 0.10 } else { tariff[k] };
         let mut room = ROAD_ROOM * (ta.pop.max(0.0) * tb.pop.max(0.0)).sqrt() * safe[i] * safe[j];
         if cold { room *= 0.5; }
         if shock[ra] || shock[rb] { room *= 0.5; }
@@ -487,24 +560,38 @@ fn routes_on(st: &State, chart: &Chart, lie: &Lie) -> Routes {
         deep[si] |= far[k];
         quays.push((i, si, own));
     }
+    let first_quay = links.len();
     for &(i, si, own) in &quays {
         let s = &st.towns[towns[i]];
         let k = s.realm;
         let level = harbour.map(|b| s.bld[b] as f64).unwrap_or(0.0);
         let (mut room, carriage) = if sails[k] { (own, QUAY_COST) } else { (best[si] / 3.0, 1.5 * QUAY_COST) };
         if shock[k] { room *= 0.5; }
-        let lost = st.piracy.get(k).copied().unwrap_or(0.0) + st.sea_terror.get(k).copied().unwrap_or(0.0);
+        // a league's ships sail in convoy: half what pirates and sea beasts take
+        let lost = (st.piracy.get(k).copied().unwrap_or(0.0) + st.sea_terror.get(k).copied().unwrap_or(0.0)) * if fellow[i] != NO { 0.5 } else { 1.0 };
         let dues = if level > 0.0 { 0.01 } else { 0.0 } + if coin[k] { tariff[k] } else { 0.0 };
-        let barred = st.realms[k].blockaded > y || shut[i];
+        let barred = st.realms[k].blockaded > y || shut[i] || shut_out.contains(&(k, chart.seas[si]));
         links.push(Link { a: i as u32, b: (nt + si) as u32, way: Way::Quay, open: !barred && room > 0.0, idle: !barred && room <= 0.0, carriage,
                           toll: [dues, 0.0], risk: lost.clamp(0.0, 0.5), room });
+    }
+    // the leagues' waters: a place of each living league with two open quays among its members on its sea, joined to
+    // each of them by a quay on the terms of its own, but with no toll and no dues
+    let mut seas = chart.seas.clone();
+    let mut leagues = vec![];
+    for (li, l) in st.trade.leagues.iter().enumerate().filter(|x| x.1.ended == 0) {
+        let on: Vec<Link> = links[first_quay..].iter().filter(|q| q.open && fellow[q.a as usize] == li as u32 && chart.seas[q.b as usize - nt] == l.sea).cloned().collect();
+        if on.len() < 2 { continue; }
+        let place = (nt + seas.len()) as u32;
+        for q in on { links.push(Link { b: place, toll: [0.0, 0.0], ..q }); }
+        seas.push(l.sea);
+        leagues.push(li);
     }
     // sea lanes: between seas that touch, once a realm on either can sail out of sight of land
     for &(a, b, d) in &chart.links {
         let sailed = deep[a as usize] || deep[b as usize];
         links.push(Link { a: nt as u32 + a, b: nt as u32 + b, way: Way::Sea, open: sailed, idle: !sailed, carriage: SEA_COST * d, toll: [0.0, 0.0], risk: 0.0, room: f64::MAX });
     }
-    Routes { towns: towns.clone(), seas: chart.seas.clone(), links, siege }
+    Routes { towns: towns.clone(), seas, links, siege, leagues }
 }
 
 impl State {
@@ -651,6 +738,11 @@ impl State {
         let up_b: Vec<f64> = open.iter().map(|l| (1.0 + l.toll[1] + l.risk) / DEALT).collect();
         let kept: Vec<f64> = open.iter().map(|l| 1.0 - l.risk).collect();
         w.room.clear(); w.room.resize(ne, 0.0);
+        // a quay into a league's waters shares the room of its port's own quay: a league adds no ships to a harbour
+        let real = n - rt.leagues.len();
+        let mut quay_of = vec![NO; nt];
+        for (e, l) in open.iter().enumerate() { if l.way == Way::Quay && (l.b as usize) < real { quay_of[l.a as usize] = e as u32; } }
+        let slot: Vec<usize> = open.iter().enumerate().map(|(e, l)| if l.way == Way::Quay && l.b as usize >= real && quay_of[l.a as usize] != NO { quay_of[l.a as usize] as usize } else { e }).collect();
 
         let mut sells = [false; G];
         let (mut made, mut used, mut moved, mut spoiled, mut lost) = ([0.0f64; G], [0.0f64; G], [0.0f64; G], [0.0f64; G], [0.0f64; G]);
@@ -746,10 +838,10 @@ impl State {
                     let path = &w.path[at * HOPS..at * HOPS + w.len[at] as usize];
                     if bulky {
                         let mut room = f64::MAX;
-                        for &e in path { room = room.min(w.room[e as usize]); }
+                        for &e in path { room = room.min(w.room[slot[e as usize]]); }
                         x = x.min(room / d.bulk);
                         if x <= 1e-9 { continue; }
-                        for &e in path { w.room[e as usize] -= x * d.bulk; }
+                        for &e in path { w.room[slot[e as usize]] -= x * d.bulk; }
                     }
                     w.stock[from] -= x;
                     w.stock[at] += x * w.kept[at];
@@ -891,9 +983,9 @@ impl State {
         for g in 0..G { tr.world.0[g] = if people[g] > 0.0 { world[g] / people[g] } else { 0.0 }; }
         tr.want = Goods(wanted);
         (tr.made, tr.used, tr.moved, tr.spoiled, tr.lost, tr.value) = (Goods(made), Goods(used), Goods(moved), Goods(spoiled), Goods(lost), value);
-        // the seas' prices, for the books
+        // the seas' prices, for the books (not the leagues' waters)
         tr.seas.clear();
-        for (i, &sea) in rt.seas.iter().enumerate() {
+        for (i, &sea) in rt.seas[..ns - rt.leagues.len()].iter().enumerate() {
             let mut p = Goods::default();
             for g in 0..G { let c = w.cost[g * n + nt + i]; if c.is_finite() { p.0[g] = c; } }
             tr.seas.push(SeaMarket { sea, price: p });
@@ -919,9 +1011,171 @@ impl State {
         tr.links = [count(Way::Road), count(Way::Quay), count(Way::Sea), rt.links.iter().filter(|l| !l.open && !l.idle).count() as u32];
         tr.work = w;
         self.trade = tr;
+        // 9. the leagues: they read the year's freight and write only the markets' standing and the leagues
+        let news = self.leagues_year();
         // 10. news: what the year's markets give the chronicle to tell. It reads what is above and writes only the
         // chronicle and the markets' memory of what was told
         self.cry(heard);
+        for n in news { self.cry_league(n); }
+    }
+
+    /// The leagues' year (`League`), after the markets': each port's freight is smoothed and the five busiest of each
+    /// sea marked; each living league punishes a realm that robbed its merchants or walled its trade, loses members
+    /// that fell, fought each other or lost their trade, takes in ports that have been among the busiest thirty years,
+    /// and ends under three; a sea with none raises one from its busiest ports where three or more of two realms or
+    /// more have been among them thirty years at peace with each other. It draws from neither generator, and returns
+    /// what happened for the chronicle.
+    pub fn leagues_year(&mut self) -> Vec<LeagueNews> {
+        let y = self.year;
+        let mut news = vec![];
+        let Some(chart_seas) = self.trade.chart.as_ref().map(|c| c.seas.clone()) else { return news };
+        let ns = chart_seas.len();
+        // 1. the ports' freight, and each sea's five busiest
+        let mut ports: Vec<Vec<usize>> = vec![vec![]; ns];        // markets of the ports on each sea, busiest first
+        {
+            let tr = &mut self.trade;
+            for m in tr.markets.iter_mut() { m.busy += (m.shipped - m.busy) / BUSY_YEARS; }
+            for (i, &t) in tr.lie.towns.iter().enumerate() {
+                let s = tr.lie.sea.get(i).copied().unwrap_or(NO);
+                if s != NO && self.towns[t].port && tr.markets.get(i).is_some_and(|m| m.town == t) { ports[s as usize].push(i); } else if let Some(m) = tr.markets.get_mut(i) { m.top = 0; }
+            }
+            for p in ports.iter_mut() {
+                p.sort_by(|&a, &b| tr.markets[b].busy.total_cmp(&tr.markets[a].busy).then(a.cmp(&b)));
+                for (r, &i) in p.iter().enumerate() {
+                    let m = &mut tr.markets[i];
+                    if r < LEAGUE_TOP && m.busy > 0.0 { if m.top == 0 { m.top = y; } } else { m.top = 0; }
+                }
+            }
+        }
+        let realm_of = |s: &State, i: usize| s.towns[s.trade.markets[i].town].realm;
+        let at_war = |s: &State, a: usize, b: usize| a != b && s.war[a][b];
+        // the crowns that took a forced loan last year (`stewardship.rs` `crisis` runs after the markets)
+        let loans: Vec<usize> = self.stats_forced.iter().rev().take_while(|x| x.0 >= y - 1).filter(|x| x.0 == y - 1).map(|x| x.1).collect();
+        let old = |s: &State, i: usize| s.trade.markets[i].top > 0 && y - s.trade.markets[i].top >= LEAGUE_YEARS;
+
+        // 2. the living leagues
+        for li in 0..self.trade.leagues.len() {
+            if self.trade.leagues[li].ended != 0 { continue; }
+            let Ok(si) = chart_seas.binary_search(&self.trade.leagues[li].sea) else { continue };
+            let mut l = std::mem::take(&mut self.trade.leagues[li]);
+            let on_sea: Vec<usize> = ports[si].iter().map(|&i| realm_of(self, i)).collect();
+            let mut walled: Vec<usize> = on_sea.iter().copied().filter(|&k| self.realms[k].trade_protectionist && !self.realms[k].extinct).collect();
+            walled.sort_unstable();
+            walled.dedup();
+            let mut members: Vec<usize> = l.members.iter().filter_map(|&t| self.trade.markets.binary_search_by(|m| m.town.cmp(&t)).ok()).collect();
+            // it bites: a member's crown that robbed its merchants, or a realm of its sea that walled its trade
+            if l.grudge_until < y {
+                // (a member's own tariff touches no fellow member, whose loads it waives: it is an outsider's wall that
+                // the league answers)
+                let robbed = members.iter().map(|&i| realm_of(self, i)).find(|k| loans.contains(k));
+                let walls = walled.iter().copied().find(|&k| !l.walled.contains(&k) && !members.iter().any(|&i| realm_of(self, i) == k));
+                if let Some((k, loan)) = robbed.map(|k| (k, true)).or(walls.map(|k| (k, false))) {
+                    l.grudge = k;
+                    l.grudge_until = y + GRUDGE_YEARS;
+                    let out: Vec<usize> = members.iter().map(|&i| self.trade.markets[i].town).filter(|&t| self.towns[t].realm == k).collect();
+                    news.push(LeagueNews::Shut(li, loan, out));
+                }
+            }
+            // a realm whose walls still stand is remembered while its ports are shut or idle, so the same walls are
+            // not answered again when the five years end
+            walled.extend(l.walled.iter().copied().filter(|&k| self.realms[k].trade_protectionist && !self.realms[k].extinct));
+            walled.sort_unstable();
+            walled.dedup();
+            l.walled = walled;
+            // members leave: a town that fell or left the sea's ports, a realm put out, a port whose trade went elsewhere
+            let mut why = Parting::Away;
+            let best = ports[si].first().map_or(0.0, |&i| self.trade.markets[i].busy);
+            for t in l.members.iter().copied() {
+                let i = self.trade.markets.binary_search_by(|m| m.town.cmp(&t)).ok();
+                let gone = match i {
+                    None => Some(Parting::Fell(t)),
+                    Some(i) if !ports[si].contains(&i) => Some(Parting::Fell(t)),
+                    Some(i) if l.grudge_until >= y && realm_of(self, i) == l.grudge => Some(Parting::Out(l.grudge)),
+                    Some(i) if self.trade.markets[i].busy < AWAY * best => Some(Parting::Away),
+                    _ => None,
+                };
+                if let Some(p) = gone { why = p; if let Some(i) = i { members.retain(|&x| x != i); } }
+            }
+            members.retain(|&i| ports[si].contains(&i));
+            // a war between two members' realms: the realm with fewer members leaves (the later on a tie)
+            loop {
+                let realms: Vec<usize> = members.iter().map(|&i| realm_of(self, i)).collect();
+                let Some((a, b)) = realms.iter().enumerate().find_map(|(x, &a)| realms[x + 1..].iter().find(|&&b| at_war(self, a, b)).map(|&b| (a, b))) else { break };
+                let count = |k: usize| realms.iter().filter(|&&r| r == k).count();
+                let (go, stay) = if count(a) < count(b) || (count(a) == count(b) && a > b) { (a, b) } else { (b, a) };
+                members.retain(|&i| realm_of(self, i) != go);
+                why = Parting::War(go, stay);
+            }
+            // ports that have been among the sea's busiest thirty years join, the busiest first
+            for &i in &ports[si] {
+                if members.len() >= LEAGUE_MOST { break; }
+                let k = realm_of(self, i);
+                if members.contains(&i) || !old(self, i) || (l.grudge_until >= y && k == l.grudge) || members.iter().any(|&m| at_war(self, k, realm_of(self, m))) { continue; }
+                members.push(i);
+            }
+            members.sort_unstable();
+            l.members = members.iter().map(|&i| self.trade.markets[i].town).collect();
+            if members.len() < LEAGUE_LEAST {
+                l.ended = y;
+                news.push(LeagueNews::Ended(li, why));
+            } else {
+                l.seat = members.iter().map(|&i| &self.trade.markets[i]).max_by(|a, b| a.through.total_cmp(&b.through).then(b.town.cmp(&a.town))).map_or(l.seat, |m| m.town);
+            }
+            self.trade.leagues[li] = l;
+        }
+
+        // 3. a sea with no league, and none ended there within a generation, raises one from its busiest old ports
+        for si in 0..ns {
+            let sea = chart_seas[si];
+            if self.trade.leagues.iter().any(|l| l.sea == sea && (l.ended == 0 || y - l.ended < LEAGUE_YEARS)) { continue; }
+            let mut chosen: Vec<usize> = vec![];
+            for &i in &ports[si] {
+                if chosen.len() >= LEAGUE_TOP { break; }
+                let k = realm_of(self, i);
+                if old(self, i) && !chosen.iter().any(|&c| at_war(self, k, realm_of(self, c))) { chosen.push(i); }
+            }
+            let mut realms: Vec<usize> = chosen.iter().map(|&i| realm_of(self, i)).collect();
+            realms.sort_unstable();
+            realms.dedup();
+            if chosen.len() < LEAGUE_LEAST || realms.len() < 2 { continue; }
+            chosen.sort_unstable();
+            let ms = &self.trade.markets;
+            let seat = chosen.iter().map(|&i| &ms[i]).max_by(|a, b| a.through.total_cmp(&b.through).then(b.town.cmp(&a.town))).unwrap().town;
+            let worth = |g: usize| chosen.iter().map(|&i| ms[i].sold.0[g] * ms[i].price.0[g]).sum::<f64>();
+            let good = (0..G).max_by(|&a, &b| worth(a).total_cmp(&worth(b)).then(b.cmp(&a))).unwrap_or(0) as u8;
+            let mut walled: Vec<usize> = ports[si].iter().map(|&i| realm_of(self, i)).filter(|&k| self.realms[k].trade_protectionist).collect();
+            walled.sort_unstable();
+            walled.dedup();
+            let name = self.league_name(seat, sea);
+            let members = chosen.iter().map(|&i| self.trade.markets[i].town).collect();
+            self.trade.leagues.push(League { name, founded: y, ended: 0, seat, members, sea, good, grudge: NONE, grudge_until: 0, walled });
+            news.push(LeagueNews::Rose(self.trade.leagues.len() - 1));
+        }
+
+        // 4. the list keeps the living and the last that ended
+        let mut ended = self.trade.leagues.iter().filter(|l| l.ended != 0).count();
+        while ended > LEAGUES_KEPT {
+            let Some(first) = (0..self.trade.leagues.len()).filter(|&i| self.trade.leagues[i].ended != 0).min_by_key(|&i| (self.trade.leagues[i].ended, i)) else { break };
+            self.trade.leagues.remove(first);
+            for n in news.iter_mut() {
+                match n { LeagueNews::Rose(x) | LeagueNews::Shut(x, _, _) | LeagueNews::Ended(x, _) => if *x > first { *x -= 1; } }
+            }
+            ended -= 1;
+        }
+        news
+    }
+
+    /// A league's name, from its seat and its sea: not one a living league bears, or one that ended within two
+    /// centuries (an older name may be taken up again).
+    fn league_name(&self, seat: usize, sea: i32) -> String {
+        let town = &self.towns[seat].name;
+        let water = self.sea_named(sea);
+        let water = water.strip_prefix("the ").unwrap_or(&water).to_string();
+        let forms = [format!("the League of {town}"), format!("the {water} League"), format!("the Compact of {town}")];
+        let first = crate::prose::pick(self.year, seat, sea.max(0) as usize, forms.len());
+        let taken = |n: &str| self.trade.leagues.iter().any(|l| l.name == n && (l.ended == 0 || self.year - l.ended < 200));
+        (0..forms.len()).map(|j| forms[(first + j) % forms.len()].clone()).chain([format!("the New League of {town}"), format!("the New {water} League")])
+            .find(|n| !taken(n)).unwrap_or_else(|| format!("the League of {town} of the year {}", self.year))
     }
 
     /// The great markets' grain (`economy.rs` `great_markets`) into the year's books, as `(seller, market town, loads)`:

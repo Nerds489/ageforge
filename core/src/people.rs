@@ -190,6 +190,9 @@ pub struct House {
     pub mind: Option<Box<crate::minds::HouseMind>>,
     /// The house this one branched from, NONE for a house raised from nothing.
     pub parent: usize,
+    /// The year it rose as a merchant house and the market it grew great in (`crafts.rs` `merchant_houses`), or
+    /// (0, NONE) for a house that never has.
+    pub merchant: (i64, usize),
 }
 
 pub struct Town {
@@ -792,6 +795,6 @@ impl crate::roll::Shade for House {
     const SINCE: u32 = 5;
     fn shade() -> Self {
         House { id: NONE, name: "a house long forgotten".into(), people: 0, founder: NONE, founded: 0, prestige: 0.0, rulers: 0, track: Default::default(), legacy: Default::default(),
-                origin: Default::default(), cursed: false, reign_years: 0, mind: None, parent: NONE }
+                origin: Default::default(), cursed: false, reign_years: 0, mind: None, parent: NONE, merchant: (0, NONE) }
     }
 }

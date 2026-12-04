@@ -1,6 +1,7 @@
 //! The markets reach the chronicle (`criers.rs`): a price is told only with its cause and six a year at most, a town's
 //! prices once in twenty years, a seat's dearth with its cause, a new source once, and the busy roads a war or a
-//! blockade cuts in the war's or the battle's own entry. What the markets tell changes nothing but the chronicle.
+//! blockade cuts in the war's or the battle's own entry; a merchant house rising, one a year at most, and a league's
+//! rise, embargo and end. What the markets tell changes nothing but the chronicle.
 
 use _core::criers::{DEARTHS_A_YEAR, NEW_A_YEAR, PRICES_A_YEAR, TOLD_EVERY};
 use _core::engine::seed_state;
@@ -15,7 +16,7 @@ fn world(seed: u64, w: usize, h: usize, years: i64, quiet: bool) -> State {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Line { Dear, Cheap, Dearth, Source, Road, Sea }
+enum Line { Dear, Cheap, Dearth, Source, Road, Sea, House, League }
 
 /// What a chronicle entry is of the markets' lines, if it is one.
 fn line(kind: &str, text: &str) -> Option<Line> {
@@ -24,6 +25,8 @@ fn line(kind: &str, text: &str) -> Option<Line> {
         "trade" if text.contains(" cheap in ") || text.contains(" for little in ") => Some(Line::Cheap),
         "trade" if text.starts_with("No ") && text.contains(" the court of ") => Some(Line::Dearth),
         "trade" if text.contains(" to the markets of ") || text.contains(" as far away as ") || text.starts_with("Merchants carry ") => Some(Line::Source),
+        "trade" if text.starts_with("**") && ["grows great on", "grows rich on", "is master of the"].iter().any(|w| text.contains(w)) => Some(Line::House),
+        "trade" if text.starts_with("**") && [" bind themselves into ", " swear ", " is sworn at ", " shuts the harbours of ", " breaks apart:"].iter().any(|w| text.contains(w)) => Some(Line::League),
         "trade" => panic!("a line of the markets of no kind the test knows: {text}"),
         "war" if text.contains(" is cut") => Some(Line::Road),
         "sea" if text.contains(" by sea to ") => Some(Line::Sea),
@@ -39,11 +42,13 @@ fn caused(text: &str) -> bool { CAUSES.iter().any(|c| text.contains(c)) || text.
 
 /// On real worlds: no year has more than six price lines, every price line names its cause, a town's prices are told
 /// once in twenty years, the other lines keep their limits, and every kind of line is found (so none of this is
-/// vacuous).
+/// vacuous). Whether a world of this size trades by sea within 200 years turns on small things (seeds 1 and 4 do or
+/// do not under a part in a billion more people in one town), so the third world is seed 2, whose busy sea lanes
+/// begin in year 135 however it is nudged, and the sea's lines are found whichever way the first two fall.
 #[test]
 fn the_markets_tell_their_news_with_its_causes_and_no_more() {
     let mut found: Vec<Line> = vec![];
-    for seed in [3, 1] {
+    for seed in [3, 1, 2] {
         let st = world(seed, 240, 135, 200, false);
         let mut per_year: std::collections::BTreeMap<(i64, u8), usize> = Default::default();
         let mut told: Vec<(String, i64)> = vec![];
@@ -67,11 +72,11 @@ fn the_markets_tell_their_news_with_its_causes_and_no_more() {
                 }
                 told.push((town, *y));
             }
-            let class = match l { Line::Dear | Line::Cheap => 0, Line::Dearth => 1, Line::Source => 2, _ => 3 };
+            let class = match l { Line::Dear | Line::Cheap => 0, Line::Dearth => 1, Line::Source => 2, Line::House => 4, _ => 3 };
             *per_year.entry((*y, class)).or_default() += 1;
         }
         for (&(y, class), &n) in &per_year {
-            let most = match class { 0 => PRICES_A_YEAR, 1 => DEARTHS_A_YEAR, 2 => NEW_A_YEAR, _ => usize::MAX };
+            let most = match class { 0 => PRICES_A_YEAR, 1 => DEARTHS_A_YEAR, 2 => NEW_A_YEAR, 4 => 1, _ => usize::MAX };
             assert!(n <= most, "seed {seed}, year {y}: {n} lines of class {class}, over {most}");
         }
         // the markets' memory is bounded by the living towns and the years
@@ -80,7 +85,7 @@ fn the_markets_tell_their_news_with_its_causes_and_no_more() {
         assert!(st.trade.lanes.iter().all(|l| l.way.len() <= 2 * _core::trade::HOPS + 1), "a lane's way is longer than a way can be");
     }
     for l in [Line::Dear, Line::Cheap, Line::Dearth, Line::Source, Line::Road, Line::Sea] {
-        assert!(found.contains(&l), "no line of {l:?} in two worlds of 200 years: the test proves nothing of it");
+        assert!(found.contains(&l), "no line of {l:?} in three worlds of 200 years: the test proves nothing of it");
     }
 }
 
