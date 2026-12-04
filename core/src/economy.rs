@@ -4,11 +4,11 @@
 //! Systems that later slices bring (culture innovations, buildings, masters, trade, garrisons, monsters' threat,
 //! the bound dead, occupation) enter here at their year-0 values: none yet.
 
-use crate::goods::{FISH, GRAIN, MEAT};
+use crate::goods::{good_of, FISH, GRAIN, MEAT};
 use crate::people::{Town, NONE};
 use crate::state::State;
 use crate::tables::*;
-use crate::trade::BOUGHT_MOST;
+use crate::trade::{Reads, BOUGHT_MOST};
 
 const VITAL: [(f64, f64); 4] = [(0.040, 0.035), (0.014, 0.010), (0.022, 0.018), (0.050, 0.043)];
 // ---- settlement (rules of the land and its towns) ----
@@ -39,6 +39,12 @@ const SEAT_ROAD: f64 = 0.01;
 /// other towns there have to spare after their own need.
 const MARKET_SHARE: f64 = 0.5;
 const MARKET_MIN: f64 = 3000.0;
+/// How much of its store a granary keeps over the year for each share of its town's want of salt met above the mean
+/// town's, and loses below it (rules 15). The mean town keeps what every town kept before: 0.95, less the wet.
+pub const SALT_KEEP: f64 = 0.03;
+/// What a town's supply of timber and stone, above or below the mean town's (by people), adds to how fast it builds
+/// houses (rules 15), on top of whether its realm holds them at all (1 if it does, 0.6 if not).
+pub const BUILD_SUPPLY: f64 = 0.4;
 /// The young go where the bread is: the most of a town who leave in a year, the supply per head at which only a fifth of them still go,
 /// how much better supplied a town must be to draw them, and how far they go (cells).
 const FLIGHT: f64 = 0.03;
@@ -158,7 +164,6 @@ impl State {
             let rf = (0.05 * res[i].iter().filter(|x| RESOURCES[x.0].effect == "food").map(|x| x.1 as f64).sum::<f64>()).min(0.4);
             s.res_food = rf;
             s.bullion = res[i].iter().map(|x| x.1 as f64 * match RESOURCES[x.0].name { "gold" => 0.6, "silver" => 0.25, _ => 0.0 }).sum();
-            s.res_wealth = 1.5 * res[i].iter().filter(|x| matches!(RESOURCES[x.0].effect, "wealth" | "treasury")).map(|x| x.1 as f64).sum::<f64>();
             let tech = 1.0 + food_tech[s.culture];
             let magic = 1.0 + 0.15 * s.magic + 0.01 * realm_tier;
             let base = food[i] * YIELD;
@@ -260,18 +265,29 @@ impl State {
                 s.food = (s.food + s.fed - sold).max(0.0);
             }
         }
+        // what the town's deposits sold for to other towns this year, at its own price: its mines', quarries', vineyards'
+        // and hunters' wealth, which the crown takes its royalties of (`money_year`). A market asleep sold nothing.
+        for &i in &live { self.towns[i].res_wealth = 0.0; }
+        if !self.trade.asleep {
+            for m in &self.trade.markets {
+                let dug = res[m.town].iter().filter_map(|x| good_of(RESOURCES[x.0].name)).map(|g| m.sold.0[g] * m.price.0[g]).sum::<f64>();
+                self.towns[m.town].res_wealth = dug;
+            }
+        }
         // the great markets' grain is written into the books after it, so none of it is eaten twice
         self.grain_market_books(&grain_market);
-        // 5. eat, store, and count the cost
+        // 5. eat, store, and count the cost. Salt keeps the granary: a town supplied with more of it than the mean
+        // town (by people) loses less of its store in the year, and one with less loses more
+        let salted = self.above_mean(&live, Reads::Salt, true);
         let mut famine_towns = Vec::new();
-        for &i in &live {
+        for (&i, salted) in live.iter().zip(salted) {
             let rain = self.climate.at(&self.climate.p, self.towns[i].pos);
             let growth = self.realms[self.towns[i].realm].growth_mult;
             let noise = self.rng.normal(0.0, 0.005);
             let s = &mut self.towns[i];
             let (eat, need) = (s.food, s.pop);
             let mut g = s.granary.unwrap_or(need * 0.3);
-            g *= 0.95 * (1.0 - 0.08 * (rain - 1.1).max(0.0));
+            g *= (0.95 + SALT_KEEP * salted) * (1.0 - 0.08 * (rain - 1.1).max(0.0));
             // what the year would have been without the food bought in, for the count of famines it eased or kept away
             let unfed = if s.fed > 0.0 { (need - (eat - s.fed) - g.min(need - eat + s.fed)) / need.max(1.0) - BELT } else { 0.0 };
             let mut short;
@@ -527,6 +543,10 @@ impl State {
         // what houses are built of: a realm with timber or stone builds fast, one without builds slow and dear
         let learning = self.learning_in();
         let materials: Vec<f64> = self.realms.iter().map(|k| if k.held.iter().any(|&r| matches!(RESOURCES[r].name, "timber" | "stone" | "ancient wood")) { 1.0 } else { 0.6 }).collect();
+        // and a town builds faster for the timber and stone its market met above the mean town's, slower below it
+        let live: Vec<usize> = (0..self.towns.len()).filter(|&i| self.towns[i].alive).collect();
+        let mut supplied = vec![0.0; self.towns.len()];
+        for (&t, x) in live.iter().zip(self.above_mean(&live, Reads::Building, true)) { supplied[t] = BUILD_SUPPLY * x; }
         let mut town_gifts: Vec<Vec<&'static str>> = vec![vec![]; n];
         let sector = |p: &str| match p { "smith" | "enchanter" | "alchemist" | "shipwright" => 2, "merchant" | "captain" => 3, "priest" => 4, "thief" | "assassin" | "bandit" => 5, _ => 6 };
         let pskill = |p: &str| match p { "smith" => Some("Smithing"), "enchanter" => Some("Enchanting"), "alchemist" => Some("Alchemy"), "shipwright" => Some("Seamanship"),
@@ -662,7 +682,7 @@ impl State {
             if gap > 0.0 {
                 let means = (s.wealth / (0.5 * s.pop).max(1.0)).clamp(0.0, 1.5);
                 let builders = filled[2] / s.pop.max(1.0);
-                let rate = (0.004 + 0.02 * means + 0.15 * builders.min(0.15)) * materials[s.realm.min(materials.len() - 1)] * (1.0 + 0.15 * learning[i][3]);
+                let rate = (0.004 + 0.02 * means + 0.15 * builders.min(0.15)) * (materials[s.realm.min(materials.len() - 1)] + supplied[i]) * (1.0 + 0.15 * learning[i][3]);
                 let built = gap.min(housing * rate).max(0.0);
                 housing += built;
                 s.wealth -= built * 0.04;

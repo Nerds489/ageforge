@@ -498,6 +498,87 @@ Snapshot format 9: `Market.way`, `by_sea` and `far` (a world saved before reads 
 announce every far seller at once), `Lane.way` and `Trade.dearths`, all `since 9`, all bounded by the living towns, the
 goods, the 128 lanes or thirty years.
 
+### Comforts and materials are supplied (rules 15, 0.15.0)
+
+Measured against rules 13; rules 14 changed only the chronicle's words, so its worlds grow as rules 13's do.
+
+**What a town was supplied with changed nothing but its books.** Since the markets were built every town has sent
+for wine, spices, furs and silk, salt, herbs, timber and stone, and `Market.supply` has held the share of its want of
+each that it met in the year (what it used, made at home or bought, over what it wanted; 1 where it wanted none). No
+rule read it. A town's burghers were as happy, its court as grand, its granary as tight, its sick as many and its
+houses as quickly built whether its roads brought it everything or nothing. And `Town.res_wealth` (1.5 a cell of a
+"wealth" or "treasury" resource) was read by nothing, while the crown's mine royalties were a tenth of the gold and
+silver the realm's cells gave, a count of cells.
+
+**Now** each rule reads a town's share of a good against the world's mean town. A term is a weight times the town's
+share less the mean share over the towns the rule visits that year, so the mean town feels nothing, the terms sum to
+nought over the world, and only who feels it changes. `State::above_mean` (`trade.rs`) works every one of them out:
+over the towns with a market, unweighted where the rule sets a town's or a court's number (a mood, a grandeur), and
+weighted by people where it scales something counted in people (a store, the sick, houses). A town without a market,
+and every town while the markets sleep, reads as the mean town. No random number is drawn.
+- **Comforts** (`populace.rs` `moods_year`): the burghers' mood gains `COMFORT_MOOD` (10) for each share of their
+  comforts (wine, spices, furs and silk alike) met above the mean town's, and `WARES_MOOD` (4) for wares. The mood moves
+  three tenths of the way a year, so a comfort that stops coming sours a town over a few years. `Town.mood_b` feeds no
+  other rule yet: this one is on the record, in the export, and changes nothing else.
+- **A court's grandeur** (`court.rs` `court_year`) gains `GRANDEUR_LUXURY` (25) for each share of its seat's want of
+  the seven luxuries met above the mean court's (the courts the year keeps, unweighted). The cap at 100 stays, so a
+  court already at the cap gains nothing by it. Grandeur feeds the ruler's legitimacy and the court's standing.
+- **Salt** (`economy.rs` `town_year`): a granary keeps `0.95 + SALT_KEEP` (0.03) times its town's salt above the mean
+  town's, by people, of its store over the year (before the wet takes its part). The plan's salted fish and meat are
+  not here: the foods are a year's flow in the markets (they keep nothing), so there is no fish or meat to salt.
+- **Herbs** (`populace.rs` `plague_year`): the share of a town that sickens in a pestilence, and so of those who die
+  of it, is cut by `HERBS_CURE` (0.2) times its herbs above the mean town's, by people, and raised below it. Who
+  catches it, its immunity after and where it spreads are not herbs' to change, so no draw's odds move.
+- **Building materials** (`economy.rs` `labour_year`): the housing rate's factor of materials, 1 where the realm holds
+  timber, stone or ancient wood and 0.6 where it holds none, gains `BUILD_SUPPLY` (0.4) times the town's timber and
+  stone (three to one, as the people want them) above the mean town's, by people. A town of a treeless realm on a
+  good timber road builds about as fast as one in the woods, and a town whose roads are cut builds slower.
+- **Mine wealth is earned**: `Town.res_wealth` is what the goods of the town's deposits sold to other towns for this
+  year, at its own price. `money_year` keeps the world's royalties at what the old rule paid (a tenth of the bullion
+  mined by the realms that strike coin) and shares them among those realms by their towns' `res_wealth`, so a realm
+  whose mines, quarries and vineyards sell takes them. Where no deposit sold anything it is the old rule. The bullion
+  still mints the towns' coin as before; coin moving with trade is a later step.
+- No saved state is added (`res_wealth` was saved already), so the snapshot format stays 8.
+
+**What moved.** Twelve seeds at 300 years, medians, rules 13 then 15, with in brackets the same twelve under the two
+harmless nudges (one town's people a part in a billion more, another's a part in a billion less):
+
+| Measure | Rules 13 | Rules 14 |
+|---|---|---|
+| Growth, % a year | 0.473 (0.468; 0.478) | 0.495 (0.471; 0.512) |
+| Food per head | 1.036 (1.019; 1.035) | 1.028 (0.996; 1.005) |
+| Clergy, % of people | 1.28 (1.32; 1.26) | 1.24 (1.21; 1.30) |
+| People in towns over 10,000, % | 6.1 (4.6; 4.7) | 2.0 (5.8; 4.9) |
+| Risings a century | 5.2 (4.3; 3.7) | 5.8 (5.0; 5.5) |
+| Court grandeur, mean | 61.4 (51.3; 59.1) | 56.9 (56.0; 64.8) |
+| Peasants' mood | 12.3 (12.7; 12.7) | 13.3 (12.0; 11.9) |
+| Burghers' mood | 16.1 (16.0; 16.3) | 16.7 (16.1; 16.1) |
+| Rulers' legitimacy (the nobles' view) | 75.3 (76.0; 75.2) | 76.3 (75.5; 75.3) |
+| Houses built a year, per head | 0.0207 (0.0209; 0.0209) | 0.0210 (0.0210; 0.0209) |
+| Mine royalties a year, the world, gold | 0.44 (0.31; 0.47) | 0.58 (0.55; 0.52) |
+| Realms paid royalties in a year | 3.8 (4.5; 4.1) | 14.2 (13.4; 14.0) |
+| Share of the year's royalties to the realm paid most | 0.43 (0.44; 0.53) | 0.31 (0.33; 0.30) |
+
+Every band stays inside what the nudges move among themselves; growth leans up (nine seeds of twelve, about one and
+three quarter standard errors) without leaving it. The world's royalties are the old rule's to a part in 10^12 in
+every year of every rules 15 world, so their median's move is the worlds' own (one world's yearly royalties run from
+0.09 to 1.3 gold under either rules); what the rule moved is who is paid: about fourteen realms a year where four were,
+and the realm paid most takes under a third where it took near half. How far a term moves a town (its spread across
+the towns, a standard deviation): the burghers' mood 2.1 for comforts and 0.3 for wares; a court's grandeur about 1
+(the seats are much alike, near an eighth of their want of luxuries met); a granary's keep 0.012; the share that
+sickens 3.5%; the building factor 0.10. The largest world mean of any term in any year of the 36 runs was 2e-14 of a
+mood point. At 1,000 years, risings a century for seed 1 were 63, 76, 70, 21, 10, 56 and 49 under rules 13 (plain and
+six nudges) and 20, 41, 55, 31, 29, 54 and 19 under 14; for seed 2, 66, 48, 44, 62, 57, 80 and 41 then 54, 54, 52, 76,
+50, 74 and 44. A long world's risings swing by a factor of seven with a part in a billion, and these sit inside it.
+`tests/trade.rs` sets a real world's moods twice, reading the markets and with them asleep, and holds that a town
+supplied with comforts above the mean is happier by exactly the term, one below it less happy, and that the terms,
+and every other share a rule of comfort reads, sum to nought over the world.
+
+The golden world (seed 3, 40 years at 120 x 68) is a different world under this rule (543 characters where there were
+595, 74 towns where there were 68), and its books are stored again with it: read beside the rules 13 books, every book
+but the tracked list changes because the history does, the tables are whole and no number is out of its place. No
+court is kept in that small world in 40 years, so the realms book shows none.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.
@@ -559,7 +640,8 @@ Systems added after the port live only in the Rust world; the Python engine has 
   carts and before the towns eat, they draw no random number and they write only `State.trade`, so the golden
   fingerprint did not move and the rules version did not rise. Each effect on the world is a rules version of its
   own: money came first (rules 10, above), then strategic supply (rules 12), then food (rules 13), then the
-  chronicle (rules 14, words only); comforts, coin, merchant houses, leagues and plague along the lanes are to follow.
+  chronicle (rules 14, words only), then comforts and materials (rules 15); coin, merchant houses, leagues and
+  plague along the lanes are to follow.
   Trade is built in Rust only, by the operator's decision of 3 December 2026: the Python twin has no markets and
   is not to be given them, so the reference check has nothing to set these beside.
 

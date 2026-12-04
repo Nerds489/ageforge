@@ -136,6 +136,38 @@ pub struct Market {
     pub far: u32,
 }
 
+/// What a rule of comfort reads of a town's supply (rules 15): each a share of the town's want met this year, nought
+/// to one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reads {
+    /// The burghers' comforts: wine, spices, furs and silk, alike.
+    Comforts,
+    Wares,
+    /// The seven luxuries, which a court shows off.
+    Luxuries,
+    Salt,
+    Herbs,
+    /// Timber and stone, as the people want them: three loads of timber to one of stone.
+    Building,
+}
+
+impl Reads {
+    pub fn of(self, m: &Market) -> f64 {
+        let s = &m.supply.0;
+        match self {
+            Reads::Comforts => (s[WINE] + s[SPICES] + s[FURS] + s[SILK]) / 4.0,
+            Reads::Wares => s[WARES],
+            Reads::Luxuries => {
+                let lux = (0..G).filter(|&g| GOODS[g].class == Class::Luxury);
+                lux.clone().map(|g| s[g]).sum::<f64>() / lux.count() as f64
+            }
+            Reads::Salt => s[SALT],
+            Reads::Herbs => s[HERBS],
+            Reads::Building => (3.0 * s[TIMBER] + s[STONE]) / 4.0,
+        }
+    }
+}
+
 /// A sea is a place the word of prices passes through, with a price and no stock.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SeaMarket { pub sea: i32, pub price: Goods }
@@ -496,6 +528,20 @@ impl State {
     /// The market of a town, if it stands.
     pub fn market_of(&self, town: usize) -> Option<&Market> {
         self.trade.markets.binary_search_by(|m| m.town.cmp(&town)).ok().map(|i| &self.trade.markets[i])
+    }
+
+    /// Each listed town's share of what `r` reads, less the mean of it over the listed towns that have a market
+    /// (weighted by their people where `by_people`): how far the town stands above or below the world. A rule of
+    /// comfort adds a weight times this, so the mean town feels nothing, and only who feels it changes. Nought for a
+    /// town without a market, and for every town while the markets sleep. Read after the markets' year.
+    pub fn above_mean(&self, towns: &[usize], r: Reads, by_people: bool) -> Vec<f64> {
+        if self.trade.asleep { return vec![0.0; towns.len()]; }
+        let shares: Vec<Option<(f64, f64)>> = towns.iter().map(|&t| self.market_of(t).map(|m| (r.of(m), if by_people { self.towns[t].pop.max(0.0) } else { 1.0 }))).collect();
+        let (mut sum, mut weight) = (0.0, 0.0);
+        for &(x, w) in shares.iter().flatten() { sum += x * w; weight += w; }
+        if weight <= 0.0 { return vec![0.0; towns.len()]; }
+        let mean = sum / weight;
+        shares.iter().map(|x| x.map_or(0.0, |(x, _)| x - mean)).collect()
     }
 
     /// What every town wants of every good this year and what it makes, into the working arrays (`[good * towns + town]`).
