@@ -269,6 +269,8 @@ pub struct Town {
     pub land_food: f64,
     /// The year it fell; 0 while it stands.
     pub fell: i64,
+    /// The food its market bought from other towns this year and it ate, in mouths fed (`BOUGHT_MOST` of its need at most).
+    pub fed: f64,
 }
 
 pub struct Epidemic {

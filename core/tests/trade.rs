@@ -1,14 +1,14 @@
 //! The markets (`trade`, `goods`): goods are neither made from nothing nor lost, a market holds only numbers a market
 //! can, the markets are bounded by the living towns, prices hold still in a still world and answer a shut road, and
 //! trade pays what it moved: a town gains from its own sales and purchases and from nothing else. A strategic good is
-//! a supply, not a deposit: a realm that buys it has it.
+//! a supply, not a deposit: a realm that buys it has it. Food a hungry town bought is eaten.
 
 use _core::engine::seed_state;
-use _core::goods::{good_of, loading_order, Goods, G, GOODS, IRON, SALT};
+use _core::goods::{good_of, loading_order, Goods, FISH, G, GOODS, GRAIN, IRON, MEAT, SALT};
 use _core::snapshot::{Reader, Snap};
 use _core::state::State;
 use _core::tables::RESOURCES;
-use _core::trade::{Way, GAIN, HOPS, LANES, RING};
+use _core::trade::{Way, BOUGHT_MOST, GAIN, HOPS, LANES, RING};
 
 const W: usize = 120;
 const H: usize = 68;
@@ -371,4 +371,57 @@ fn a_realm_that_buys_iron_has_it_and_one_that_buys_none_does_not() {
     }
     assert!(bought > 0, "no realm without iron bought enough of it: the test proved nothing");
     assert!(none > 0, "every realm without iron bought some: the test proved nothing of the realm that buys none");
+}
+
+/// Food a town bought is eaten (rules 13). A year of a real world is grown twice from one snapshot, once with its
+/// markets awake and once asleep. Before the towns eat, the markets change nothing but the food they bought and sold,
+/// so a town whose harvest failed (it goes hungry with the markets asleep) and whose market bought food has more on
+/// its table awake, by exactly what it bought, or `BOUGHT_MOST` of its need where it bought more, and is less hungry
+/// for it; a hungry town whose market bought none has no more. The greatest town of each landmass is left out: as a
+/// great market its grain from the towns about it is in its market's books too, and on its table either way. Both
+/// kinds of town are looked for, and the test fails if either is never found, so it cannot pass on an empty world.
+#[test]
+fn a_hungry_town_eats_the_food_its_market_bought_and_no_more() {
+    let (mut fed, mut capped, mut none) = (0, 0, 0);
+    'seeds: for seed in 1..=6u64 {
+        let mut st = world(seed, 60);
+        for _ in 0..60 {
+            let at = st.to_snapshot("");
+            let (mut awake, _) = State::from_snapshot(&at).unwrap_or_else(|e| panic!("{e}"));
+            let (mut asleep, _) = State::from_snapshot(&at).unwrap_or_else(|e| panic!("{e}"));
+            asleep.trade.asleep = true;
+            let need: Vec<f64> = awake.towns.iter().map(|t| if t.alive { t.pop } else { 0.0 }).collect();
+            let mut greatest: Vec<(i32, usize)> = vec![];
+            for (t, s) in awake.towns.iter().enumerate().filter(|(_, s)| s.alive) {
+                match greatest.iter_mut().find(|g| g.0 == s.landmass) { Some(g) => if s.pop > awake.towns[g.1].pop { g.1 = t }, None => greatest.push((s.landmass, t)) }
+            }
+            awake.run_years(1);
+            asleep.run_years(1);
+            for m in &awake.trade.markets {
+                let t = m.town;
+                if t >= need.len() || need[t] <= 0.0 || greatest.iter().any(|g| g.1 == t) { continue; }
+                let (a, b) = (&awake.towns[t], &asleep.towns[t]);
+                if b.famine <= 0.0 { continue; }
+                let bought = m.bought.0[GRAIN] + m.bought.0[FISH] + m.bought.0[MEAT];
+                if bought > 0.0 {
+                    let most = BOUGHT_MOST * need[t];
+                    let ate = bought.min(most);
+                    assert!((a.fed - ate).abs() <= 1e-9 * ate.max(1.0), "seed {seed} year {}: {} bought {bought} loads of food, the most it may eat is {most}, and it ate {}", awake.year, a.name, a.fed);
+                    assert!((a.food - b.food - ate).abs() <= 1e-9 * a.food.max(1.0),
+                            "seed {seed} year {}: {} bought {ate} loads to eat, yet it had {} on its table, and {} without its market", awake.year, a.name, a.food, b.food);
+                    assert!(a.famine < b.famine, "seed {seed} year {}: {} ate {ate} loads it bought and was no less hungry ({} against {})", awake.year, a.name, a.famine, b.famine);
+                    fed += 1;
+                    if bought > most { capped += 1; }
+                } else {
+                    assert!(a.fed == 0.0 && a.food == b.food, "seed {seed} year {}: {} bought no food, yet it had {} on its table against {} without its market", awake.year, a.name, a.food, b.food);
+                    none += 1;
+                }
+            }
+            st = awake;
+            if fed >= 3 && capped > 0 && none > 0 { break 'seeds; }
+        }
+    }
+    assert!(fed > 0, "no town that went hungry bought food: the test proved nothing");
+    assert!(capped > 0, "no hungry town bought more food than it may eat: the test proved nothing of the bound");
+    assert!(none > 0, "every town that went hungry bought food: the test proved nothing of the town that buys none");
 }

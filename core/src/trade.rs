@@ -4,8 +4,9 @@
 //! **The market pays what it moved.** It reads the world and writes only `State.trade`, and it draws nothing from
 //! either generator. What it sold is then paid out by others: the towns' trade gain, how busy each town is and the
 //! realms' books and customs (`stewardship.rs` `trade_year`), the ports' wealth from what they shipped (`sea.rs`
-//! `fleets_year`), and the merchants' and towns' share of the dealers' tenth (`crafts.rs` `specialists_year`). No
-//! price is read outside this module yet: each further effect is a later change of the rules, judged on its own.
+//! `fleets_year`), and the merchants' and towns' share of the dealers' tenth (`crafts.rs` `specialists_year`). The
+//! food a town bought is eaten and the food it sold leaves its table (`economy.rs` `town_year`). No price is read
+//! outside this module yet: each further effect is a later change of the rules, judged on its own.
 //!
 //! **The rule: the short town sends for the good.** Once a year word travels the links of what each good would
 //! cost landed (the seller's asking price, the carriage, the tolls, the risk of the way, and a tenth at each link
@@ -51,7 +52,7 @@ const QUAY_ROOM: f64 = 150.0;
 /// The busiest lanes of the year that are kept, and the length of each ring of the price history.
 pub const LANES: usize = 128;
 pub const RING: usize = 64;
-/// The share of its need a town may buy as food in a year.
+/// The share of its need a town may buy as food in a year, and eat (`economy.rs` `town_year`).
 pub const BOUGHT_MOST: f64 = 0.10;
 /// What the market moved is paid out at these rates (`stewardship.rs` `trade_year`, `sea.rs` `fleets_year`,
 /// `crafts.rs` `specialists_year`). Each replaced a rule that paid from nothing, and each is set so the world as a
@@ -482,7 +483,7 @@ impl State {
                 }
             }
             // the foods: a year's flow. What a town holds above its need is on offer; what it lacks, it wants, to a
-            // tenth of its need at most. Which of it is grain, fish or meat is a fixed split until food goes live.
+            // tenth of its need at most. Which of it is grain, fish or meat is a fixed split.
             let spare = (s.food - FED * pop).max(0.0);
             let short = (pop - s.food - s.granary.unwrap_or(0.0)).max(0.0).min(BOUGHT_MOST * pop);
             let fish = if s.port { 0.3 } else { 0.0 };
@@ -820,6 +821,39 @@ impl State {
         tr.links = [count(Way::Road), count(Way::Quay), count(Way::Sea), rt.links.iter().filter(|l| !l.open && !l.idle).count() as u32];
         tr.work = w;
         self.trade = tr;
+    }
+
+    /// The great markets' grain (`economy.rs` `great_markets`) into the year's books, as `(seller, market town, loads)`:
+    /// each load as sold by the town it came from to the market town at the seller's own price of grain (or the
+    /// lowest grain is priced at, where it asks none), and across a border as the two realms' exports and imports. It
+    /// is made, sold and used in the same year, so the books still balance. The great market buys over its whole
+    /// landmass, along no link, so no lane, carriage or toll is counted. Called after the towns' bought food is on
+    /// their tables: this grain is already in the market town's `food`.
+    pub fn grain_market_books(&mut self, moves: &[(usize, usize, f64)]) {
+        if self.trade.asleep { return; }
+        let tr = &mut self.trade;
+        for &(from, to, x) in moves {
+            let (Ok(s), Ok(b)) = (tr.markets.binary_search_by(|m| m.town.cmp(&from)), tr.markets.binary_search_by(|m| m.town.cmp(&to))) else { continue };
+            if x <= 0.0 { continue; }
+            let p = tr.markets[s].price.0[GRAIN];
+            let worth = x * if p > 0.0 { p } else { floor(GRAIN) };
+            tr.made.0[GRAIN] += x;
+            tr.used.0[GRAIN] += x;
+            tr.moved.0[GRAIN] += x;
+            tr.value += worth;
+            tr.markets[s].sold.0[GRAIN] += x;
+            tr.markets[s].sales += worth;
+            tr.markets[b].bought.0[GRAIN] += x;
+            tr.markets[b].purchases += worth;
+            if tr.markets[b].from[GRAIN] == NONE { tr.markets[b].from[GRAIN] = from; }
+            let (ks, kb) = (self.towns[from].realm, self.towns[to].realm);
+            if ks == kb { continue; }
+            let (Ok(rs), Ok(rb)) = (tr.realms.binary_search_by(|r| r.realm.cmp(&ks)), tr.realms.binary_search_by(|r| r.realm.cmp(&kb))) else { continue };
+            tr.realms[rs].sold.0[GRAIN] += x;
+            tr.realms[rs].exports += worth;
+            tr.realms[rb].bought.0[GRAIN] += x;
+            tr.realms[rb].imports += worth;
+        }
     }
 
     /// A realm's books of the year, if it holds a town.

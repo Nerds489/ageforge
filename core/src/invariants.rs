@@ -77,6 +77,8 @@ impl State {
             if !t.alive { continue; }
             if t.pop < 0.0 { return Err(format!("year {y}: {} (town {}) stands with {} people", t.name, t.id, t.pop)); }
             if !t.wealth.is_finite() || !t.food.is_finite() { return Err(format!("year {y}: {} (town {}) has wealth {} and food {}", t.name, t.id, t.wealth, t.food)); }
+            // the food it bought and ate: nought or more, and never more than was on its table
+            if !(t.fed.is_finite() && t.fed >= 0.0 && t.fed <= t.food) { return Err(format!("year {y}: {} (town {}) ate {} bought food of {} on its table", t.name, t.id, t.fed, t.food)); }
             // what trade paid it: a gain of nought or more, and a market nought to ten busy
             if !(t.trade_gain.is_finite() && t.trade_gain >= 0.0 && (0.0..=10.0).contains(&t.trade)) {
                 return Err(format!("year {y}: {} (town {}) gains {} from trade and is {} busy", t.name, t.id, t.trade_gain, t.trade));

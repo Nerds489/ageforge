@@ -368,6 +368,67 @@ The golden world (seed 3, 40 years at 120 x 68) and its books are the same bytes
 no answer the new gates give changes anything it records in forty years. Both are stored again under the new version;
 seed 3 at 480 x 270 parts from rules 10 before year 40.
 
+### Bought food is eaten (rules 13, 0.13.0)
+
+**The markets bought food and nobody ate it.** Since the markets were built a town short of food has sent for grain,
+fish and meat (`trade::wants_and_makes`: what harvest, carts and granary leave short of its need, to `BOUGHT_MOST`, a
+tenth of it, at most), and a town with more than 1.06 of its need has offered the rest. The loads moved, were priced
+and paid for as trade gain, and spoiled at the year's end: the buyer's `Town.food` never saw them and the seller's
+never lost them. And the great markets (`great_markets`: the greatest town of each landmass of 3,000 or more) took
+grain from every town about them into `Town.food` and recorded it nowhere but the market town's `seat_grain`.
+
+**Now** (`economy.rs` `town_year`, a step between the markets' year and eating):
+- A town eats what its market bought of the three foods this year, up to `BOUGHT_MOST` of its need (`Town.fed`), and a
+  town's market's sales of them leave its own table. A load of food is one person's food for a year, the unit
+  `Town.food` counts in, so a load is one of `food`. A seller sells only what it holds over 1.06 of its need, where
+  fertility and the lean deaths no longer move, so it gives up only what it would have stored. The cap rarely binds:
+  the want was already capped there, and only the buyer's season of cover can take it past.
+- `great_markets` keeps its rule and its share, and its purchases go into the markets' books once the bought food is
+  eaten (`State::grain_market_books`): sold by each town and bought by the market town, priced at the seller's own
+  price of grain (the lowest grain is priced at, where it asks none), and across a border as exports and imports. It
+  is made, sold and used in the year, so the books balance. Since rules 10 a sale pays trade gain, so these now do;
+  coin moving with them is a later step.
+- `famine_news` ends with what came to the worst town or why none did: ", which bought what grain it could from X"
+  (" over the sea" from another landmass), ", whose road from X was shut by the war with Y", ", where the siege let no
+  grain through", ", whose harbour the blockade had shut"; then the hungry town that ate the most bought food names
+  its seller ("; Z bought what grain it could from X"), or, where none ate any, "; no town in reach had grain to
+  spare". The words `tools/reference_check.py` counts famines by come before it, untouched.
+- Snapshot format 8: `Town.fed` and `State.fed_famines` (town-years a famine was eased, and kept away, by bought
+  food: totals for checking, as `grain_moved` is), both `(since 8 = 0)`.
+
+**What moved.** Twelve seeds at 300 years, medians, rules 12 then 13, with in brackets the same twelve under the two
+harmless nudges of rules 12 (one town's people a part in a billion more, another's a part in a billion less):
+
+| Measure | Rules 12 | Rules 13 |
+|---|---|---|
+| Growth, % a year | 0.449 (0.495; 0.507) | 0.473 (0.468; 0.478) |
+| Food per head | 1.015 (1.035; 1.024) | 1.036 (1.019; 1.035) |
+| Clergy, % of people | 1.26 (1.24; 1.21) | 1.28 (1.32; 1.26) |
+| People in towns over 10,000, % | 5.5 (5.7; 6.6) | 6.1 (4.6; 4.7) |
+| Famines a century | 4.5 (3.7; 3.5) | 3.7 (3.3; 3.7) |
+| Town-years of famine a century | 1,682 (1,585; 1,433) | 1,567 (1,351; 1,454) |
+| Starved a century | 19,990 (18,130; 17,670) | 18,660 (17,220; 17,100) |
+| Food grown per head, the whole run | 1.026 (1.029; 1.030) | 1.023 (1.031; 1.024) |
+| Bought food eaten, share of food on the table | none | 0.046% (0.041%; 0.042%) |
+| Town-years a famine was eased, a world in 300 years | none | 890 (790; 844) |
+| Town-years a famine was kept away | none | 164 (137; 166) |
+| Trade gain, share of town income | 5.0% (4.9%; 5.1%) | 5.3% (4.8%; 5.2%) |
+
+Every band stays inside what the nudges move among themselves; famines and the starved lean down without leaving
+it. About one town-year of famine in five is eased and one in thirty kept away, but bought food is half a thousandth
+of what is eaten: what is on offer, not the cap, holds it small. With `BOUGHT_MOST` at 0.3 the eaten share rose only
+to 0.057% and famines a century did not move (4.0), so the cap stays at a tenth and nothing was calibrated. The great
+markets' grain is 0.9% to 1.5% of the food on the tables and, at the sellers' prices, about 7% of the world's sales
+(5% to 11% by world), which the trade gain's share takes in within its own spread; `GAIN` was not set again. At 1,000
+years, famines a century for seed 1 were 4.0, 4.7 and 10.3 (plain and the two nudges) under rules 12 and 10.5, 9.6
+and 8.9 under 13; for seed 2, 10.5, 13.8 and 13.9 then 8.9, 10.5 and 12.0. A world's count follows its size (a famine
+is told when a thousand die), and two seeds a side cannot tell these apart. `tests/trade.rs` grows a year of a real
+world twice, its markets awake and asleep, and holds that a hungry town that bought food had exactly that much more on
+its table (capped), and was less hungry, and one that bought none had no more.
+
+The golden world (seed 3, 40 years at 120 x 68) is a different world under this rule (595 characters where there were
+565, 68 towns where there were 69), and its books are stored again with it.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.
@@ -428,8 +489,8 @@ Systems added after the port live only in the Rust world; the Python engine has 
   of the way to the year's each year. **The markets are dark:** they are called from `town_year` after the realm's
   carts and before the towns eat, they draw no random number and they write only `State.trade`, so the golden
   fingerprint did not move and the rules version did not rise. Each effect on the world is a rules version of its
-  own: money came first (rules 10, above), then strategic supply (rules 12); food, comforts, coin, the chronicle,
-  leagues and plague along the lanes are to follow.
+  own: money came first (rules 10, above), then strategic supply (rules 12), then food (rules 13); comforts, coin,
+  the chronicle, leagues and plague along the lanes are to follow.
   Trade is built in Rust only, by the operator's decision of 3 December 2026: the Python twin has no markets and
   is not to be given them, so the reference check has nothing to set these beside.
 
