@@ -1,14 +1,16 @@
 //! The markets (`trade`, `goods`): goods are neither made from nothing nor lost, a market holds only numbers a market
 //! can, the markets are bounded by the living towns, prices hold still in a still world and answer a shut road, and
 //! trade pays what it moved: a town gains from its own sales and purchases and from nothing else. A strategic good is
-//! a supply, not a deposit: a realm that buys it has it. Food a hungry town bought is eaten.
+//! a supply, not a deposit: a realm that buys it has it. Food a hungry town bought is eaten. A town supplied with its
+//! comforts above the world's mean is happier for it, and the world as a whole is not.
 
 use _core::engine::seed_state;
-use _core::goods::{good_of, loading_order, Goods, FISH, G, GOODS, GRAIN, IRON, MEAT, SALT};
+use _core::goods::*;
+use _core::populace::{COMFORT_MOOD, WARES_MOOD};
 use _core::snapshot::{Reader, Snap};
 use _core::state::State;
 use _core::tables::RESOURCES;
-use _core::trade::{Way, BOUGHT_MOST, GAIN, HOPS, LANES, RING};
+use _core::trade::{Reads, Way, BOUGHT_MOST, GAIN, HOPS, LANES, RING};
 
 const W: usize = 120;
 const H: usize = 68;
@@ -34,6 +36,13 @@ fn the_goods_table_is_sound() {
         assert!(RESOURCES.iter().any(|r| r.name == d.deposit), "{} comes from {:?}, which is no resource", d.name, d.deposit);
         assert_eq!(good_of(d.deposit), Some(g), "two goods come from {}", d.deposit);
         assert!(d.per_cell > 0.0, "{} has a deposit that yields nothing", d.name);
+    }
+    // the goods the rules name are the goods they mean
+    for (g, name) in [(GRAIN, "grain"), (FISH, "fish"), (MEAT, "meat"), (SALT, "salt"), (WINE, "wine"), (SPICES, "spices"), (TIMBER, "timber"),
+                      (STONE, "stone"), (COPPER, "copper"), (IRON, "iron"), (HORSES, "horses"), (WAR_BEASTS, "war beasts"), (FURS, "furs"),
+                      (SILK, "silk"), (MANA_CRYSTALS, "mana crystals"), (DRAGONBONE, "dragonbone"), (HERBS, "herbs"), (WARES, "wares"),
+                      (ARMS, "arms"), (POTIONS, "potions"), (SCROLLS, "scrolls")] {
+        assert_eq!(GOODS[g].name, name, "good {g} is not {name}");
     }
     let mut order = loading_order();
     assert!(GOODS[order[0]].base / GOODS[order[0]].bulk >= GOODS[order[G - 1]].base / GOODS[order[G - 1]].bulk);
@@ -424,4 +433,46 @@ fn a_hungry_town_eats_the_food_its_market_bought_and_no_more() {
     assert!(fed > 0, "no town that went hungry bought food: the test proved nothing");
     assert!(capped > 0, "no hungry town bought more food than it may eat: the test proved nothing of the bound");
     assert!(none > 0, "every town that went hungry bought food: the test proved nothing of the town that buys none");
+}
+
+/// A town's burghers are happier for the comforts its market met above the world's mean town, by the term, and less
+/// happy below it; the terms sum to nought over the towns whose moods are set, so the world as a whole is no happier
+/// and only who is happy changes. The year's moods are set twice from one state, once reading the markets and once
+/// with them asleep (when every town reads as the mean town); the difference is the term, as far as a mood moves in a
+/// year (three tenths of the way). Towns above and below the mean are both looked for, so it cannot pass on a world
+/// where every town is the mean. Every other share a rule of comfort reads sums to nought the same way.
+#[test]
+fn a_town_supplied_with_comforts_above_the_world_is_happier_and_the_world_is_not() {
+    let at = world(1, 80).to_snapshot("");
+    let (mut read, _) = State::from_snapshot(&at).unwrap_or_else(|e| panic!("{e}"));
+    let (mut asleep, _) = State::from_snapshot(&at).unwrap_or_else(|e| panic!("{e}"));
+    asleep.trade.asleep = true;
+    let towns: Vec<usize> = (0..read.realms.len()).filter(|&k| read.active(k)).flat_map(|k| read.alive_towns_of(k)).collect();
+    let (comforts, wares) = (read.above_mean(&towns, Reads::Comforts, false), read.above_mean(&towns, Reads::Wares, false));
+    read.moods_year();
+    asleep.moods_year();
+    let (mut above, mut below, mut sum, mut scale) = (0, 0, 0.0, 0.0);
+    for (i, &t) in towns.iter().enumerate() {
+        let term = COMFORT_MOOD * comforts[i] + WARES_MOOD * wares[i];
+        let moved = read.towns[t].mood_b - asleep.towns[t].mood_b;
+        let name = &read.towns[t].name;
+        assert!((moved - 0.3 * term).abs() <= 1e-9 * (1.0 + term.abs()),
+                "{name}'s comforts stand {:+.3} and its wares {:+.3} against the mean town's, a term of {term:+.3}, yet its burghers' mood moved {moved:+.4}", comforts[i], wares[i]);
+        if comforts[i] > 0.05 && term > 0.0 { assert!(moved > 0.0, "{name} is supplied above the mean and no happier"); above += 1; }
+        if comforts[i] < -0.05 && term < 0.0 { assert!(moved < 0.0, "{name} is supplied below the mean and no less happy"); below += 1; }
+        sum += term;
+        scale += term.abs();
+    }
+    assert!(above > 0, "no town was supplied with comforts above the mean: the test proved nothing");
+    assert!(below > 0, "no town was supplied with comforts below the mean: the test proved nothing");
+    assert!(sum.abs() <= 1e-9 * scale.max(1.0), "the comforts' terms sum to {sum} over the world, not nought");
+    let live: Vec<usize> = (0..read.towns.len()).filter(|&t| read.towns[t].alive).collect();
+    for r in [Reads::Comforts, Reads::Wares, Reads::Luxuries, Reads::Salt, Reads::Herbs, Reads::Building] {
+        for people in [false, true] {
+            let x = read.above_mean(&live, r, people);
+            let w: Vec<f64> = live.iter().map(|&t| if read.market_of(t).is_some() { if people { read.towns[t].pop } else { 1.0 } } else { 0.0 }).collect();
+            let (s, a): (f64, f64) = x.iter().zip(&w).fold((0.0, 0.0), |(s, a), (x, w)| (s + x * w, a + (x * w).abs()));
+            assert!(s.abs() <= 1e-9 * a.max(1.0), "{r:?} above the mean sums to {s} over the world, not nought");
+        }
+    }
 }

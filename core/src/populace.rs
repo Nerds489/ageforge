@@ -3,6 +3,7 @@
 use crate::economy::thousands;
 use crate::people::*;
 use crate::state::State;
+use crate::trade::Reads;
 
 const DISEASE_A: [&str; 10] = ["Grey", "Red", "Black", "Sweating", "Pale", "Weeping", "Burning", "Spotted", "Bone", "Blue"];
 const DISEASE_B: [&str; 9] = ["Death", "Fever", "Cough", "Pox", "Rot", "Flux", "Wasting", "Sickness", "Plague"];
@@ -16,9 +17,24 @@ const RETURN_DEATHS: [(f64, f64); 3] = [(0.10, 0.20), (0.10, 0.15), (0.05, 0.10)
 
 use crate::prose::cap;
 
+/// Mood a burgher town gains for each share of its comforts (wine, spices, furs, silk) its market met above the world's
+/// mean, and loses below it; and the smaller the same for wares (rules 15). A good the town had and lost sours it.
+pub const COMFORT_MOOD: f64 = 10.0;
+pub const WARES_MOOD: f64 = 4.0;
+/// How far herbs supplied above the world's mean cut the share of a town that sickens in a pestilence, and so of those
+/// who die of it, and how far going without them raises it (rules 15). Who catches it, and where it spreads, is not
+/// theirs to change.
+pub const HERBS_CURE: f64 = 0.2;
+
 impl State {
     pub fn moods_year(&mut self) {
         let y = self.year;
+        // the comforts each town's market met, against the mean town of those whose moods are set this year
+        let towns: Vec<usize> = (0..self.realms.len()).filter(|&k| self.active(k)).flat_map(|k| self.alive_towns_of(k)).collect();
+        let mut comfort = vec![0.0; self.towns.len()];
+        for ((&t, c), w) in towns.iter().zip(self.above_mean(&towns, Reads::Comforts, false)).zip(self.above_mean(&towns, Reads::Wares, false)) {
+            comfort[t] = COMFORT_MOOD * c + WARES_MOOD * w;
+        }
         for k in 0..self.realms.len() {
             if !self.active(k) { continue; }
             let r = self.realms[k].ruler;
@@ -38,7 +54,7 @@ impl State {
                 let p = 12.0 - 120.0 * s.famine - if occupied { 20.0 } else { 0.0 } - 60.0 * s.sick_now - 60.0 * (tax - 0.25) - 6.0 * at_war as u8 as f64
                     - tyranny / 3.0 - if faith_ok { 0.0 } else { 10.0 } + if lord_good { 5.0 } else { 0.0 } + if relief { 15.0 } else { 0.0 } + s.econ_mood
                     - if s.culture != people { 12.0 } else { 0.0 };
-                let b = 10.0 + 3.0 * s.trade.min(10.0) - 40.0 * s.crime - 40.0 * (tax - 0.25) - if protect { 15.0 } else { 0.0 };
+                let b = 10.0 + 3.0 * s.trade.min(10.0) - 40.0 * s.crime - 40.0 * (tax - 0.25) - if protect { 15.0 } else { 0.0 } + comfort[t];
                 let mp = mp + 0.3 * (p - mp);
                 s.mood_p = Some(mp);
                 s.mood_b += 0.3 * (b - s.mood_b);
@@ -130,6 +146,9 @@ impl State {
         for c in self.living.iter().map(|&i| &self.chars[i]) { if c.alive && c.realm < heal.len() && c.skills[resto] >= 70.0 { heal[c.realm] += 0.04; } }
         for h in heal.iter_mut() { *h = f64::min(0.4, *h); }
         let learning = self.learning_in();
+        // herbs: the share of each town that sickens, against the mean town, by people
+        let mut cure = vec![1.0; self.towns.len()];
+        for (&t, h) in towns.iter().zip(self.above_mean(&towns, Reads::Herbs, true)) { cure[t] = 1.0 - HERBS_CURE * h; }
         for e in live {
             let front = std::mem::take(&mut self.epidemics[e].front);
             let (fat, spread) = (self.epidemics[e].fatality, self.epidemics[e].spread);
@@ -141,14 +160,15 @@ impl State {
                 if !self.towns[tid].alive { continue; }
                 let s = &self.towns[tid];
                 let attack = (load * (1.0 - s.immune) * 3.0 * (1.0 + s.crowded.min(1.0))).min(0.9);
+                let sick = attack * cure[tid];
                 let mend = (20.0 * s.arcane).min(0.3);
-                let dead = s.pop * attack * fat * (1.0 - (heal[s.realm] + mend + 0.05 * learning[tid][0]).min(0.7));
+                let dead = s.pop * sick * fat * (1.0 - (heal[s.realm] + mend + 0.05 * learning[tid][0]).min(0.7));
                 let (pos, port, realm) = (s.pos, s.port, s.realm);
                 if !self.epidemics[e].towns.contains(&tid) { self.epidemics[e].at_risk += self.towns[tid].pop; }
                 let s = &mut self.towns[tid];
                 s.pop -= dead;
                 s.immune = (s.immune + attack).min(0.95);
-                s.sick_now = s.sick_now.max(attack);
+                s.sick_now = s.sick_now.max(sick);
                 self.epidemics[e].deaths += dead;
                 self.epidemics[e].towns.insert(tid);
                 if attack < 0.02 { continue; }

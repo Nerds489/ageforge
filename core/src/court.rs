@@ -6,6 +6,11 @@ use crate::people::*;
 use crate::power::skill_ix;
 use crate::state::State;
 use crate::tables::*;
+use crate::trade::Reads;
+
+/// Grandeur a court gains for each share of its seat's want of luxuries met above the mean court's, and loses below
+/// it (rules 15): what the great see on its tables and its people's backs.
+pub const GRANDEUR_LUXURY: f64 = 25.0;
 
 const POSITIONS: [&str; 8] = ["Champion", "Court Physician", "Master of the Hunt", "Court Poet", "Royal Architect", "Antiquarian", "Court Tutor", "Bodyguard"];
 const EDU_BONUS: [f64; 4] = [1.0, 3.0, 5.0, 7.0];
@@ -95,10 +100,17 @@ impl State {
 
     fn court_year(&mut self) {
         let y = self.year;
+        // the luxuries each court's seat was supplied with, against the mean court's
+        let keeps = |st: &State, k: usize| st.active(k) && expected(st.realms[k].rank).is_some() && !matches!(st.realms[k].gov, "tribal" | "republic" | "theocracy");
+        let courts: Vec<usize> = (0..self.realms.len()).filter(|&k| keeps(self, k)).collect();
+        let seats: Vec<usize> = courts.iter().map(|&k| self.capital_of(k)).collect();
+        let mut shown = vec![0.0; self.realms.len()];
+        for ((&k, &cap), l) in courts.iter().zip(&seats).zip(self.above_mean(&seats, Reads::Luxuries, false)) {
+            if cap != NONE { shown[k] = GRANDEUR_LUXURY * l; }
+        }
         for k in 0..self.realms.len() {
-            if !self.active(k) { continue; }
+            if !keeps(self, k) { continue; }
             let Some(exp) = expected(self.realms[k].rank) else { continue };
-            if matches!(self.realms[k].gov, "tribal" | "republic" | "theocracy") { continue; }
             let r = self.realms[k].ruler;
             if self.realms[k].court.is_none() {
                 self.realms[k].court = Some(Court { since: y, grandeur: 20.0, amen: [1; 4], pos: vec![], kind: "", events: vec![] });
@@ -146,7 +158,7 @@ impl State {
             let art_g = art_g + self.court_art(k);
             let ct = self.realms[k].court.as_mut().unwrap();
             let g = ct.amen.iter().sum::<u32>() as f64 * 3.5 + 2.5 * ct.pos.len() as f64 + art_g + 0.05 * (y - ct.since) as f64;
-            ct.grandeur = 0.8 * ct.grandeur + 0.2 * g.min(100.0);
+            ct.grandeur = 0.8 * ct.grandeur + 0.2 * (g + shown[k]).min(100.0);
             let diff = ct.grandeur - exp;
             let l = self.chars[r].legitimacy.unwrap_or(50.0);
             self.chars[r].legitimacy = Some((l + diff / 40.0).clamp(0.0, 100.0));

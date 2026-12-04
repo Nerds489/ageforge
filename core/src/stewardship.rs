@@ -233,6 +233,22 @@ impl State {
 
     /// Gold coin, the mines and the balance of trade, lending, and the crown's choices when the lenders say no.
     pub fn money_year(&mut self) {
+        // mine royalties (rules 15): the crowns that strike coin take in all what they took when royalties were a tenth
+        // of the bullion their lands gave, and share it by what their towns' deposits sold for (`Town.res_wealth`), so
+        // the world's royalties are what they were and a realm whose mines and quarries sell takes them. Where no
+        // deposit sold anything, each takes its tenth of its own bullion, as before
+        let mut bullion = vec![0.0; self.realms.len()];
+        let mut sold = vec![0.0; self.realms.len()];
+        for k in 0..self.realms.len() {
+            if !self.active(k) || stage(&self.cultures[self.realms[k].people].innovations) == 0 { continue; }
+            for t in self.alive_towns_of(k) {
+                let s = &self.towns[t];
+                bullion[k] += s.bullion * (0.6 + 0.8 * s.skill.map(|x| x[1]).unwrap_or(0.35));
+                sold[k] += s.res_wealth;
+            }
+        }
+        let (all_bullion, all_sold): (f64, f64) = (bullion.iter().sum(), sold.iter().sum());
+        let royalty = |k: usize| if all_sold > 0.0 { 0.1 * all_bullion * sold[k] / all_sold } else { 0.1 * bullion[k] };
         for k in 0..self.realms.len() {
             if !self.active(k) { continue; }
             let towns = self.alive_towns_of(k);
@@ -270,7 +286,7 @@ impl State {
             let wear = 0.996 + 0.002 * mint.min(1.0);
             let mut mined = 0.0;
             for &t in &towns {
-                // gold and silver in the town's own land (counted in land_year as res_wealth's companions)
+                // gold and silver in the town's own land (counted in land_year)
                 let bullion = self.towns[t].bullion;
                 let s = &mut self.towns[t];
                 let coin = s.coin.unwrap_or(s.real_income / 4.0);
@@ -284,8 +300,9 @@ impl State {
             let money: f64 = towns.iter().map(|&t| self.towns[t].coin.unwrap_or(0.0)).sum();
             let realm = &mut self.realms[k];
             realm.money = money;
-            realm.gold += 0.1 * mined;
-            self.books.push((k, "mine royalties", 0.1 * mined, String::new(), NONE));
+            let royalties = royalty(k);
+            realm.gold += royalties;
+            self.books.push((k, "mine royalties", royalties, String::new(), NONE));
             self.mined += mined;
             let debt = (-realm.gold).max(0.0);
             let revenue = (realm.income * realm.tax_now * realm.collect).max(1.0);
