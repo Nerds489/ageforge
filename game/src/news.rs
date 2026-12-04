@@ -51,9 +51,14 @@ const LEADS: [(&str, &str, Weight); 28] = [
     ("A royal court", "politics", Weight::Note),
 ];
 
+/// The markets' bold lead names the good and the town ("**Salt doubles in price in Vess.**"), so it is known by these
+/// words within it: a price doubles (`core/src/criers.rs`). It weighs as a war does, and is filed under "trade".
+pub const PRICE_LEAD: &str = " in price in ";
+
 /// What can stop a watched run: (the key kept in meta.json, how the checklist names it, the leads it covers, on
-/// unless the player says otherwise).
-pub const STOPS: [(&str, &str, &[&str], bool); 7] = [
+/// unless the player says otherwise). A lead written with a space before it is matched by its end, and one with a
+/// space before and after by the words anywhere in it.
+pub const STOPS: [(&str, &str, &[&str], bool); 8] = [
     ("followed", "someone I follow dies or takes a throne", &[], true),
     ("empire", "an empire is proclaimed", &["An empire"], true),
     ("dark-age", "a dark age falls", &["A dark age"], true),
@@ -61,6 +66,7 @@ pub const STOPS: [(&str, &str, &[&str], bool); 7] = [
     ("concord", "the Concord dies or returns", &["The Concord is dead", "The Concord returns"], true),
     ("nature", "a cold age begins or a kind dies out", &["A cold age begins", "An extinction"], true),
     ("realm-falls", "a realm falls", &[" is no more"], false),
+    ("trade", "a price doubles in a town", &[PRICE_LEAD], false),
 ];
 
 /// The bold lead an entry opens with, without its full stop.
@@ -71,6 +77,7 @@ pub fn weigh(e: &Event) -> (Weight, &'static str) {
     if let Some(l) = lead(&e.text) {
         if let Some(&(_, kind, w)) = LEADS.iter().find(|x| x.0 == l) { return (w, kind); }
         if l.ends_with(" is no more") { return (Weight::Headline, "politics"); }
+        if l.contains(PRICE_LEAD) { return (Weight::Note, "trade"); }
     }
     (if e.major { Weight::Note } else { Weight::Log }, e.cat)
 }
@@ -89,7 +96,9 @@ impl Watch {
     pub fn followed(&self) -> bool { self.on.contains(&"followed") }
     /// True when an entry with this lead stops a watched run.
     pub fn stops_for(&self, lead: &str) -> bool {
-        STOPS.iter().any(|s| self.on.contains(&s.0) && s.2.iter().any(|l| if l.starts_with(' ') { lead.ends_with(l) } else { lead == *l }))
+        STOPS.iter().any(|s| self.on.contains(&s.0) && s.2.iter().any(|l| match (l.starts_with(' '), l.ends_with(' ')) {
+            (true, true) => lead.contains(l), (true, false) => lead.ends_with(l), _ => lead == *l,
+        }))
     }
 }
 
@@ -258,6 +267,13 @@ mod tests {
         assert_eq!(desk.post(&st, &year, &mut vec![], true), None);
         let fall = [ev(9, "**The Chiefdom of Ugrskar is no more.** Its last town has fallen.", true)];
         assert!(desk.post(&st, &fall, &mut vec![], true).is_some_and(|w| w.starts_with("Stopped in year 9: The Chiefdom of Ugrskar is no more.")));
+        // a price that doubles is a note filed under trade, and stops a run only for a player who ticked it
+        let dear = [ev(9, "**Salt doubles in price in Vess.** The road from Karth has been shut two years by the war with the Kingdom of Normar.", true)];
+        assert_eq!(weigh(&dear[0]), (Weight::Note, "trade"));
+        assert_eq!(desk.post(&st, &dear, &mut vec![], true), None);
+        desk.watch = Watch::from_keys(&["trade".to_string()]);
+        assert!(desk.post(&st, &dear, &mut vec![], true).is_some_and(|w| w.starts_with("Stopped in year 9: Salt doubles in price in Vess.")));
+        assert_eq!(weigh(&ev(9, "**Horses double in price in Vess.** The ports of the Kingdom of Normar are blockaded.", true)), (Weight::Note, "trade"));
         for _ in 0..KEPT { desk.post(&st, &year, &mut vec![], false); }
         assert_eq!(desk.letters.len(), KEPT);
         let d = Digest::of(&year, 0, 7, Some((100.0, 3)), &st, 1.0, None, false);
@@ -268,7 +284,7 @@ mod tests {
     fn what_stops_time_is_what_is_ticked() {
         let w = Watch::default();
         assert!(w.followed() && w.stops_for("An empire") && w.stops_for("The Concord returns"));
-        assert!(!w.stops_for("The Chiefdom of Ugrskar is no more") && !w.stops_for("War"));
+        assert!(!w.stops_for("The Chiefdom of Ugrskar is no more") && !w.stops_for("War") && !w.stops_for("Salt doubles in price in Vess"));
         let w = Watch::from_keys(&["realm-falls".to_string(), "no-such-key".to_string()]);
         assert_eq!(w.on, vec!["realm-falls"]);
         assert!(w.stops_for("The Chiefdom of Ugrskar is no more") && !w.stops_for("An empire") && !w.followed());

@@ -5,8 +5,9 @@
 //! the same record always reads the same and the choice costs no random number.
 
 /// The kinds of event the chronicle is filed under. Every `State::say` names one.
-pub const KINDS: [&str; 16] = ["god", "war", "politics", "economy", "people", "lives", "culture", "heart", "magic", "monsters", "heroes",
-                               "sea", "faith", "crime", "nature", "misc"];
+/// A kind added later goes at the end, so the counts of forgotten entries a saved world keeps by position stay true.
+pub const KINDS: [&str; 17] = ["god", "war", "politics", "economy", "people", "lives", "culture", "heart", "magic", "monsters", "heroes",
+                               "sea", "faith", "crime", "nature", "misc", "trade"];
 
 /// The plural of a common noun as this chronicle uses them. Only the last word changes ("ash wolf" is "ash wolves"),
 /// and a head noun with "of" after it is the one that changes ("ship of the line" is "ships of the line").

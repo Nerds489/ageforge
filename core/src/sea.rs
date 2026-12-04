@@ -207,7 +207,8 @@ impl State {
                 self.naval_battles.push((self.year, where_.clone(), self.realms[win].short.clone(), self.realms[lose].short.clone(), ws, ls));
                 // "the Battle of the Straits of Normar", "the Battle of the Open Sea": the article stays, the small words stay small
                 let title = crate::prose::title_case(&where_).replacen("The ", "the ", 1);
-                let t = format!("**The Battle of {title}.** The {} of {} break the fleet of {}; its ports are blockaded.", crate::prose::plural(&ws.to_lowercase()), self.realms[win].name, self.realms[lose].name);
+                // and what no longer comes by sea to its ports, or leaves them (`criers.rs`)
+                let t = format!("**The Battle of {title}.** The {} of {} break the fleet of {}; its ports are blockaded.{}", crate::prose::plural(&ws.to_lowercase()), self.realms[win].name, self.realms[lose].name, self.sea_cut(lose));
                 self.say("sea", t, !big);
                 for (k, won) in [(win, true), (lose, false)] {
                     let adm = self.realms[k].council[5];

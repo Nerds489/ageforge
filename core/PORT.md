@@ -428,6 +428,75 @@ its table (capped), and was less hungry, and one that bought none had no more.
 
 The golden world (seed 3, 40 years at 120 x 68) is a different world under this rule (595 characters where there were
 565, 68 towns where there were 69), and its books are stored again with it.
+### The market reaches the chronicle (rules 14, 0.14.0)
+
+**The markets said nothing.** Prices rose and fell against their twenty-year norms, wars and blockades shut the roads
+and quays the goods came by, and a seat could lose the horses its riders were counted as having, and no line of the
+chronicle told any of it. `Market.told` was kept from the start and never written.
+
+**Now the criers tell it** (`criers.rs`, `State::cry`, the last step of `goods_year`), filed under a new kind,
+`"trade"` (added at the end of `prose::KINDS`, so the counts of forgotten entries an older world keeps by position stay
+true):
+- **A price doubles** (a major line): "**Salt doubles in price in Kingsstead.** Marbridge, which sold it salt, has
+  little to spare." **A price collapses** (minor): "Salt is cheap in Aldbury now that Edmere sends it." Only in a
+  town over 2,000 people or a seat, only for the necessities and strategic goods its own people want (salt, timber,
+  iron, horses, mana crystals: the foods are the harvest's to tell, and the goods only a seat wants are the dearth's),
+  over twice or under half the town's norm. A town's prices are told once in 20 years; the world tells at most the six
+  largest moves of a year that have a cause.
+- **No line without a cause.** A rise is told with the first that holds: the town is besieged (the realm named); the
+  ports its goods came through are blockaded; the road it bought by is shut by a war (the realm and the years named);
+  pirates or a sea beast take over a fifth at a harbour on the way (the sea and the beast named); a calamity (named)
+  or raiders have stopped the caravans (`trade_shock`, until now read only by the routes); the seller has fallen; the
+  seller has little to spare. A fall is told when a new seller sends the good, when the town has come to make its own,
+  or when its seller has more than it can sell. An embargo, fourth in the design's order, is an act no one can lay yet.
+  The way a town bought each good by is kept in its market (`Market.way`: the seller, the first town on the way, the
+  year; `by_sea`), and is a cause only while it is under twenty years old.
+- **A dearth** (major): "No horses reach the court of the Ogggrub Warband at Ogggrub; its riders go unmounted. The road
+  from Muggrub has been shut three years by the war with the Grashskar Warband." It begins when a seat meets under a
+  quarter of its want of a strategic good the year after its realm was supplied with it (`RealmTrade.supplied`, the
+  mask the gates of rules 12 read), and is told in its third year if it still holds, with its cause, never for a good
+  the realm holds a deposit of, a realm and good once in thirty years (`Trade.dearths`), one line a year in the world
+  (the most populous seat first; a realm's goods that share the cause go in one line).
+- **A new source** (minor): "Spices of Zugshagthak cross the Straits of Normar to the markets of Gorburz." A good first
+  sold over more than four links to a market that had no seller of it, once for a town and good ever (`Market.far`), the
+  farthest one a year; foods and made goods are not told.
+- **A road or a sea shut** is never a line of its own: a war's entry ("... declares war on ..." and "... joins the fight
+  against ...") ends with the busiest of last year's 128 lanes that a road between the two realms carried ("The road
+  that brought wine from Thornwick to Oxton is cut, and 14 others with it."), and a naval battle that blockades a
+  realm's ports ends with what no longer comes by sea ("Salt from Dunmere no longer comes by sea to Cormoor"). Each
+  lane keeps the towns along its way (`Lane.way`). A siege has no entry when it begins (only "... after a siege." when
+  it ends, which `tools/reference_check.py` counts by those last words), so a siege is told as a cause instead.
+- `game/src/news.rs`: a price lead is known by " in price in " (`PRICE_LEAD`), weighed as a war and filed under
+  "trade"; a new stop, "trade" ("a price doubles in a town"), is off by default. The chronicle's kind filter and colours
+  gain "trade".
+
+**Words only.** The criers draw on neither generator and write only the chronicle and their own memory. Twelve seeds at
+480 x 270 for 300 years end with the same people (to the last bit), towns, realms, characters, items, town wealth,
+realm gold and every market's prices and stocks as under rules 13, and the same count of every other line;
+`tests/chronicle.rs` grows one world with its criers quiet (`Trade.quiet`) and one with them speaking and finds the
+same world and the same chronicle less the markets' lines.
+
+**How much is told**, twelve seeds at 480 x 270, 300 years, lines a year (the most in any one year):
+
+| Line | Mean of the twelve | Range of the twelve |
+|---|---|---|
+| A price doubles | 0.12 | 0.05 to 0.18 (most 1 to 5) |
+| A price collapses | 0.20 | 0.06 to 0.30 (most 2 to 5) |
+| Both, the most in any one year | | 2 to 5, under the six allowed |
+| A dearth | 0.53 | 0.41 to 0.68 (most 1) |
+| A new source | 0.60 | 0.52 to 0.67 (most 1) |
+| A war's entry naming a road cut | 1.18 | 0.95 to 1.37 |
+| A battle's entry naming what no longer comes by sea | 0.64 | none (seed 8, no sea trade) to 1.00 |
+
+Tuned from the first draft on the same seeds, which told 3.1 to 4.9 dearths a year (32 in one year) and 1.5 to 1.9 new
+sources: half of the falls in a seat's supply end within a year (its buyers leave a seller the year it runs dry and
+come back the year after), so a dearth waits two years and needs a cause; and a new source must reach a market that had
+none of the good. The chronicle had about 13 major and 66 lines in all a year on seed 1; these add about 0.7 major and
+0.9 minor.
+
+Snapshot format 9: `Market.way`, `by_sea` and `far` (a world saved before reads every good as told far, so it does not
+announce every far seller at once), `Lane.way` and `Trade.dearths`, all `since 9`, all bounded by the living towns, the
+goods, the 128 lanes or thirty years.
 
 ## Built in Rust only
 
@@ -489,8 +558,8 @@ Systems added after the port live only in the Rust world; the Python engine has 
   of the way to the year's each year. **The markets are dark:** they are called from `town_year` after the realm's
   carts and before the towns eat, they draw no random number and they write only `State.trade`, so the golden
   fingerprint did not move and the rules version did not rise. Each effect on the world is a rules version of its
-  own: money came first (rules 10, above), then strategic supply (rules 12), then food (rules 13); comforts, coin,
-  the chronicle, leagues and plague along the lanes are to follow.
+  own: money came first (rules 10, above), then strategic supply (rules 12), then food (rules 13), then the
+  chronicle (rules 14, words only); comforts, coin, merchant houses, leagues and plague along the lanes are to follow.
   Trade is built in Rust only, by the operator's decision of 3 December 2026: the Python twin has no markets and
   is not to be given them, so the reference check has nothing to set these beside.
 
