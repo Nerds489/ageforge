@@ -66,11 +66,13 @@ its people can spare.
   bread and a roof cost.
 - **Coin:** coin is gold, from mines and trade surpluses. A crown that overspends borrows, raises taxes, seizes the
   merchants' gold or defaults.
-- **Trade:** it grows from border markets to coastal shipping to a world market.
+- **Trade:** it grows from the roads between neighbours to coastal shipping to a world market.
 - **Markets:** every town is a market for twenty-seven goods, from grain, salt and timber to silk, mana crystals
   and dragonbone. Each has a price in every town. A town short of a good sends for it along roads and sea lanes
   to the cheapest seller it has heard of, as far as eight links away, and wars, sieges, blockades, pirates and
-  tolls stand in the way. For now the markets are kept and shown but change nothing else in the world.
+  tolls stand in the way. Trade pays what it moved: a town gains from what it sold and bought, its market is as
+  busy as the goods that pass through it, merchants live on the dealers' share of those goods, ports on the
+  carriage their ships earn, and crowns on the tolls at their gates. Prices do not yet feed or arm anyone.
 - **Rule:** rulers manage all of it through stewards, buildings, court officers and poor relief, and a realm that is
   badly run pays for it.
 
@@ -398,7 +400,8 @@ The tests check that:
 - **Speed:** a century of processor time is held to a budget measured against fixed arithmetic on the same thread,
   so the test does not depend on how busy the machine is. The markets are held to a share of the year the same way.
 - **Markets:** no load is made from nothing or lost, the markets are bounded by the living towns, prices hold still
-  in a still world and rise beyond a shut road, and a world grown with the markets asleep is the same world.
+  in a still world and rise beyond a shut road, and a town gains from trade only what its own market sold and
+  bought (a world with its markets asleep gains nothing from trade).
 - **Interface:** every screen draws at twelve window sizes, from 0 x 0 up.
 
 **Changing the rules.** A change to what the world does raises `RULES_VERSION` in `core/src/lib.rs`, then re-stores

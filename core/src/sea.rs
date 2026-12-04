@@ -74,12 +74,13 @@ impl State {
             let realm = &mut self.realms[k];
             realm.warships = 0.97 * realm.warships + 0.004 * pw / cost * if at_war { 1.5 } else { 1.0 } * timber;
             realm.merchants = (4.0 * ps.len() as f64).min(0.97 * realm.merchants + 0.006 * pw / cost + 0.3);
-            let partners = (0..self.realms.len()).filter(|&o| o != k && !self.realms[o].extinct && !self.war[k][o] && !ports[o].is_empty()).count() as f64;
-            let lost = self.piracy[k] + self.sea_terror[k];
-            let (merch, block) = (self.realms[k].merchants, self.realms[k].blockaded > y);
+            // a port earns what its ships carried this year: the carriage of the loads its quay sent out and took in,
+            // and of the sea crossing of those it landed (`trade`). Pirates and sea monsters have already taken their
+            // share on the way, and a blockaded port carried nothing and wastes.
+            let block = self.realms[k].blockaded > y;
             for &t in &ps {
                 if block { self.towns[t].wealth *= 0.985; continue; }
-                self.towns[t].wealth += (2.0 + 1.5 * partners) * (merch / ps.len() as f64).min(3.0) * (1.0 - lost).max(0.1) * if self.towns[t].colony { 1.3 } else { 1.0 };
+                if let Some(m) = self.market_of(t) { let fare = m.shipped; self.towns[t].wealth += crate::trade::PORT_PAY * fare; }
             }
             let adm = self.realms[k].council[5];
             if adm != NONE && self.chars[adm].alive { self.use_skill(adm, skill_ix("Seamanship"), 1.0); self.use_skill(adm, skill_ix("Navigation"), 0.5); }

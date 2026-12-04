@@ -912,10 +912,10 @@ impl State {
     }
 
     // ------------------------------------------------------------ borders, diplomacy, frontier battles
-    /// Touching realms and town pairs on the frontier; the towns trade across peaceful borders.
+    /// Touching realms and town pairs on the frontier. (What trade crosses a border is the markets' to say: it is paid
+    /// in `trade_year`.)
     pub fn borders_and_diplomacy_with(&mut self, _trade: bool) -> Vec<(usize, usize)> {
         let n = self.realms.len();
-        for t in self.towns.iter_mut() { t.trade = 0.0; }
         let (h, w) = (self.map.h, self.map.w);
         let mut pf = vec![vec![0.0f64; n]; n];
         let mut pairs: std::collections::BTreeSet<(usize, usize)> = Default::default();
@@ -992,12 +992,6 @@ impl State {
                         self.say("war", text, false);
                     }
                 }
-            }
-        }
-        for &(a, b) in &pairs {
-            if self.towns[a].alive && self.towns[b].alive && !self.war[self.towns[a].realm][self.towns[b].realm] {
-                self.towns[a].trade += 1.0; self.towns[b].trade += 1.0;
-                self.towns[a].wealth += 2.0; self.towns[b].wealth += 2.0;
             }
         }
         pairs.into_iter().collect()

@@ -182,96 +182,33 @@ impl State {
         }
     }
 
-    /// Trade between realms by land and, with ships, by sea; gains to the trading towns (markets.trade_year).
+    /// What the year's trade paid: each town gains from what its market sold and bought (`trade`), and is as busy as
+    /// the goods that passed through it; each realm's books are what crossed its borders, and its crown takes the
+    /// tolls paid on loads entering its towns. It reads the markets' year (`goods_year`, run in the land's year) and
+    /// moves no goods itself.
     pub fn trade_year(&mut self) {
-        let ks: Vec<usize> = (0..self.realms.len()).filter(|&k| self.active(k)).collect();
-        let n = self.realms.len();
-        let mut gdp = vec![0.0; n];
-        let mut craft = vec![0.3; n];
-        let mut ports: Vec<Option<(f64, f64)>> = vec![None; n];
-        let mut reach = vec![0u32; n];
-        for &k in &ks {
-            let towns = self.alive_towns_of(k);
-            gdp[k] = towns.iter().map(|&t| self.towns[t].real_income - self.towns[t].trade_gain).sum();
-            let sk: Vec<f64> = towns.iter().filter_map(|&t| self.towns[t].skill.map(|s| s[2])).collect();
-            if !sk.is_empty() { craft[k] = sk.iter().sum::<f64>() / sk.len() as f64; }
-            let pt: Vec<usize> = towns.iter().copied().filter(|&t| self.towns[t].port).collect();
-            if !pt.is_empty() {
-                let m = pt.len() as f64;
-                ports[k] = Some((pt.iter().map(|&t| self.towns[t].pos.0 as f64).sum::<f64>() / m,
-                                 pt.iter().map(|&t| self.towns[t].pos.1 as f64).sum::<f64>() / m));
-            }
-            let inn = &self.cultures[self.realms[k].people].innovations;
-            reach[k] = if inn.contains("Galleon Yards") { 3 } else if inn.contains("Carrack Hulls") || inn.contains("Sea Charts") { 2 }
-                       else if inn.contains("Longships") { 1 } else { 0 };
+        // last year's are cleared everywhere, so a town that fell or has no market yet keeps none
+        for t in self.towns.iter_mut() { t.trade_gain = 0.0; t.trade = 0.0; }
+        for k in 0..self.realms.len() { let r = &mut self.realms[k]; r.trade_val = 0.0; r.trade_net = 0.0; r.partners = 0; }
+        for m in &self.trade.markets {
+            let Some(s) = self.towns.get_mut(m.town) else { continue };
+            if !s.alive { continue; }
+            let dealt = m.sales + m.purchases;
+            s.trade_gain = crate::trade::GAIN * dealt;
+            // how busy its market is for its size: the gold that changed hands or passed through, against its income
+            s.trade = (crate::trade::BUSY * (dealt + m.through) / s.income.max(1.0)).min(10.0);
         }
-        // Last year's gains are cleared only now, after each realm's home economy is measured without them, and
-        // everywhere, so a realm that lost its ruler or its routes keeps none.
-        for t in self.towns.iter_mut() { t.trade_gain = 0.0; }
-        // neighbours by land: realms whose territories touch
-        let mut land = std::collections::HashSet::new();
-        let (h, w) = (self.map.h, self.map.w);
-        let realm_at = |i: usize| -> i64 { let o = self.owner.v[i]; if o < 0 { -1 } else { self.towns[o as usize].realm as i64 } };
-        for r in 0..h {
-            for c in 0..w {
-                let a = realm_at(r * w + c);
-                if a < 0 { continue; }
-                for j in [if c + 1 < w { Some(r * w + c + 1) } else { None }, if r + 1 < h { Some((r + 1) * w + c) } else { None }].into_iter().flatten() {
-                    let b = realm_at(j);
-                    if b >= 0 && b != a { land.insert((a.min(b) as usize, a.max(b) as usize)); }
-                }
-            }
-        }
-        let diag = (h as f64).hypot(w as f64);
-        let mut routes: Vec<((usize, usize), f64, f64)> = vec![];
-        for (i, &a) in ks.iter().enumerate() {
-            for &b in &ks[i + 1..] {
-                if gdp[a] <= 0.0 || gdp[b] <= 0.0 { continue; }
-                let key = (a.min(b), a.max(b));
-                let carry;
-                if land.contains(&key) {
-                    carry = 1.0;
-                } else if let (Some(pa), Some(pb)) = (ports[a], ports[b]) {
-                    let d = (pa.0 - pb.0).hypot(pa.1 - pb.1) / diag;
-                    let limit = [0.0, 0.12, 0.4, 2.0][reach[a].min(reach[b]) as usize];
-                    if d > limit { continue; }
-                    carry = 0.8 - 0.6 * d;
-                } else {
-                    continue;
-                }
-                let (ga, gb) = (&self.realms[a].goods, &self.realms[b].goods);
-                let a_has = ga.iter().filter(|x| !gb.contains(x)).count() as f64;
-                let b_has = gb.iter().filter(|x| !ga.contains(x)).count() as f64;
-                let comp = (1.0 + 0.4 * (a_has + b_has) + (craft[a] - craft[b]).abs()).min(4.0);
-                let prot = self.realms[a].trade_protectionist as i32 + self.realms[b].trade_protectionist as i32;
-                let friendly = if self.relation[a][b] < -50.0 { 0.5 } else { 1.0 };
-                let t = 0.012 * (gdp[a] * gdp[b]).sqrt() * comp * carry * friendly * 0.5f64.powi(prot);
-                if t < 0.5 { continue; }
-                let offer_a = 1.0 + a_has + 3.0 * craft[a];
-                let offer_b = 1.0 + b_has + 3.0 * craft[b];
-                routes.push((key, t, offer_a / (offer_a + offer_b)));
-            }
-        }
-        for &k in &ks { let r = &mut self.realms[k]; r.trade_val = 0.0; r.trade_net = 0.0; r.partners = 0; }
-        for &((a, b), t, share_a) in &routes {
-            for (k, sh) in [(a, share_a), (b, 1.0 - share_a)] {
-                let r = &mut self.realms[k];
-                r.trade_val += t;
-                r.trade_net += t * (2.0 * sh - 1.0);
-                r.partners += 1;
-            }
-        }
-        for &k in &ks {
-            if self.realms[k].trade_val == 0.0 { continue; }
-            // every town shares in its realm's trade, a port three times over; a realm with no coast trades overland
-            let towns: Vec<usize> = self.alive_towns_of(k);
-            let weight = { let w: f64 = towns.iter().map(|&t| 1.0 + 2.0 * self.towns[t].port as u8 as f64).sum(); if w == 0.0 { 1.0 } else { w } };
-            let tv = self.realms[k].trade_val;
-            for &t in &towns { self.towns[t].trade_gain = 0.25 * tv * (1.0 + 2.0 * self.towns[t].port as u8 as f64) / weight; }
-            if stage(&self.cultures[self.realms[k].people].innovations) >= 1 {
-                let tariff = if self.realms[k].trade_protectionist { 0.10 } else { 0.03 };
-                self.realms[k].gold += tariff * tv;
-                self.books.push((k, "customs", tariff * tv, String::new(), NONE));
+        for i in 0..self.trade.realms.len() {
+            let (k, exports, imports, customs, partners) = { let r = &self.trade.realms[i]; (r.realm, r.exports, r.imports, r.customs, r.partners) };
+            if k >= self.realms.len() || !self.active(k) { continue; }
+            let realm = &mut self.realms[k];
+            realm.trade_val = exports + imports;
+            realm.trade_net = exports - imports;
+            realm.partners = partners;
+            // tolls are only levied where there is coin to pay them in (`trade::routes`), so a realm without it takes none
+            if customs > 0.0 {
+                realm.gold += customs;
+                self.books.push((k, "customs", customs, String::new(), NONE));
             }
         }
     }
