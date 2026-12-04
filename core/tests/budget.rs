@@ -76,7 +76,10 @@ fn two_centuries_stay_inside_their_budget() {
 /// the walk of every cell out of `trade_year`, which made the rest of the year cheaper and not the markets dearer:
 /// here they added about 7 ms to thirty years under rules 9 and under rules 10 alike, which read 9.5% to 12.1% of the
 /// year without them under rules 9 and 12.8% to 15.5% under rules 10 (five runs each), so the limit rose with it.
-const MARKET_SHARE: f64 = 0.18;
+/// At 18% it had no room for the measure's own spread: under rules 12 and 13, measured by turns on one machine, the
+/// markets read 13.6% to 20.0% and 15.3% to 18.3% (means 16.9% and 16.7%), and CI read 18.3% and 18.6%. The share did
+/// not move between them; 22% leaves that spread room and still fails a market a third dearer.
+const MARKET_SHARE: f64 = 0.22;
 
 #[test]
 fn the_market_stays_inside_its_share() {
