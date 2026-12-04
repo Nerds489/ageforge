@@ -67,8 +67,11 @@ fn two_centuries_stay_inside_their_budget() {
 /// The most the markets may add to a year: their own processor time against the rest of the year's, on the same
 /// thread. Measured on the rules of version 5 at the size worlds are played at (480 x 270, seeds 1 to 3, 300 years):
 /// 12.2% to 12.3% of a whole run's processor time, against the same tree without them. The world here is smaller, so
-/// this guards against the markets becoming dearer and leaves the fine measure to the measured runs.
-const MARKET_SHARE: f64 = 0.15;
+/// this guards against the markets becoming dearer and leaves the fine measure to the measured runs. Rules 10 took
+/// the walk of every cell out of `trade_year`, which made the rest of the year cheaper and not the markets dearer:
+/// here they added about 7 ms to thirty years under rules 9 and under rules 10 alike, which read 9.5% to 12.1% of the
+/// year without them under rules 9 and 12.8% to 15.5% under rules 10 (five runs each), so the limit rose with it.
+const MARKET_SHARE: f64 = 0.18;
 
 #[test]
 fn the_market_stays_inside_its_share() {

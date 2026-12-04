@@ -1,10 +1,11 @@
 //! The markets: every living town holds a stock and a price for each good (`goods`), goods are made, sent for along
 //! roads and sea lanes, used and spoiled, and what moved is kept for the books.
 //!
-//! **The market is dark.** It reads the world and writes only `State.trade`: no rule outside this module reads a
-//! price yet, it draws nothing from either generator, and a world grown with it is the world grown without it
-//! (`tests/trade.rs` holds that, and `tests/world.rs`'s fingerprint did not move when it was added). Each effect
-//! the market is to have on the world is a later change of the rules, judged on its own.
+//! **The market pays what it moved.** It reads the world and writes only `State.trade`, and it draws nothing from
+//! either generator. What it sold is then paid out by others: the towns' trade gain, how busy each town is and the
+//! realms' books and customs (`stewardship.rs` `trade_year`), the ports' wealth from what they shipped (`sea.rs`
+//! `fleets_year`), and the merchants' and towns' share of the dealers' tenth (`crafts.rs` `specialists_year`). No
+//! price is read outside this module yet: each further effect is a later change of the rules, judged on its own.
 //!
 //! **The rule: the short town sends for the good.** Once a year word travels the links of what each good would
 //! cost landed (the seller's asking price, the carriage, the tolls, the risk of the way, and a tenth at each link
@@ -52,6 +53,29 @@ pub const LANES: usize = 128;
 pub const RING: usize = 64;
 /// The share of its need a town may buy as food in a year.
 pub const BOUGHT_MOST: f64 = 0.10;
+/// What the market moved is paid out at these rates (`stewardship.rs` `trade_year`, `sea.rs` `fleets_year`,
+/// `crafts.rs` `specialists_year`). Each replaced a rule that paid from nothing, and each is set so the world as a
+/// whole is paid what it was under that rule, at year 300 over twelve worlds: the switch to real sales moved who is
+/// paid, not how much.
+///
+/// A town's trade gain, as income, for each gold of goods it sold to other towns or bought from them.
+pub const GAIN: f64 = 0.58;
+/// How busy a town's market is (`Town.trade`, nought to ten) for each gold that changed hands in it or passed through
+/// it, against the town's income. The world's mean, weighted by people, is the old count of peaceful neighbours'.
+pub const BUSY: f64 = 18.5;
+/// The share of the dealers' tenth passing through a town that its merchants take, where any live.
+pub const MERCHANTS_SHARE: f64 = 0.3;
+/// Wealth a town gains for each gold of the dealers' tenth it keeps: the inns, the stores and the porters a passing
+/// load keeps busy. It replaced the old gift to towns on a peaceful border and the half of a merchant's takings that
+/// went to the town.
+pub const TENTH_PAY: f64 = 47.0;
+/// Gold in a merchant's purse for each gold of the dealers' tenth that is the merchants'. A person's purse is reckoned
+/// on a larger scale than a town's books: a merchant used to take in a year what five thousand townsfolk earn.
+pub const PURSE: f64 = 2700.0;
+/// Wealth a port gains for each gold of sea carriage its ships earned. The market prices only the hire of a hold; a
+/// port also lives on the crews, the yards and the chandlers that a cargo keeps at work. It replaced the old rule of
+/// so much a ship for each realm at peace with a port.
+pub const PORT_PAY: f64 = 4600.0;
 /// A town offers as food what it holds above this many years of its need.
 const FED: f64 = 1.06;
 
@@ -75,6 +99,11 @@ pub struct Market {
     pub from: Vec<usize>,
     /// The dealers' tenth of everything that entered this town this year, in gold: how much passes through it.
     pub through: f64,
+    /// Gold: what it sold to other towns this year and what it bought from them, at the sellers' prices.
+    pub sales: f64,
+    pub purchases: f64,
+    /// Gold: the carriage of what its quay sent out or took in this year, and of the sea crossing of what it landed.
+    pub shipped: f64,
     /// The year a price of this town was last told in the chronicle (nothing is told yet).
     pub told: i64,
 }
@@ -116,6 +145,8 @@ pub struct RealmTrade {
     pub freight: f64,
     /// A bit for each good its seat was supplied with: half its want met, or a year of it in store.
     pub supplied: u32,
+    /// The realms its towns sold to or bought from this year.
+    pub partners: u32,
 }
 
 /// Everything the markets keep. It is bounded by the living towns: a fallen town's market is dropped, the history is
@@ -655,8 +686,12 @@ impl State {
             if slot[k] == NO { slot[k] = 0; }
         }
         for k in 0..nk { if slot[k] != NO { slot[k] = tr.realms.len() as u32; tr.realms.push(RealmTrade { realm: k, ..Default::default() }); } }
-        for m in tr.markets.iter_mut() { m.through = 0.0; m.sold = Goods::default(); m.bought = Goods::default(); m.from.clear(); m.from.resize(G, NONE); }
+        for m in tr.markets.iter_mut() {
+            (m.through, m.sales, m.purchases, m.shipped) = (0.0, 0.0, 0.0, 0.0);
+            m.sold = Goods::default(); m.bought = Goods::default(); m.from.clear(); m.from.resize(G, NONE);
+        }
         let mut sales: Vec<(f64, u32, u8)> = vec![];
+        let mut pairs: Vec<(u32, u32)> = vec![];
         let mut value = 0.0;
         let node_realm = |i: usize| self.towns[rt.towns[i]].realm;
         for g in 0..G {
@@ -672,7 +707,9 @@ impl State {
                 moved[g] += x;
                 value += worth;
                 tr.markets[s].sold.0[g] += x;
+                tr.markets[s].sales += worth;
                 tr.markets[i].bought.0[g] += x * w.kept[at];
+                tr.markets[i].purchases += worth;
                 tr.markets[i].from[g] = rt.towns[s];
                 let (ks, kb) = (node_realm(s), node_realm(i));
                 if ks != kb {
@@ -681,24 +718,37 @@ impl State {
                     tr.realms[sells].exports += worth;
                     tr.realms[buys].bought.0[g] += x * w.kept[at];
                     tr.realms[buys].imports += worth;
+                    pairs.push((sells.min(buys) as u32, sells.max(buys) as u32));
                 }
-                // the way back from the buyer: at each link the load entered `cur`
-                let (mut cur, mut carrier) = (i, kb);
+                // the way back from the buyer: at each link the load entered `cur`. What a ship earns on a quay goes
+                // to that port, and what it earns at sea to the port it lands at (the last town passed on the way back)
+                let (mut cur, mut carrier, mut port) = (i, kb, i);
                 for &e in &w.path[at * HOPS..at * HOPS + w.len[at] as usize] {
                     let e = e as usize;
                     let l = open[e];
                     let other = if la[e] as usize == cur { lb[e] as usize } else { la[e] as usize };
+                    let fare = l.carriage * d.bulk * x;
                     if cur < nt {
                         carrier = node_realm(cur);
+                        port = cur;
                         tr.markets[cur].through += (1.0 - DEALT) * worth;
                         tr.realms[slot[carrier] as usize].customs += l.toll[if la[e] as usize == cur { 0 } else { 1 }] * worth;
                     }
-                    tr.realms[slot[carrier] as usize].freight += l.carriage * d.bulk * x;
+                    match l.way {
+                        Way::Road => {}
+                        Way::Quay => tr.markets[if cur < nt { cur } else { other }].shipped += fare,
+                        Way::Sea => tr.markets[port].shipped += fare,
+                    }
+                    tr.realms[slot[carrier] as usize].freight += fare;
                     cur = other;
                 }
                 sales.push((worth, at as u32, g as u8));
             }
         }
+        // each realm's partners: the other realms its towns sold to or bought from
+        pairs.sort_unstable();
+        pairs.dedup();
+        for &(a, b) in &pairs { tr.realms[a as usize].partners += 1; tr.realms[b as usize].partners += 1; }
         // the busiest lanes of the year
         let busiest = |a: &(f64, u32, u8), b: &(f64, u32, u8)| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1));
         if sales.len() > LANES { sales.select_nth_unstable_by(LANES, busiest); sales.truncate(LANES); }

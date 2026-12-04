@@ -189,9 +189,32 @@ impl State {
         }
     }
 
+    /// The town a merchant trades in: where they live, or the seat of their realm once that town has fallen.
+    fn merchant_town(&self, i: usize) -> usize {
+        let home = self.chars[i].home;
+        if home != NONE && home < self.towns.len() && self.towns[home].alive { home } else { self.capital_of(self.chars[i].realm) }
+    }
+
     pub fn specialists_year(&mut self) {
         let y = self.year;
         for k in self.realms.iter_mut() { k.made.clear(); }
+        // the dealers' tenth of what passed through each town this year (`trade`): the merchants who live there take
+        // their share of it by their skill at the trade, and the rest, or all of it where no merchant lives, is the town's
+        let nt = self.towns.len();
+        let mut skill_at = vec![0.0f64; nt];
+        for &i in &self.living {
+            let c = &self.chars[i];
+            if !c.alive || c.jailed_until > y || c.profession != Some("merchant") || c.realm >= self.realms.len() || self.realms[c.realm].extinct { continue; }
+            let home = self.merchant_town(i);
+            if home != NONE { skill_at[home] += self.skill_val(c, skill_ix("Mercantile")).max(1.0); }
+        }
+        let mut pool = vec![0.0f64; nt];
+        for m in &self.trade.markets {
+            if m.town >= nt || !self.towns[m.town].alive { continue; }
+            let share = if skill_at[m.town] > 0.0 { crate::trade::MERCHANTS_SHARE } else { 0.0 };
+            pool[m.town] = crate::trade::PURSE * share * m.through;
+            self.towns[m.town].wealth += crate::trade::TENTH_PAY * (1.0 - share) * m.through;
+        }
         for i in self.living.clone() {
             let c = &self.chars[i];
             if !c.alive || c.jailed_until > y { continue; }
@@ -214,10 +237,9 @@ impl State {
                     self.gain_fame(i, "Alchemy", sk / 15.0);
                 }
                 "merchant" => {
-                    let home = if self.chars[i].home != NONE && self.towns[self.chars[i].home].alive { self.chars[i].home } else { self.capital_of(k) };
-                    let income = 20.0 + self.skill_val(&self.chars[i], skill_ix("Mercantile")) * 2.0 + if home != NONE { self.towns[home].wealth * 0.01 } else { 0.0 };
+                    let home = self.merchant_town(i);
+                    let income = if home != NONE && skill_at[home] > 0.0 { pool[home] * self.skill_val(&self.chars[i], skill_ix("Mercantile")).max(1.0) / skill_at[home] } else { 0.0 };
                     self.chars[i].gold += income;
-                    if home != NONE { self.towns[home].wealth += income * 0.5; }
                     self.use_skill(i, skill_ix("Mercantile"), 1.2);
                     self.use_skill(i, skill_ix("Speech"), 0.5);
                     self.gain_fame(i, "Mercantile", income / 40.0);

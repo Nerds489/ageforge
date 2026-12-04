@@ -239,6 +239,57 @@ against 36) and about as many people. On 12 seeds at 300 years it changes every 
 growth 0.440 and 0.472 (range 0.307 to 0.593), food per head 1.00 and 1.03, clergy 1.32% and 1.25%, people in towns
 over 10,000 4.2% and 3.9%. `core/tests/occupation.rs` holds it.
 
+### Trade pays what it moved (rules 10, 0.10.0)
+
+**Trade income came from a formula, not from trade.** `trade_year` gave each pair of realms `0.012 * sqrt(gdp_a *
+gdp_b)` times what one held that the other lacked, found by walking every cell of the map, and a quarter of it landed
+on the realm's towns as `trade_gain`. `borders_and_diplomacy_with` gave each pair of towns of different realms at
+peace whose lands touched `trade += 1` and 2 wealth each. `fleets_year` gave every port `(2 + 1.5 * partners)` wealth
+a ship, and a merchant earned `20 + 2 * Mercantile + 1%` of their town's wealth, with half as much again to the town.
+None of it had moved a load. Twelve seeds at year 300 under rules 9, pooled: trade gain 4.7% of town income; port
+wealth 58,426 gold a year, which is 73% of the world's income; the border bonus 12,240; merchants 86,116.
+
+**Now the markets pay what they moved** (`goods_year` is unchanged and writes only `State.trade`; others read it):
+- `trade_year` (no pair formula, no cell walk): a town's `trade_gain` is `GAIN` (0.58) times the gold its market
+  sold and bought that year, and `Town.trade` is `BUSY` (18.5) times that plus the dealers' tenth passing through,
+  against the town's income, at most 10. A realm's `trade_val`, `trade_net` and `partners` are its sales and purchases
+  across its borders, and its crown takes the tolls charged at its gates as customs. `money_year`'s `0.1 * trade_net`
+  is unchanged, so its coin now follows the real balance.
+- `borders_and_diplomacy_with` keeps its walk (diplomacy and the frontier battles need it) and gives no bonus.
+- `fleets_year`: a port gains `PORT_PAY` (4,600) times the sea carriage its ships earned (`Market.shipped`: its quay's
+  loads both ways, and the sea crossing of what it landed). Piracy already takes its share as risk on the way.
+- `specialists_year`: the merchants of a town share `MERCHANTS_SHARE` (0.3) of its dealers' tenth by Mercantile
+  skill, paid `PURSE` (2,700) gold for each gold of it; the town keeps the rest, or all of it where no merchant
+  lives, at `TENTH_PAY` (47) wealth a gold. The guild's 5% dues now follow the roads.
+- Snapshot format 6: `Market.sales`, `purchases`, `shipped` and `RealmTrade.partners`, all `(since 6 = 0)`.
+
+**Why five constants and not one.** The market's own gold is small beside the flows the old rules made from nothing:
+over twelve worlds a year it sells 6,676 gold between towns, its dealers' tenth is 1,264 and its sea carriage 12.
+Paid one gold for one (only `GAIN` set) the four band medians stayed inside their noise, but the world did not: town
+wealth fell 57% (3.56 million to 1.54 million), warships 82% (2,023 to 364), merchant ships 44%, walls 26%, and a
+merchant's purse from 2,022 gold to 3. So each flow that was replaced keeps its world total and only its
+distribution changes (the trade design's calibration rule): `GAIN` the trade gain's share of income, `BUSY` the
+people-weighted mean of `Town.trade` (1.68), `PORT_PAY` the ports' wealth, `TENTH_PAY` the border bonus and the
+merchants' half together, `PURSE` the merchants' income (a person's purse is reckoned far larger than a town's books:
+an old merchant took in a year what five thousand townsfolk earn). Each was set on the pooled twelve seeds at year
+300, as the mean of the last four runs, since a run differs from its twin by 5 to 7%. Customs are not scaled: at year
+300 the old customs were 334 gold a year over twelve worlds against 131 charged now, about 1% of crown revenue.
+
+**The noise is wider than one run.** Three copies of rules 9 with port wealth changed by a part in a billion gave
+12-seed medians of growth 0.481 to 0.499, food per head 1.006 to 1.020, clergy 1.18% to 1.32% and people in towns over
+10,000 4.5% to 5.0%; the stored rules 9 run (0.472, 1.03, 1.25%, 3.9%) is one draw, with five seeds under 10,000. On 12
+seeds at 300 years, rules 9 then 10: growth 0.472 and 0.484, food per head 1.03 and 1.04, clergy 1.25% and 1.16%, people
+in towns over 10,000 3.9% and 6.8%. Over 48 worlds a side (each rule and its three copies), pooled medians: growth
+0.490 and 0.478, food 1.020 and 1.032, clergy 1.25% and 1.20%, towns over 10,000 4.6% and 5.4% (means 4.6% and 4.4%;
+35 and 30 worlds with such a town). No band moves beyond what the copies of rules 9 move among themselves.
+
+**What does change, and stays changed.** The old pair formula grew faster than incomes, so its share rose with time;
+the market's prices are in fixed gold, so the share falls. Seed 1, trade gain as a share of town income at years
+100, 300 and 1,000: 2.6%, 5.7%, 11.6% under rules 9; 5.9%, 3.7%, 2.9% under rules 10. Over twelve worlds at year 300
+warships are about a quarter fewer (1,860 to 1,390) and merchants' purses about a quarter fuller: navies and
+merchants now gather where cargo moves. `tests/trade.rs` holds that a town gains only what its market sold and bought,
+and that a world whose markets sleep gains nothing from trade.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.
@@ -298,8 +349,9 @@ Systems added after the port live only in the Rust world; the Python engine has 
   seasons. A seller is priced on its own want and the want of every town that sent to it, and prices move a third
   of the way to the year's each year. **The markets are dark:** they are called from `town_year` after the realm's
   carts and before the towns eat, they draw no random number and they write only `State.trade`, so the golden
-  fingerprint did not move and the rules version did not rise. Each effect on the world (money, strategic supply,
-  food, comforts, coin, the chronicle, leagues, plague along the lanes) is to be a rules version of its own.
+  fingerprint did not move and the rules version did not rise. Each effect on the world is a rules version of its
+  own: money came first (rules 10, above); strategic supply, food, comforts, coin, the chronicle, leagues and plague
+  along the lanes are to follow.
   Trade is built in Rust only, by the operator's decision of 3 December 2026: the Python twin has no markets and
   is not to be given them, so the reference check has nothing to set these beside.
 

@@ -1,13 +1,13 @@
 //! The markets (`trade`, `goods`): goods are neither made from nothing nor lost, a market holds only numbers a market
 //! can, the markets are bounded by the living towns, prices hold still in a still world and answer a shut road, and
-//! the market is dark: a world grown with it is the world grown without it.
+//! trade pays what it moved: a town gains from its own sales and purchases and from nothing else.
 
 use _core::engine::seed_state;
 use _core::goods::{good_of, loading_order, Goods, G, GOODS, SALT};
 use _core::snapshot::{Reader, Snap};
 use _core::state::State;
 use _core::tables::RESOURCES;
-use _core::trade::{Way, HOPS, LANES, RING};
+use _core::trade::{Way, GAIN, HOPS, LANES, RING};
 
 const W: usize = 120;
 const H: usize = 68;
@@ -131,10 +131,13 @@ fn small_worlds_have_small_markets() {
         let mut st = State::new_world(w, h, s, i);
         let _ = st.trade_routes();
         st.run_years(years);
+        if years == 0 { assert!(st.trade.markets.is_empty(), "seed {seed} at {w} x {h}: a market before the first year"); }
+        // (a town founded after the markets' year, later in the same year, has its market the next: so the count is
+        // taken after a markets' year run now)
         let rt = st.trade_routes();
-        assert_eq!(st.trade.markets.len(), if years > 0 { rt.towns.len() } else { 0 }, "seed {seed} at {w} x {h}");
         let res = st.deposit_counts();
         st.goods_year(&res);
+        assert_eq!(st.trade.markets.len(), rt.towns.len(), "seed {seed} at {w} x {h}");
         st.check_invariants().unwrap_or_else(|e| panic!("seed {seed} at {w} x {h}: {e}"));
     }
 }
@@ -256,23 +259,60 @@ fn a_shut_road_raises_the_price_beyond_it() {
     assert!(shut.trade.closed.is_empty());
 }
 
-/// The market is dark: it reads the world and writes only its own state. A world grown with the markets asleep is,
-/// but for the markets, the world grown with them awake, to the last bit and the last random draw.
+/// Trade pays what it moved: every town's trade gain is its own market's sales and purchases of the year, so a town
+/// that sold and bought nothing gains nothing from trade, and a realm's books are what crossed its borders.
 #[test]
-fn the_dark_market_changes_nothing() {
+fn a_town_gains_from_trade_only_what_it_sold_and_bought() {
+    let mut idle_seen = 0;
     for (seed, years) in [(5u64, 80i64), (2, 150)] {
-        let (s, i) = seed_state(seed);
-        let mut asleep = State::new_world(W, H, s, i);
-        asleep.trade.asleep = true;
-        asleep.run_years(years);
-        let mut awake = world(seed, years);
-        assert!(asleep.trade.markets.is_empty() && !awake.trade.markets.is_empty());
-        assert_eq!((awake.rng.state, awake.mind_rng.state), (asleep.rng.state, asleep.mind_rng.state), "seed {seed}: the market drew a number");
-        assert_eq!(awake.log, asleep.log, "seed {seed}: the chronicles differ");
-        awake.trade = Default::default();
-        asleep.trade = Default::default();
-        assert!(awake.to_snapshot("") == asleep.to_snapshot(""), "seed {seed}: the market changed the world outside itself");
+        let st = world(seed, years);
+        let (mut idle, mut busy) = (0, 0);
+        for (t, town) in st.towns.iter().enumerate().filter(|(_, t)| t.alive) {
+            let Some(m) = st.market_of(t) else {
+                assert_eq!(town.trade_gain, 0.0, "seed {seed}: {} has no market and gains {} from trade", town.name, town.trade_gain);
+                continue;
+            };
+            let dealt = m.sales + m.purchases;
+            assert_eq!(town.trade_gain, GAIN * dealt, "seed {seed}: {} dealt {dealt} gold and gains {}", town.name, town.trade_gain);
+            assert!((0.0..=10.0).contains(&town.trade), "seed {seed}: {} is busy {}", town.name, town.trade);
+            if dealt == 0.0 {
+                assert!(m.sold.sum() == 0.0 && m.bought.sum() == 0.0, "seed {seed}: {} moved goods worth nothing", town.name);
+                assert_eq!(town.trade_gain, 0.0);
+                idle += 1;
+            } else {
+                busy += 1;
+            }
+        }
+        assert!(busy > 0, "seed {seed}: no town traded");
+        // the sales of the year add up: every gold one town sold, another bought
+        let (sold, bought): (f64, f64) = (st.trade.markets.iter().map(|m| m.sales).sum(), st.trade.markets.iter().map(|m| m.purchases).sum());
+        assert!((sold - bought).abs() <= 1e-9 * sold.max(1.0) && (sold - st.trade.value).abs() <= 1e-9 * sold.max(1.0), "seed {seed}: sold {sold}, bought {bought}, value {}", st.trade.value);
+        // a realm's books are what crossed its borders (or nothing, for one that had no ruler to keep them that year)
+        let mut kept = 0;
+        for r in &st.trade.realms {
+            let k = &st.realms[r.realm];
+            if k.trade_val == 0.0 && k.partners == 0 { continue; }
+            assert_eq!((k.trade_val, k.trade_net, k.partners), (r.exports + r.imports, r.exports - r.imports, r.partners), "seed {seed}: the books of {}", k.name);
+            kept += 1;
+        }
+        assert!(kept > 0, "seed {seed}: no realm traded across a border");
+        idle_seen += idle;
     }
+    // the case the test is named for: a market that sold and bought nothing (one on seed 5, two on seed 2)
+    assert!(idle_seen > 0, "no town with a market sold and bought nothing, so a town that dealt nothing was never seen");
+}
+
+/// With its markets asleep a world trades nothing, so no town gains from trade, none is busy, no port earns
+/// carriage and no crown takes customs.
+#[test]
+fn a_world_whose_markets_sleep_gains_nothing_from_trade() {
+    let (s, i) = seed_state(5);
+    let mut st = State::new_world(W, H, s, i);
+    st.trade.asleep = true;
+    st.run_years(60);
+    assert!(st.trade.markets.is_empty());
+    assert!(st.towns.iter().all(|t| t.trade_gain == 0.0 && t.trade == 0.0), "a town gained from a trade that never happened");
+    assert!(st.realms.iter().all(|k| k.trade_val == 0.0 && k.trade_net == 0.0 && k.partners == 0));
 }
 
 /// A world saved by the build before the markets (snapshot format 2) opens with none, and has them the next year.

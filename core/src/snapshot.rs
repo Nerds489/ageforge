@@ -23,7 +23,7 @@ use crate::grid::Grid;
 use crate::state::State;
 
 /// The layout a snapshot is written in. Raise it with every change to the lists at the foot of this file.
-pub const SNAPSHOT_FORMAT: u32 = 5;
+pub const SNAPSHOT_FORMAT: u32 = 6;
 /// The oldest layout this build still reads.
 pub const MIN_FORMAT: u32 = 1;
 
@@ -426,7 +426,8 @@ snap_structs! {
         open, start, end, lord, lord_name, opener, count
     }
     crate::trade::Market {
-        town, stock, price, demand, norm, supply, sold, bought, from, through, told
+        town, stock, price, demand, norm, supply, sold, bought, from, through, told, sales (since 6 = 0.0), purchases (since 6 = 0.0),
+        shipped (since 6 = 0.0)
     }
     crate::trade::SeaMarket {
         sea, price
@@ -435,7 +436,7 @@ snap_structs! {
         from, to, good, links, sea, loads, value, toll, lost
     }
     crate::trade::RealmTrade {
-        realm, sold, bought, exports, imports, customs, freight, supplied
+        realm, sold, bought, exports, imports, customs, freight, supplied, partners (since 6 = 0)
     }
     crate::trade::Trade {
         markets, seas, lanes, realms, world, want, made, used, moved, spoiled, lost, dropped, value, hist, links, closed,
