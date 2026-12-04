@@ -853,7 +853,7 @@ fn realms_book(st: &State) -> Vec<String> {
     let mut bs: Vec<&(i64, String, String, String, i64, i64, i64)> = st.battles_fought.iter().collect();
     bs.sort_by_key(|b| std::cmp::Reverse(b.6));
     for (y, w, wn, ln, wm, lm, d) in bs.into_iter().take(20) {
-        l.push(format!("- Year {y}: the Battle of {w}: {wn} ({}) against {ln} ({}); {} fell", int(*wm), int(*lm), int(*d)));
+        l.push(format!("- Year {y}: {}: {wn} ({}) against {ln} ({}); {} fell", world::war::clash_name(w, *wm, *lm), int(*wm), int(*lm), int(*d)));
     }
     l.extend(["".into(), "## Famines, plagues, risings, bankruptcies".into(), "".into()]);
     let hard_times = l.len();

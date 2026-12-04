@@ -58,7 +58,8 @@ impl State {
             if y - b.0 > 60 { break; }
             if w == k || l == k {
                 let side = |s: usize, army: &String| if s != NONE { self.realms[s].short.clone() } else { army.clone() };
-                opts.push((format!("the Battle of {}", b.1), format!("the battle of {} in year {}, where {} beat {}{}", b.1, b.0, side(w, &b.2), side(l, &b.3),
+                let name = crate::war::clash_name(&b.1, b.4, b.5);
+                opts.push((name.clone(), format!("{} in year {}, where {} beat {}{}", name.replacen("the Battle", "the battle", 1), b.0, side(w, &b.2), side(l, &b.3),
                     match b.6 { 0 => String::new(), 1 => " and one fell".into(), n => format!(" and {n} fell") }), NONE));
             }
         }
