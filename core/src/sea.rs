@@ -68,8 +68,8 @@ impl State {
             let pw: f64 = ps.iter().map(|&t| self.towns[t].wealth).sum();
             let st = self.realms[k].ship_tier as f64;
             let cost = 40.0 * (1.0 + st);
-            let held = &self.realms[k].held;
-            let timber = if held.iter().any(|&r| matches!(RESOURCES[r].name, "timber" | "ancient wood")) { 1.0 } else { 0.4 };
+            let realm = &self.realms[k];
+            let timber = if realm.has_resource("timber") || realm.has_resource("ancient wood") { 1.0 } else { 0.4 };
             let at_war = self.war[k].iter().any(|&w| w);
             let realm = &mut self.realms[k];
             realm.warships = 0.97 * realm.warships + 0.004 * pw / cost * if at_war { 1.5 } else { 1.0 } * timber;

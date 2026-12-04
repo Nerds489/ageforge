@@ -23,7 +23,7 @@ use crate::grid::Grid;
 use crate::state::State;
 
 /// The layout a snapshot is written in. Raise it with every change to the lists at the foot of this file.
-pub const SNAPSHOT_FORMAT: u32 = 6;
+pub const SNAPSHOT_FORMAT: u32 = 7;
 /// The oldest layout this build still reads.
 pub const MIN_FORMAT: u32 = 1;
 
@@ -482,7 +482,7 @@ snap_structs! {
         defaults, rate, money, trade_val, trade_net, partners, trade_protectionist, last_forced, last_default,
         mint_skill, sector_boost, econ_prev_gdp, goods, market, treasury, soulstones, dragonbone, potions, arms,
         made, court, court_mod, bodyguard, faith, persecuting, mods, parts, scrolls, scroll_power, top_scroll,
-        bound_share, trade_shock, dragons, merchants, blockaded, colonies, discoveries
+        bound_share, trade_shock, dragons, merchants, blockaded, colonies, discoveries, supplied (since 7 = 0)
     }
     crate::people::Court {
         since, grandeur, amen, pos, kind, events

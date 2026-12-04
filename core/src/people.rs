@@ -322,6 +322,7 @@ pub struct Realm {
     pub agreement: f64,
     pub great_works: Vec<String>,
     pub held: Vec<usize>,                   // every resource held
+    pub supplied: u32,                      // a bit for each good its seat was supplied with last year (`trade::RealmTrade::supplied`)
     pub home_land: i32,
     pub known: Vec<i32>,
     pub overlord: usize,
@@ -412,7 +413,7 @@ impl Realm {
             ruler: NONE, house: NONE, regnal: vec![], reigns: vec![], place, extinct: false, growth_mult: 1.0,
             tax_now: 0.06, gold: 50.0, crown_law: 1, tolerant: true, expansionist: false, agenda: "unity",
             agenda_for: NONE, maa: vec![], army_power: 0.0, garrison_bonus: 0.0, aggr: 1.0, reform: 0.0, agreement:
-            1.0, great_works: vec![], held: vec![], home_land: -1, known: vec![], overlord: NONE, vassal_limit: 0.0,
+            1.0, great_works: vec![], held: vec![], supplied: 0, home_land: -1, known: vec![], overlord: NONE, vassal_limit: 0.0,
             domain_limit: 0.0, over_vassals: 0.0, domain_penalty: 0.0, last_stand: false, security: 0.0, realm_tier:
             0, fear_until: 0, corrupt_seats: vec![], done: vec![], great: vec![], tax_relief: 0, regent: NONE,
             taken: 0, lost: 0, civil_wars: 0, physician: false, parent: NONE, founded_year, ended: None,
@@ -425,6 +426,13 @@ impl Realm {
             0.0, made: vec![], court: None, court_mod: 0.0, bodyguard: false, faith: people, persecuting: false,
             mods: vec![], parts: [0.0; 4], scrolls: [0.0; 11], scroll_power: 0.0, top_scroll: 0, bound_share: 0.0,
             trade_shock: 0, dragons: 0, merchants: 6.0, blockaded: 0, colonies: 0, discoveries: vec![] }
+    }
+
+    /// Whether the realm has the named resource to arm, mount or enchant with: a deposit of it on its land, or, for
+    /// a strategic good, its seat supplied with it last year (`goods::supplied_with`). Until rules 12 only the
+    /// deposit counted, so a realm with no iron could never make Steel however much iron its markets bought.
+    pub fn has_resource(&self, name: &str) -> bool {
+        self.held.iter().any(|&r| RESOURCES[r].name == name) || crate::goods::supplied_with(self.supplied, name)
     }
 
     pub fn modv(&self, key: &str, year: i64) -> f64 {

@@ -173,8 +173,8 @@ impl State {
                 realm.gold += MAA[realm.maa[j].0].2 * 8.0;
                 if realm.maa[j].1 == 0 { realm.maa.remove(j); }
             }
-            let held = realm.held.clone();
-            let has = |name: &str| held.iter().any(|&r| RESOURCES[r].name == name);
+            // mounts and crystals from the realm's own land or its seat's market (rules 12)
+            let has = |name: &str| realm.has_resource(name);
             let people = realm.people;
             let mut avail: Vec<&str> = avail_all.iter().map(|&m| if m == "culture" { CULTURE_UNIT[people] } else { m })
                 .filter(|&m| (!CAVALRY.contains(&m) || has("horses") || has("war beasts")) && (m != "War Mages" || has("mana crystals"))

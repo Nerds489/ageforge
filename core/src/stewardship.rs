@@ -97,7 +97,8 @@ impl State {
         while self.truce.len() < n { self.truce.push(vec![0; n]); }
     }
 
-    /// Which luxury and strategic deposits each realm holds this year (resources.realm_resources).
+    /// Which luxury and strategic deposits each realm holds this year (resources.realm_resources), and which goods
+    /// its seat was supplied with (`Realm.supplied`, read through `Realm::has_resource`).
     pub fn realm_resources(&mut self) {
         let mut held: Vec<Vec<usize>> = vec![vec![]; self.realms.len()];
         for i in 0..self.map.h * self.map.w {
@@ -110,6 +111,9 @@ impl State {
         for (k, h) in held.into_iter().enumerate() {
             self.realms[k].goods = h.iter().copied().filter(|&r| matches!(RESOURCES[r].kind, "luxury" | "strategic")).collect();
             self.realms[k].held = h;
+            // and what its seat's market met: last year's, since this year's markets run after (`goods_year`). A realm
+            // with no town has no seat and no market, and is supplied with nothing.
+            self.realms[k].supplied = self.realm_trade(k).map_or(0, |r| r.supplied);
         }
     }
 

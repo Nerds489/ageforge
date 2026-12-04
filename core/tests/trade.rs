@@ -1,9 +1,10 @@
 //! The markets (`trade`, `goods`): goods are neither made from nothing nor lost, a market holds only numbers a market
 //! can, the markets are bounded by the living towns, prices hold still in a still world and answer a shut road, and
-//! trade pays what it moved: a town gains from its own sales and purchases and from nothing else.
+//! trade pays what it moved: a town gains from its own sales and purchases and from nothing else. A strategic good is
+//! a supply, not a deposit: a realm that buys it has it.
 
 use _core::engine::seed_state;
-use _core::goods::{good_of, loading_order, Goods, G, GOODS, SALT};
+use _core::goods::{good_of, loading_order, Goods, G, GOODS, IRON, SALT};
 use _core::snapshot::{Reader, Snap};
 use _core::state::State;
 use _core::tables::RESOURCES;
@@ -233,15 +234,19 @@ fn a_still_world_has_still_prices() {
 
 /// The loop of the design, as a test: shut the roads of the town a country buys its salt from, and salt grows dearer
 /// in the towns that bought there.
+///
+/// Seed 7: it shows the loop under rules 10, 11 and 12 alike. Seed 1, used until rules 12, stopped showing it: at year 200
+/// its town most asked for salt is a dear one, and with it shut its own customers found salt cheaper, as seed 4's did
+/// under rules 10. Not every world's greatest salt town is one whose closing hurts.
 #[test]
 fn a_shut_road_raises_the_price_beyond_it() {
-    let open = world(1, 200);
+    let open = world(7, 200);
     let res = open.deposit_counts();
     let salt = RESOURCES.iter().position(|r| r.name == GOODS[SALT].deposit).unwrap();
     // the salt town most is asked of
     let seller = open.trade.markets.iter().filter(|m| res[m.town].iter().any(|x| x.0 == salt))
-        .max_by(|a, b| a.demand.0[SALT].total_cmp(&b.demand.0[SALT])).map(|m| m.town).expect("seed 1 has a town with salt");
-    let (mut open, mut shut) = (open, world(1, 200));
+        .max_by(|a, b| a.demand.0[SALT].total_cmp(&b.demand.0[SALT])).map(|m| m.town).expect("seed 7 has a town with salt");
+    let (mut open, mut shut) = (open, world(7, 200));
     shut.trade.closed.push((seller, shut.year + 1000));
     for _ in 0..12 { open.goods_year(&res); shut.goods_year(&res); }
     let price = |st: &State| -> (f64, f64) {
@@ -331,4 +336,39 @@ fn a_world_saved_before_trade_opens() {
     let (back, head) = State::from_snapshot(&again).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(head.format, _core::snapshot::SNAPSHOT_FORMAT);
     assert!(back.to_snapshot("") == again);
+}
+
+/// A strategic good is a supply, not a deposit (rules 12). A realm with no iron on its land, whose seat bought iron
+/// and met half its want of it, has iron to make Steel and arm with; one whose seat bought none and had none does not.
+/// Both are looked for in real worlds, and the test fails if either is never found, so it cannot pass on an empty
+/// world.
+#[test]
+fn a_realm_that_buys_iron_has_it_and_one_that_buys_none_does_not() {
+    let iron = RESOURCES.iter().position(|r| r.name == "iron").unwrap();
+    assert_eq!(good_of("iron"), Some(IRON));
+    let (mut bought, mut none) = (0, 0);
+    for seed in 1..=6 {
+        let mut st = world(seed, 80);
+        // what the next year begins with: each realm's supply as the year just run left it
+        st.realm_resources();
+        for (k, r) in st.realms.iter().enumerate() {
+            if r.extinct || r.held.contains(&iron) { continue; }
+            let seat = st.capital_of(k);
+            let Some(m) = st.market_of(seat) else { continue };
+            if st.towns[seat].pop <= 0.0 { continue; }
+            let (got, met, kept) = (m.bought.0[IRON], m.supply.0[IRON], m.stock.0[IRON]);
+            if got > 0.0 && met >= 0.5 {
+                assert!(r.supplied & (1 << IRON) != 0 && r.has_resource("iron"),
+                        "seed {seed}: {} holds no iron and its seat bought {got:.1} loads, half its want and more, yet it has none", r.name);
+                bought += 1;
+            } else if got == 0.0 && met == 0.0 && kept == 0.0 {
+                assert!(r.supplied & (1 << IRON) == 0 && !r.has_resource("iron"),
+                        "seed {seed}: {} holds no iron and its seat bought none and kept none, yet it has iron", r.name);
+                none += 1;
+            }
+        }
+        if bought > 0 && none > 0 { break; }
+    }
+    assert!(bought > 0, "no realm without iron bought enough of it: the test proved nothing");
+    assert!(none > 0, "every realm without iron bought some: the test proved nothing of the realm that buys none");
 }

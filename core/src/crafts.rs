@@ -86,10 +86,11 @@ impl State {
         let k = self.chars[smith].realm;
         let sk = self.skill_val(&self.chars[smith], skill_ix("Smithing"));
         let mat_cap = self.cultures[self.chars[smith].people].best("material", 1.0) as usize;
-        let held = &self.realms[k].held;
+        // the metal is the realm's own or bought in: a seat supplied with iron makes Steel without a mine (rules 12)
+        let realm = &self.realms[k];
         let ok = |i: usize| match NEEDS_MATERIAL.iter().find(|x| x.0 == i) {
             None => true,
-            Some(&(_, need)) => held.iter().any(|&r| RESOURCES[r].name == need) || (need == "dragonbone fossils" && self.realms[k].dragonbone > 0),
+            Some(&(_, need)) => realm.has_resource(need) || (need == "dragonbone fossils" && realm.dragonbone > 0),
         };
         let mut avail: Vec<usize> = (0..MATERIALS.len()).filter(|&i| sk >= MATERIALS[i].1 && i <= mat_cap && ok(i)).collect();
         if avail.is_empty() { avail.push(0); }
