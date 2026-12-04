@@ -5,8 +5,10 @@
 use regex::Regex;
 use std::sync::OnceLock;
 
-pub const CATEGORIES: [&str; 16] = ["god", "war", "politics", "economy", "people", "lives", "culture", "heart", "magic", "monsters", "heroes",
-                                     "sea", "faith", "crime", "nature", "misc"];
+/// The chronicle's own kinds (`prose::KINDS`). "trade", the markets' lines, is told by the Rust engine only, so no rule
+/// below files a line under it and `realm_of_ages/events.py` does not list it.
+pub const CATEGORIES: [&str; 17] = ["god", "war", "politics", "economy", "people", "lives", "culture", "heart", "magic", "monsters", "heroes",
+                                     "sea", "faith", "crime", "nature", "misc", "trade"];
 
 const RULES: [(&str, &str); 17] = [
     ("god", r"\*\*god\b|\bby the gods' hand\b|\bdivine\b"),

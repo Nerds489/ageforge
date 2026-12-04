@@ -324,6 +324,8 @@ impl State {
         self.recent_decl.push((key, y));
         let text = if joined { format!("{} of {} joins the fight against {}{cause}.", self.who(r), self.realms[a].name, self.realms[b].name) }
                    else { format!("**War.** {} of {} declares war on {}{cause}.", self.who(r), self.realms[a].name, self.realms[b].name) };
+        // the busy roads between the two that the war shuts (`criers.rs`)
+        let text = text + &self.roads_cut(a, b);
         self.say("war", text, joined);
         self.raise_for_war(a, b);
         for t in 0..self.realms.len() {

@@ -5,8 +5,9 @@
 //! either generator. What it sold is then paid out by others: the towns' trade gain, how busy each town is and the
 //! realms' books and customs (`stewardship.rs` `trade_year`), the ports' wealth from what they shipped (`sea.rs`
 //! `fleets_year`), and the merchants' and towns' share of the dealers' tenth (`crafts.rs` `specialists_year`). The
-//! food a town bought is eaten and the food it sold leaves its table (`economy.rs` `town_year`). No price is read
-//! outside this module yet: each further effect is a later change of the rules, judged on its own.
+//! food a town bought is eaten and the food it sold leaves its table (`economy.rs` `town_year`). A price is read
+//! outside this module only by the criers, for the chronicle's words (`criers.rs`): each further effect is a later
+//! change of the rules, judged on its own.
 //!
 //! **The rule: the short town sends for the good.** Once a year word travels the links of what each good would
 //! cost landed (the seller's asking price, the carriage, the tolls, the risk of the way, and a tenth at each link
@@ -77,6 +78,23 @@ pub const PURSE: f64 = 2700.0;
 /// port also lives on the crews, the yards and the chandlers that a cargo keeps at work. It replaced the old rule of
 /// so much a ship for each realm at peace with a port.
 pub const PORT_PAY: f64 = 4600.0;
+/// What the markets' year leaves for the criers (`criers.rs`): what the market knew only while it ran.
+#[derive(Clone, Debug, Default)]
+pub struct Heard {
+    /// Each purchase of the year: the buyer (an index into the markets), the good, the seller town, the first town
+    /// on the way from the buyer's side (`NONE` where it leaves by the buyer's quay), and whether it crossed a sea.
+    pub ways: Vec<(u32, u8, usize, usize, bool)>,
+    /// For each market, the realm whose host besieges its town, if one does.
+    pub siege: Vec<Option<usize>>,
+    /// Each realm that held a town last year, and the goods its seat was supplied with (`RealmTrade.supplied`).
+    pub supplied: Vec<(usize, u32)>,
+    /// Sales over more than `criers::FAR` links: the seller and the buyer (indices into the markets), the good, the
+    /// links, the first sea crossed (`Map.sea_of`, or -1), and the loads.
+    pub far: Vec<(u32, u8, u32, u8, i32, f64)>,
+    /// For each market, a bit for each good it made this year.
+    pub makes: Vec<u32>,
+}
+
 /// A town offers as food what it holds above this many years of its need.
 const FED: f64 = 1.06;
 
@@ -105,8 +123,17 @@ pub struct Market {
     pub purchases: f64,
     /// Gold: the carriage of what its quay sent out or took in this year, and of the sea crossing of what it landed.
     pub shipped: f64,
-    /// The year a price of this town was last told in the chronicle (nothing is told yet).
+    /// The year a price of this town was last told in the chronicle (`criers.rs`): a town's prices are told once in
+    /// twenty years at most.
     pub told: i64,
+    /// For each good, the way the town last bought it: the seller, the first town on the way from the buyer's side
+    /// (`NONE` where the way leaves by its own quay), and the year. Kept until it buys by another way, so a price that
+    /// rises can be told with its cause (`criers.rs`); empty in a world saved before rules 14.
+    pub way: Vec<(usize, usize, i64)>,
+    /// A bit for each good whose last way crossed a sea.
+    pub by_sea: u32,
+    /// A bit for each good the chronicle has told this town to sell far away: a new source is told once, ever.
+    pub far: u32,
 }
 
 /// A sea is a place the word of prices passes through, with a price and no stock.
@@ -129,6 +156,9 @@ pub struct Lane {
     pub toll: f64,
     /// The share lost on the way to pirates and the wild.
     pub lost: f64,
+    /// The towns along the way, from the seller to the buyer, with `NONE` where it crosses the sea: what a war or a
+    /// blockade that shuts it is told to cut (`criers.rs`).
+    pub way: Vec<usize>,
 }
 
 /// What a realm's towns sold and bought this year.
@@ -180,8 +210,15 @@ pub struct Trade {
     pub links: [u32; 4],
     /// Towns whose roads and quays are shut until a year (an act of the gods; none is offered yet).
     pub closed: Vec<(usize, i64)>,
+    /// The dearths at the realms' seats: (realm, good, the year it began, the year it was told or nought). One begins
+    /// when a seat meets under a quarter of its want of a strategic good the year after its realm was supplied with it;
+    /// it is dropped if the seat is supplied again before it is told, and kept thirty years once told (`criers.rs`).
+    pub dearths: Vec<(usize, u8, i64, i64)>,
     /// Set, the market sleeps: `goods_year` does nothing. Not part of the world (tests and timings use it).
     pub asleep: bool,
+    /// Set, the criers say nothing and remember nothing (`criers.rs`). Not part of the world: the tests use it to show
+    /// that what the markets tell changes nothing else.
+    pub quiet: bool,
     /// The seas and which of them touch. The map never changes, so it is found once and never written.
     pub chart: Option<Chart>,
     /// The lie of the living towns, kept until one is founded or falls. Never written.
@@ -225,6 +262,8 @@ pub struct Routes {
     pub seas: Vec<i32>,
     /// Sorted: roads by their two places, then quays, then sea lanes.
     pub links: Vec<Link>,
+    /// For each town under siege, the realm whose host besieges it (`NONE` for a rising's host).
+    pub siege: Vec<Option<usize>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -351,6 +390,7 @@ fn routes_on(st: &State, chart: &Chart, lie: &Lie) -> Routes {
     let (coin, sails, far) = (of(&coined), of(&sailing), of(&faring));
     // towns under siege, and towns the gods have shut
     let mut shut = vec![false; nt];
+    let mut siege: Vec<Option<usize>> = vec![None; nt];
     // (a late world keeps hundreds of hosts before walls, so a host asks the cells about it which town stands
     // there, and not every town how far it is: the nearest within two and a half cells, as it was)
     let mut by_cell: Vec<(usize, usize)> = vec![];
@@ -370,7 +410,7 @@ fn routes_on(st: &State, chart: &Chart, lie: &Lie) -> Routes {
                 }
             }
         }
-        if let Some((_, i)) = near { shut[i] = true; }
+        if let Some((_, i)) = near { shut[i] = true; siege[i].get_or_insert(a.realm); }
     }
     for &(t, until) in &st.trade.closed { if until >= y { if let Ok(i) = towns.binary_search(&t) { shut[i] = true; } } }
     let shock: Vec<bool> = st.realms.iter().map(|k| k.trade_shock > y).collect();
@@ -432,7 +472,7 @@ fn routes_on(st: &State, chart: &Chart, lie: &Lie) -> Routes {
         let sailed = deep[a as usize] || deep[b as usize];
         links.push(Link { a: nt as u32 + a, b: nt as u32 + b, way: Way::Sea, open: sailed, idle: !sailed, carriage: SEA_COST * d, toll: [0.0, 0.0], risk: 0.0, room: f64::MAX });
     }
-    Routes { towns: towns.clone(), seas: chart.seas.clone(), links }
+    Routes { towns: towns.clone(), seas: chart.seas.clone(), links, siege }
 }
 
 impl State {
@@ -681,6 +721,8 @@ impl State {
         // 6 to 8. the year's end: keep, price, and the books
         let nk = self.realms.len();
         let mut slot = vec![NO; nk];
+        // what each realm's seat was supplied with last year, for the criers
+        let supplied: Vec<(usize, u32)> = tr.realms.iter().map(|r| (r.realm, r.supplied)).collect();
         tr.realms.clear();
         for &t in &rt.towns {
             let k = self.towns[t].realm;
@@ -693,6 +735,7 @@ impl State {
         }
         let mut sales: Vec<(f64, u32, u8)> = vec![];
         let mut pairs: Vec<(u32, u32)> = vec![];
+        let mut heard = Heard { supplied, siege: rt.siege.clone(), ..Default::default() };
         let mut value = 0.0;
         let node_realm = |i: usize| self.towns[rt.towns[i]].realm;
         for g in 0..G {
@@ -724,10 +767,13 @@ impl State {
                 // the way back from the buyer: at each link the load entered `cur`. What a ship earns on a quay goes
                 // to that port, and what it earns at sea to the port it lands at (the last town passed on the way back)
                 let (mut cur, mut carrier, mut port) = (i, kb, i);
+                let (mut via, mut sea) = (None, -1);
                 for &e in &w.path[at * HOPS..at * HOPS + w.len[at] as usize] {
                     let e = e as usize;
                     let l = open[e];
                     let other = if la[e] as usize == cur { lb[e] as usize } else { la[e] as usize };
+                    via.get_or_insert(if other < nt { rt.towns[other] } else { NONE });
+                    if other >= nt && sea < 0 { sea = rt.seas[other - nt]; }
                     let fare = l.carriage * d.bulk * x;
                     if cur < nt {
                         carrier = node_realm(cur);
@@ -744,8 +790,11 @@ impl State {
                     cur = other;
                 }
                 sales.push((worth, at as u32, g as u8));
+                heard.ways.push((i as u32, g as u8, rt.towns[s], via.unwrap_or(NONE), sea >= 0));
+                if w.len[at] as usize > crate::criers::FAR { heard.far.push((s as u32, g as u8, i as u32, w.len[at], sea, x)); }
             }
         }
+        heard.makes = (0..nt).map(|i| (0..G).filter(|&g| w.make[g * nt + i] > 0.0).fold(0u32, |b, g| b | 1 << g)).collect();
         // each realm's partners: the other realms its towns sold to or bought from
         pairs.sort_unstable();
         pairs.dedup();
@@ -759,14 +808,17 @@ impl State {
             let (at, g) = (at as usize, g as usize);
             let i = at - g * nt;
             let (mut cur, mut sea, mut toll) = (i, -1, 0.0);
+            let mut way = vec![rt.towns[i]];
             for &e in &w.path[at * HOPS..at * HOPS + w.len[at] as usize] {
                 let e = e as usize;
                 let other = if la[e] as usize == cur { lb[e] as usize } else { la[e] as usize };
                 if cur < nt { toll += open[e].toll[if la[e] as usize == cur { 0 } else { 1 }] * worth; }
                 if other >= nt && sea < 0 { sea = rt.seas[other - nt]; }
+                if other < nt { way.push(rt.towns[other]); } else if way.last() != Some(&NONE) { way.push(NONE); }
                 cur = other;
             }
-            tr.lanes.push(Lane { from: rt.towns[w.seller[at] as usize], to: rt.towns[i], good: g as u8, links: w.len[at], sea, loads: w.bought[at], value: worth, toll, lost: 1.0 - w.kept[at] });
+            way.reverse();
+            tr.lanes.push(Lane { from: rt.towns[w.seller[at] as usize], to: rt.towns[i], good: g as u8, links: w.len[at], sea, loads: w.bought[at], value: worth, toll, lost: 1.0 - w.kept[at], way });
         }
         // each market: what is asked of it, its price, what spoils
         let (mut people, mut world, mut wanted) = ([0.0f64; G], [0.0f64; G], [0.0f64; G]);
@@ -821,6 +873,9 @@ impl State {
         tr.links = [count(Way::Road), count(Way::Quay), count(Way::Sea), rt.links.iter().filter(|l| !l.open && !l.idle).count() as u32];
         tr.work = w;
         self.trade = tr;
+        // 10. news: what the year's markets give the chronicle to tell. It reads what is above and writes only the
+        // chronicle and the markets' memory of what was told
+        self.cry(heard);
     }
 
     /// The great markets' grain (`economy.rs` `great_markets`) into the year's books, as `(seller, market town, loads)`:

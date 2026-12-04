@@ -41,7 +41,7 @@ fn cat_color(c: &str) -> Color {
         "god" => Color::Magenta, "war" => Color::Red, "politics" => Color::Yellow, "economy" => Color::Green, "people" => Color::Cyan,
         "lives" => Color::White, "culture" => Color::LightBlue, "heart" => Color::LightMagenta, "magic" => Color::Rgb(190, 120, 255),
         "monsters" => Color::LightRed, "heroes" => Color::LightYellow, "sea" => Color::Blue, "faith" => Color::LightCyan,
-        "crime" => Color::Rgb(180, 180, 180), "nature" => Color::LightGreen, _ => Color::Rgb(128, 128, 128),
+        "crime" => Color::Rgb(180, 180, 180), "nature" => Color::LightGreen, "trade" => Color::Rgb(205, 170, 90), _ => Color::Rgb(128, 128, 128),
     }
 }
 
