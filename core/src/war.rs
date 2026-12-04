@@ -281,7 +281,9 @@ impl State {
         }
         let target = self.nearest_duchy(k, o)?;
         if rk.faith != ro.faith && (!rk.tolerant || self.religions[rk.faith].has("holy war")) { return Some(("holy war".into(), Some(target), false, NONE)); }
-        let lacks: Vec<usize> = ro.held.iter().copied().filter(|&x| RESOURCES[x].kind == "strategic" && !rk.held.contains(&x)).collect();
+        // a realm marches for what it can neither dig nor buy: until rules 12 it marched whenever the other held a
+        // strategic deposit it lacked, though its markets bought all it wanted
+        let lacks: Vec<usize> = ro.held.iter().copied().filter(|&x| RESOURCES[x].kind == "strategic" && !rk.has_resource(RESOURCES[x].name)).collect();
         if let Some(&want) = lacks.first() {
             let rd = self.alive_towns_of(o).into_iter().find(|&t| {
                 let p = self.towns[t].pos;

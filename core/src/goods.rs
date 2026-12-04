@@ -142,5 +142,13 @@ pub fn loading_order() -> [usize; G] {
     o
 }
 
-/// A bit for each good: the goods a realm cannot arm, mount or enchant without (`trade::RealmTrade::supplied`).
+/// The goods a realm cannot arm, mount or enchant without: those a supply stands in for a deposit of
+/// (`supplied_with`).
 pub fn strategic(g: usize) -> bool { matches!(GOODS[g].class, Class::Strategic) || g == MANA_CRYSTALS || g == TIMBER || g == DRAGONBONE }
+
+/// Whether a supply mask (`Realm.supplied`, a bit for each good) stands in for a deposit of the named resource. Only a
+/// strategic good does: gold and silver are no good, a sacred grove yields herbs and ancient wood is a material, so
+/// those are held or not, as before rules 12.
+pub fn supplied_with(supplied: u32, resource: &str) -> bool {
+    good_of(resource).is_some_and(|g| strategic(g) && supplied & (1 << g) != 0)
+}

@@ -304,6 +304,70 @@ kept and told as at least one man, where its count once rounded to none, and the
 rounded to the nearest man, as the chronicle tells it (it once kept it cut down). The world's counts at seed 3 are unchanged;
 only its fingerprint moves, because the chronicle's words did. `tests/battles.rs` holds both kinds apart.
 
+### Strategic goods are a supply (rules 12, 0.12.0)
+
+Measured against rules 10; rules 11 changed only the words of small battles, so its worlds grow as rules 10's do.
+
+**A realm had a strategic good only if it held the deposit.** Steel and Silversteel wanted iron on the realm's land,
+cavalry horses or war beasts, War Mages mana crystals, and a navy built at full pace only with timber of its own,
+however much of each its markets bought. And a realm declared a resource war on a neighbour for the first strategic
+deposit the neighbour held and it lacked, bought in or not. Twelve seeds at year 300 under rules 10: in a mean year
+5.9 realms had a seat supplied with iron and no iron of their own (8.3 held it), 5.2 horses (12.1), 6.0 war beasts
+(9.7), 3.6 timber (14.1).
+
+**Now a supply counts as a deposit** (`Realm::has_resource`):
+- `realm_resources` copies `Realm.supplied` from the markets beside `Realm.held`: a bit for each good whose want at
+  the realm's seat was half met last year, or of which it holds a year in store (`RealmTrade.supplied`, kept since the
+  markets were built). Last year's, since the year's markets run after it; a realm with no town has none.
+- Only a strategic good stands in for its deposit (`goods::strategic`: iron, horses, war beasts, brightsilver,
+  adamantine ore, mana crystals, timber, dragonbone). Gold and silver are no good, a sacred grove yields herbs and
+  ancient wood is a material, so those are held or not as before.
+- `craft` (`NEEDS_MATERIAL`), the regiments `civics_year` may raise, and the timber `fleets_year` builds with ask
+  `has_resource`: held or supplied. Dragonbone still needs the crown's own bones as well, so its supply changes
+  nothing there.
+- `cb_against`: a realm marches for a strategic deposit it neither holds nor is supplied with. One that buys its iron
+  no longer marches for it; one cut off from its sellers does.
+- Snapshot format 7: `Realm.supplied (since 7 = 0)`. A world saved before it reopens with none, and has its supply
+  again at the start of its next year, before anything reads it.
+- Left for later steps: `labour_year`'s mine and craft jobs (`MATERIAL`, `MINERAL`) count the town's own worked cells,
+  which no purchase digs, and the housing factor's timber and stone is the materials step.
+
+**What moved.** Twelve seeds at 300 years, medians, rules 10 then 12, with in brackets the same twelve under two
+harmless nudges (one town's people a part in a billion more, another's a part in a billion less), which moved every
+seed:
+
+| Measure | Rules 10 | Rules 11 |
+|---|---|---|
+| Crafts in Steel or a finer metal, a world | 2,725 (3,380; 2,273) | 4,954 (4,863; 4,238) |
+| Masterworks, a world | 1 (0; 0) | 2 (2; 0.5) |
+| Wars a century | 265 (268; 253) | 265 (270; 260) |
+| Resource wars a century | 108 (108; 110) | 103 (101; 105) |
+| Resource wars in 300 years for horses, a world | 66 (71; 71) | 53 (58; 56) |
+| for war beasts | 51 (51; 52) | 44 (49; 47) |
+| for iron | 36 (32; 34) | 26 (32; 30) |
+| for mana crystals | 21 (23; 24) | 29 (28; 26) |
+| for ancient wood | 14 (16; 14) | 23 (17; 19) |
+| Growth, % a year | 0.484 (0.496; 0.474) | 0.449 (0.494; 0.507) |
+| Food per head | 1.035 (1.034; 1.034) | 1.015 (1.035; 1.024) |
+| Clergy, % of people | 1.16 (1.22; 1.21) | 1.26 (1.24; 1.21) |
+| People in towns over 10,000, % | 6.8 (4.4; 5.1) | 5.5 (5.7; 6.6) |
+
+Crafts in the gated metals rise by half and more, outside the nudges. The four bands stay inside what the nudges
+move among themselves. Wars do not fall: the cause a realm names is a reason found for a war already decided, so a
+realm that no longer lacks iron names the next deposit it lacks (mana crystals, ancient wood, gold). Taking every
+deposit that is not a strategic good out of the causes as well (no wars for gold, silver, groves or ancient wood) was
+tried and dropped: resource wars fell to 88 and 92 a century and wars a century stayed at 266 and 274. Regiments are
+too rare by year 300 to read: cavalry 0.005 a year in all realms under rules 10 and 0.06 under 12, War Mages none in
+either. At 1,000 years (twelve seeds, one nudge each): gated crafts 35,244 and 37,978 then 46,276 and 49,108;
+cavalry 0.39 and 0.49 then 0.57 and 0.41; masterworks 2,593 and 3,983 then 2,823 and 3,620; wars a century 287 and
+368 then 247 and 265, whose spread is too wide for two runs a side to say. War Mages are still none: their gate is
+the court mage's tier, not the crystals. `tests/trade.rs` finds, in real worlds, a realm with no iron whose seat bought
+enough of it and has iron, and one whose seat bought none and has none.
+
+The golden world (seed 3, 40 years at 120 x 68) and its books are the same bytes with and without this rule: in that small world
+no answer the new gates give changes anything it records in forty years. Both are stored again under the new version;
+seed 3 at 480 x 270 parts from rules 10 before year 40.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.
@@ -364,8 +428,8 @@ Systems added after the port live only in the Rust world; the Python engine has 
   of the way to the year's each year. **The markets are dark:** they are called from `town_year` after the realm's
   carts and before the towns eat, they draw no random number and they write only `State.trade`, so the golden
   fingerprint did not move and the rules version did not rise. Each effect on the world is a rules version of its
-  own: money came first (rules 10, above); strategic supply, food, comforts, coin, the chronicle, leagues and plague
-  along the lanes are to follow.
+  own: money came first (rules 10, above), then strategic supply (rules 12); food, comforts, coin, the chronicle,
+  leagues and plague along the lanes are to follow.
   Trade is built in Rust only, by the operator's decision of 3 December 2026: the Python twin has no markets and
   is not to be given them, so the reference check has nothing to set these beside.
 
