@@ -206,8 +206,8 @@ impl State {
     }
 
     /// What a realm long gone was still said to be to the standing: a mother realm, an overlord, an ally. Its place on
-    /// the roll can then be taken (`free_realm`). A town it occupied when it ended is occupied still, and holds the
-    /// place: occupation ends by a peace and by nothing else, and that rule is not this file's to change.
+    /// the roll can then be taken (`free_realm`). A town it occupied is free of it from the year it ended
+    /// (`war::lift_occupations`, rules 9), so an occupation no longer holds a gone realm's place.
     fn forget_ties(&mut self) {
         let before = self.year - self.memory_years;
         let gone: Vec<bool> = self.realms.iter().map(|k| k.extinct && k.ended.is_some_and(|e| e < before)).collect();
