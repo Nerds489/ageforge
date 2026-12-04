@@ -858,6 +858,18 @@ impl State {
                     continue;
                 }
                 if a.rebel && self.realms[a.rebel_of].extinct { self.armies[ai].men = 0.0; continue; }
+                // A rising is of its town and its day. When the town has fallen, or its rising is over (thirty years
+                // on, `moods_year`), the host goes home and no one is hanged for it. Until rules 8 a rising with no seat
+                // left to march on stood in the field for ever: a thousand of them by year 4,000, each holding the siege
+                // it last sat, shutting that town's roads, and keeping its realm's own host from going home.
+                if a.rebel && (a.home == NONE || !self.towns[a.home].alive || self.towns[a.home].rising.is_none()) {
+                    let how = if a.home != NONE && self.towns[a.home].alive { "its anger is spent, and its men go home" } else { "its town is gone, and its men scatter" };
+                    let text = format!("{} disbands: {how}.", cap1(&a.name));
+                    self.armies[ai].men = 0.0;
+                    self.armies[ai].done = true;
+                    self.say("people", text, true);
+                    continue;
+                }
                 let Some((kind, obj)) = self.pick_target(ai) else { continue };
                 let dest = if kind == 0 { self.armies[obj].pos } else { self.towns[obj].pos };
                 if dist(dest, self.armies[ai].pos) > 2.0 { let p = self.step_toward(self.armies[ai].pos, dest, SPEED); self.armies[ai].pos = p; }
