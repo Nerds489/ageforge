@@ -28,11 +28,11 @@ impl State {
             ("year", self.year as f64),
             ("population", standing().map(|t| t.pop).sum()),
             ("towns", n(standing().count())),
-            ("towns_founded", n(self.towns.len())),
+            ("towns_founded", n(self.towns.len()) + self.forgotten.of("towns") as f64),
             ("largest_town", standing().map(|t| t.pop).fold(0.0, f64::max)),
             ("town_wealth", standing().map(|t| t.wealth.max(0.0)).sum()),
             ("realms", n(realms().count())),
-            ("realms_founded", n(self.realms.len())),
+            ("realms_founded", n(self.realms.len()) + self.forgotten.of("realms") as f64),
             ("realm_gold", realms().map(|k| k.gold.max(0.0)).sum()),
             ("realm_debtors", n(realms().filter(|k| k.gold < 0.0).count())),
             ("people_alive", n(living().count())),
@@ -42,29 +42,29 @@ impl State {
             ("highest_level", living().map(|c| c.level as f64).fold(0.0, f64::max)),
             ("houses", n(self.houses.len())),
             ("houses_with_minds", n(self.houses.iter().filter(|h| h.mind.is_some()).count())),
-            ("wars_declared", n(self.war_log.len())),
+            ("wars_declared", n(self.war_log.len()) + self.forgotten.of("wars") as f64),
             ("wars_open", n(self.wars.len())),
-            ("battles", n(self.battles_fought.len())),
+            ("battles", n(self.battles_fought.len()) + self.forgotten.of("battles") as f64),
             ("sieges_won", self.sieges_won as f64),
-            ("naval_battles", n(self.naval_battles.len())),
-            ("risings", n(self.risings.len())),
-            ("bankruptcies", n(self.bankruptcies.len())),
-            ("famines", n(self.famines.len())),
+            ("naval_battles", n(self.naval_battles.len()) + self.forgotten.of("naval battles") as f64),
+            ("risings", n(self.risings.len()) + self.forgotten.of("risings") as f64),
+            ("bankruptcies", n(self.bankruptcies.len()) + self.forgotten.of("bankruptcies") as f64),
+            ("famines", n(self.famines.len()) + self.forgotten.of("famines") as f64),
             ("epidemics", n(self.epidemics.len())),
-            ("calamities", n(self.calamity_log.len())),
+            ("calamities", n(self.calamity_log.len()) + self.forgotten.of("calamities") as f64),
             ("monsters_alive", n(self.monsters.iter().filter(|m| m.alive).count())),
             ("monsters_ever", n(self.monsters.len())),
             ("monsters_slain", self.slain as f64),
-            ("dungeon_delves", n(self.dungeon_log.len())),
+            ("dungeon_delves", n(self.dungeon_log.len()) + self.forgotten.of("delves") as f64),
             ("items", n(self.items.len())),
             ("works", n(self.works.len())),
-            ("myths", n(self.myths.len())),
+            ("myths", n(self.myths.len()) + self.forgotten.of("myths") as f64),
             ("religions", n(self.religions.len())),
             ("pirates", n(self.pirates.len())),
             ("havens", n(self.havens.len())),
             ("world_tier", self.world_tier as f64),
             ("mined", self.mined),
-            ("chronicle_entries", n(self.log.len())),
+            ("chronicle_entries", n(self.log.len()) + self.forgotten.entries as f64),
             // the markets (`trade`): this year's, since they keep no running totals
             ("markets", n(self.trade.markets.len())),
             ("trade_links", (self.trade.links[0] + self.trade.links[1] + self.trade.links[2]) as f64),
@@ -80,9 +80,10 @@ impl State {
         for kind in &self.log_kind {
             if let Some(e) = events.iter_mut().find(|e| e.0 == *kind) { e.1 += 1; }
         }
+        for (e, n) in events.iter_mut().zip(&self.forgotten.kinds) { e.1 += n; }
         let major = self.log.iter().filter(|e| !e.1).count() as u64;
-        events.push(("major", major));
-        events.push(("minor", self.log.len() as u64 - major));
+        events.push(("major", major + self.forgotten.entries - self.forgotten.minor));
+        events.push(("minor", self.log.len() as u64 - major + self.forgotten.minor));
         Metrics { numbers, events }
     }
 }

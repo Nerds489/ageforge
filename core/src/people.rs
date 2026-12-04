@@ -267,6 +267,8 @@ pub struct Town {
     pub seat_grain: f64,
     /// What its land would have given this year with hands enough to work all of it; `food_prod` is what was reaped.
     pub land_food: f64,
+    /// The year it fell; 0 while it stands.
+    pub fell: i64,
 }
 
 pub struct Epidemic {
@@ -717,4 +719,31 @@ pub fn pick_class(rng: &mut Pcg64, people: usize, talent: f64, exclude: &[usize]
 pub fn xp_needed(level: u32) -> f64 {
     let l = level as f64;
     10.0 * l.powf(1.2) * (1.0 + (l - 25.0).max(0.0) / 5.0).powi(2)
+}
+
+/// What someone forgotten reads as: no one, long dead, of no house.
+impl crate::roll::Shade for Character {
+    fn shade() -> Self {
+        Character {
+            id: NONE, name: "one long forgotten".into(), people: 0, realm: 0, female: false, born: 0, house: NONE, father: NONE, mother: NONE, spouse: NONE, children: vec![],
+            genetic: vec![], latent: vec![], personality: vec![], attrs: [0.0; 6], prowess: 0.0, talent: 0.0, life: 60.0, classes: vec![], level: 1, xp: 0.0,
+            hp: 0.0, renown: 0.0, branch: vec![], capstones: vec![], attributes: [0.0; 8], skills: vec![0.0; crate::tables::SKILLS.len()], legacy: vec![], legitimacy: None,
+            tyranny: 0.0, regnal: None, ruled: None, gift: None, religion: NONE, hero: false, undead: false, built: 0,
+            disgraced_until: 0, titles: vec![], memories: vec![], deeds: vec![], perks: vec![], skill_progress: [0.0; 8],
+            battle_arts: 0, lost_art: false, custom: false, concord: false, health: 5.0, epithet: None, duchies: vec![], op_bias: None, view_noise: None, profession: None, lordships: vec![], happy: 0.0, relations: vec![], rival_ruler: NONE, hooks: vec![], rival: NONE, stress: 0.0, loves: vec![], loved_by: vec![],
+            vendettas: vec![], grief: 0.0, coping: vec![], pet: None, orientation: 0, affair: NONE, items: vec![], fame: vec![],
+            bounty: 0.0, jailed_until: 0, education: None, ls_xp: 0.0, perk_list: vec![], practice: 0, tutored: 0.0, trained_in: None,
+            marks: vec![], clan: NONE, element: None, last_deed: None, rite_ready: 0, peak_cr: 0.0, seal: None, merit: 0.0,
+            party: NONE, pending: None, kills: 0, beyond_ready: 0, posted: 0.0, beast: None, merged: None, tongues: vec![], high_art: None, tribe: NONE,
+            last_peace: -99, ki: 0.0, currents: vec![], sarts: vec![], srank: 0, missions: 0, pirate: false, ship: (String::new(), 0, 0), haven: 0,
+            infamy: 0.0, marque: NONE, resume: vec![], guilds: vec![], guild_rank: None, extra: [0.0; 6], alive: false, died: Some(0), cause: None, home: NONE,
+            gold: 0.0, origin: "", origin_story: String::new(), birthplace: NONE, ambition: "", ambition_met: None, ambition_judged: false, ambition_seen: 0, orphan: false,
+            orphaned_by: NONE, tracked: false, journal: vec![], in_trust: vec![],
+        }
+    }
+}
+
+/// What a forgotten thing reads as.
+impl crate::roll::Shade for Item {
+    fn shade() -> Self { Item::new("a thing long forgotten".into(), 0, 0, String::new()) }
 }

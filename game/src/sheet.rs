@@ -769,9 +769,9 @@ mod tests {
         println!("{n} sheets; year {}", st.year);
         let k = (0..st.realms.len()).find(|&k| !st.realms[k].extinct && st.realms[k].ruler != NONE).unwrap();
         println!("{}", sheet(&st, st.realms[k].ruler));
-        let hero = st.chars.iter().position(|c| c.alive && c.hero).unwrap_or(0);
+        let hero = st.chars.iter().find(|c| c.alive && c.hero).map_or(0, |c| c.id);
         println!("{}", sheet(&st, hero));
-        let dead = st.chars.iter().position(|c| !c.alive && c.ruled.is_some()).unwrap_or(0);
+        let dead = st.chars.iter().find(|c| !c.alive && c.ruled.is_some()).map_or(0, |c| c.id);
         println!("{}", sheet(&st, dead));
         for r in realm_rows(&st).iter().take(3) { println!("{r:?}"); }
         for r in ledger_rows(&st, st.year - 100).iter().take(2) { println!("{r:?}"); }

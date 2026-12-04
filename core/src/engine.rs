@@ -56,15 +56,15 @@ impl State {
         let (h, w) = (height, width);
         // relations start empty; each realm's row is seeded from its people's feelings for the others (grow_tables)
         let relation: Vec<Vec<f64>> = vec![];
-        let st = State { year: 0, phase_times: vec![], living: vec![], deep_sea: vec![], works: vec![], monument_works: vec![], rng, map, res_grid: Grid::new(h, w, -1), chars: vec![], houses: vec![], towns: vec![],
+        let st = State { year: 0, phase_times: vec![], living: vec![], deep_sea: vec![], works: vec![], monument_works: vec![], rng, map, res_grid: Grid::new(h, w, -1), chars: crate::roll::Roll::new(), houses: vec![], towns: vec![],
                          realms: vec![], ruins: vec![], used_names: HashSet::new(), blocked: Grid::new(h, w, false),
                          owner: Grid::new(h, w, -1), relation, war: vec![], truce: vec![], duchies: Default::default(),
                          ktitles: Default::default(), breakaways: vec![], wars: vec![], war_since: vec![], weariness: vec![], armies: vec![],
-                         next_army: 0, war_log: vec![], battles_fought: vec![], battle_sides: vec![], sieges_won: 0, people_peak: [0; 4], recent_decl: vec![], avenge_goal: (NONE, NONE, NONE), items: vec![], monsters: vec![], guilds_soc: vec![], religions: vec![], eco: crate::ecology::Ecology::empty(), town_dist: Grid::new(h, w, 1e9),
+                         next_army: 0, war_log: vec![], battles_fought: vec![], battle_sides: vec![], sieges_won: 0, people_peak: [0; 4], recent_decl: vec![], avenge_goal: (NONE, NONE, NONE), items: crate::roll::Roll::new(), monsters: vec![], guilds_soc: vec![], religions: vec![], eco: crate::ecology::Ecology::empty(), town_dist: Grid::new(h, w, 1e9),
                          sovereign_line: vec![], calamity_log: vec![], last_cal: vec![], gates: None, gate_history: vec![], dungeon_log: vec![], slain: 0, god_harvest: vec![],
                          hero_guilds: (0..4).map(|p| crate::heroes::HeroGuild::new(p, &mut mind_rng)).collect(), acted: vec![], people_tier: [0; 4], world_tier: 3,
                          tier_events: vec![], rites: vec![], hall: Default::default(), myths: vec![], curses: vec![], cycles: vec![], materials: vec![],
-                         watch: vec![], corrupted: Grid::new(h, w, false), books: vec![], ledger: Default::default(), tx: vec![], tribes: vec![], concord: NONE, concord_next: 0, concord_waiting_child: false,
+                         watch: vec![], corrupted: Grid::new(h, w, false), scar: Grid::new(h, w, -1), books: vec![], ledger: Default::default(), tx: vec![], tribes: vec![], concord: NONE, concord_next: 0, concord_waiting_child: false,
                          concord_line: vec![], clans: vec![], clan_rivalry: vec![], clan_war: vec![], clan_truce: vec![], first_clan: NONE, havens: vec![],
                          pirates: vec![], pirate_king: NONE, pirate_kings: vec![], piracy: vec![], sea_terror: vec![], naval_battles: vec![], dragon_riders: vec![], merges: vec![], item_names: Default::default(), greatest: vec![], stats_defaults: vec![], stats_forced: vec![], mined: 0.0,
                          bankruptcies: vec![], risings: vec![], epidemics: vec![], last_pandemic: -150, last_plague: -999, log: vec![], log_kind: vec![],
@@ -72,6 +72,7 @@ impl State {
                          cultures: (0..4).map(crate::people::Culture::new).collect(),
                          famines: vec![], migrants: 0.0, pop_log: vec![], grain_moved: 0.0, policy: vec![],
                          ambition_minds: (0..4).map(|_| crate::minds::AmbitionMind::new(&mut mind_rng)).collect(), doctrine_turns: vec![], founded_by: vec![], realm_towns: vec![], realm_towns_partial: false, mind_rng,
+                         memory_years: crate::memory::HORIZON, forgotten: Default::default(),
                          trade: Default::default() };
         let mut st = st;
         st.place_resources();
@@ -151,6 +152,7 @@ impl State {
             { let t = Instant::now(); st.works_year(); tick(&mut st.phase_times, "works_year", t); }
             { let t = Instant::now(); st.lives_year(); tick(&mut st.phase_times, "lives_year", t); }
             { let t = Instant::now(); st.settle_books(); tick(&mut st.phase_times, "settle_books", t); }
+            { let t = Instant::now(); st.forget_year(); tick(&mut st.phase_times, "forget_year", t); }
             let people: f64 = st.towns.iter().filter(|t| t.alive).map(|t| t.pop).sum();
             st.pop_log.push(people);
             // the whole-world check, in a debug build only: it reads the world and draws nothing

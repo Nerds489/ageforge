@@ -39,7 +39,7 @@ fn digest(st: &State) -> u64 {
     for (y, minor, t) in &st.log { eat(&y.to_le_bytes()); eat(&[*minor as u8]); eat(t.as_bytes()); }
     for t in &st.towns { eat(&[t.alive as u8]); eat(&t.pop.to_bits().to_le_bytes()); eat(&t.wealth.to_bits().to_le_bytes()); eat(&(t.realm as u64).to_le_bytes()); }
     for k in &st.realms { eat(&k.gold.to_bits().to_le_bytes()); eat(&[k.extinct as u8]); eat(&(k.ruler as u64).to_le_bytes()); }
-    for c in &st.chars {
+    for c in st.chars.iter() {
         eat(c.name.as_bytes());
         eat(&[c.alive as u8, c.hero as u8, c.tracked as u8]);
         eat(&c.level.to_le_bytes());

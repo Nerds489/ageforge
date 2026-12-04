@@ -27,7 +27,12 @@ impl State {
         let y = self.year;
 
         // rows at their own ids
-        if let Some(i) = (0..nc).find(|&i| self.chars[i].id != i) { return Err(format!("year {y}: person {i} carries id {}", self.chars[i].id)); }
+        // (of the people and the things, those kept: the forgotten read as shades, and the living are never among them)
+        if let Some(i) = self.chars.ids().find(|&i| self.chars[i].id != i) { return Err(format!("year {y}: person {i} carries id {}", self.chars[i].id)); }
+        if let Some(&c) = self.living.iter().find(|&&c| !self.chars.has(c)) { return Err(format!("year {y}: person {c} is on the living list and forgotten")); }
+        if self.chars.count() as u64 + self.forgotten.people != nc as u64 { return Err(format!("year {y}: {} people kept and {} forgotten do not make the {nc} ever born", self.chars.count(), self.forgotten.people)); }
+        if self.items.count() as u64 + self.forgotten.things != self.items.len() as u64 { return Err(format!("year {y}: {} things kept and {} forgotten do not make the {} ever made", self.items.count(), self.forgotten.things, self.items.len())); }
+        if self.log.len() != self.log_kind.len() || self.battles_fought.len() != self.battle_sides.len() { return Err(format!("year {y}: a record and the list beside it have parted in length")); }
         if let Some(i) = (0..nt).find(|&i| self.towns[i].id != i) { return Err(format!("year {y}: town {i} carries id {}", self.towns[i].id)); }
         if let Some(i) = (0..nk).find(|&i| self.realms[i].id != i) { return Err(format!("year {y}: realm {i} carries id {}", self.realms[i].id)); }
         if let Some(i) = (0..nh).find(|&i| self.houses[i].id != i) { return Err(format!("year {y}: house {i} carries id {}", self.houses[i].id)); }

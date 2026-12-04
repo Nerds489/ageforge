@@ -29,12 +29,16 @@ impl State {
     }
 
     pub fn fade(&mut self) {
-        let alive: Vec<bool> = self.chars.iter().map(|c| c.alive).collect();
-        for c in self.chars.iter_mut().filter(|c| c.alive && !c.memories.is_empty()) {
-            for m in c.memories.iter_mut() {
+        // the living only: the list of them, not the roll of everyone ever born
+        for i in 0..self.living.len() {
+            let id = self.living[i];
+            if !self.chars[id].alive || self.chars[id].memories.is_empty() { continue; }
+            let mut mem = std::mem::take(&mut self.chars[id].memories);
+            for m in mem.iter_mut() {
                 if m.2 > 0.0 { m.2 = (m.2 - m.3).max(0.0) } else { m.2 = (m.2 + m.3).min(0.0) }
             }
-            c.memories.retain(|m| m.2.abs() >= 1.0 && alive[m.0]);
+            mem.retain(|m| m.2.abs() >= 1.0 && self.chars[m.0].alive);
+            self.chars[id].memories = mem;
         }
     }
 

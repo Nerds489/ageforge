@@ -15,7 +15,7 @@ fn found(seed: u64, w: usize, h: usize) -> State {
 /// changed without a new format number fails here, because snapshots already on players' disks would be read with
 /// the wrong lists. When the layout changes on purpose: raise `SNAPSHOT_FORMAT`, mark each new field
 /// `(since N = default)`, and store the new hash (printed on failure) here with it.
-const LAYOUT: (u32, u64) = (3, 15429815831488041673);
+const LAYOUT: (u32, u64) = (4, 13721412401000122022);
 
 #[test]
 fn the_format_number_names_the_layout() {
@@ -91,4 +91,31 @@ fn a_damaged_snapshot_is_refused() {
     let mut longer = bytes.clone();
     longer.push(0);
     assert!(State::from_snapshot(&longer).is_err());
+}
+
+/// A world that forgets is still one world. With a memory of 40 years, a world of 150 has let go of people, things
+/// and chronicle entries, and counts them; written and read back it is the same world, and it runs on bit for bit
+/// beside the one that was never closed. (A world's memory is 1,000 years; a short one here so the test is quick.)
+#[test]
+fn a_world_that_forgets_reopens_and_runs_on_bit_for_bit() {
+    let mut kept = found(4, 120, 68);
+    kept.memory_years = 40;
+    kept.run_years(150);
+    let gone = kept.forgotten.clone();
+    assert!(gone.people > 0 && gone.things > 0 && gone.entries > 0, "nothing was forgotten: {gone:?}");
+    assert_eq!(kept.chars.count() as u64 + gone.people, kept.chars.len() as u64, "the roll of the people does not add up");
+    assert_eq!(kept.items.count() as u64 + gone.things, kept.items.len() as u64, "the roll of things does not add up");
+    assert!(kept.log.first().is_some_and(|e| e.0 >= 150 - 40 - 25), "the chronicle reaches back past its window");
+    assert!(kept.living.iter().all(|&c| kept.chars.has(c)), "someone living was forgotten");
+    assert!(kept.chars.iter().all(|c| c.alive || c.died.is_some()), "someone kept is neither living nor dead");
+    let entries = kept.metrics().numbers.iter().find(|n| n.0 == "chronicle_entries").unwrap().1;
+    assert_eq!(entries as u64, kept.log.len() as u64 + gone.entries, "the count of entries lost the forgotten");
+    let bytes = kept.to_snapshot("");
+    let (mut back, _) = State::from_snapshot(&bytes).unwrap();
+    assert!(back.to_snapshot("") == bytes, "the world read back is not the world written");
+    for st in [&mut kept, &mut back] { st.run_years(60); }
+    assert!(back.forgotten.people > gone.people);
+    assert_eq!(back.log, kept.log, "the chronicles parted");
+    assert!(back.to_snapshot("") == kept.to_snapshot(""), "reopened, a world that forgets is not the world that was never closed");
+    if let Err(e) = kept.check_invariants() { panic!("{e}"); }
 }

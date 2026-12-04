@@ -962,7 +962,7 @@ impl App {
             Span::styled(match s.pace.load(Ordering::SeqCst) { 0 => String::new(), p => format!("{}   ", pace_words(p)) }, Style::default().fg(WARNING).bg(BOOST)),
             Span::styled(self.views.status.clone(), Style::default().fg(TEXT).bg(BOOST))]), area.width.saturating_sub(2));
         // the controls
-        let labels: Vec<String> = PRESETS.iter().map(|n| format!("+{n}y")).collect();
+        let labels: Vec<String> = PRESETS.iter().map(|&n| crate::session::preset_label(n)).collect();
         let mut all: Vec<&str> = labels.iter().map(|x| x.as_str()).collect();
         all.extend(["Stop", "God mode", "End world", "Close"]);
         let rects = button_row(Rect { x: area.x, y: y0 + 2, width: area.width, height: 3 }, &all);

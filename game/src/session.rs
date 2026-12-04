@@ -108,7 +108,9 @@ pub fn clear_world_dir(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-pub const PRESETS: [i64; 9] = [1, 5, 10, 50, 100, 200, 300, 500, 1000];
+pub const PRESETS: [i64; 9] = [1, 10, 100, 500, 1000, 5000, 10_000, 50_000, 100_000];
+/// A preset as its button says it: +100y, +5ky, +100ky.
+pub fn preset_label(n: i64) -> String { if n >= 1000 { format!("+{}ky", n / 1000) } else { format!("+{n}y") } }
 /// The paces time can run at: the least a year may take, in milliseconds. The first is full speed, as fast as the
 /// machine grows the world. A pace changes only how long the player waits, never what happens: the years are the same.
 pub const PACES: [u64; 8] = [0, 50, 100, 250, 500, 1000, 2000, 5000];
@@ -137,7 +139,10 @@ pub struct Session {
     pub meta: Mutex<Value>,
     pub world: Mutex<State>,
     pub events: Mutex<Vec<Event>>,
+    /// How many chronicle entries the world has made that the books and the event list have taken up, and the
+    /// entry the book files begin at: both count from the world's first entry, forgotten ones included.
     ev_index: Mutex<usize>,
+    book_from: Mutex<usize>,
     pub running: AtomicBool,
     pub stop: AtomicBool,
     pub done: AtomicI64,
@@ -366,7 +371,7 @@ impl Session {
         let keys: Option<Vec<String>> = meta["watch"].as_array().map(|a| a.iter().filter_map(|k| k.as_str().map(String::from)).collect());
         let desk = crate::news::Desk { watch: keys.map(|k| crate::news::Watch::from_keys(&k)).unwrap_or_default(), ..Default::default() };
         Arc::new(Session { desk: Mutex::new(desk), watching: AtomicBool::new(false), pace: AtomicUsize::new(0),
-                           dir, meta: Mutex::new(meta), world: Mutex::new(st), events: Mutex::new(vec![]), ev_index: Mutex::new(0),
+                           dir, meta: Mutex::new(meta), world: Mutex::new(st), events: Mutex::new(vec![]), ev_index: Mutex::new(0), book_from: Mutex::new(0),
                            running: AtomicBool::new(false), stop: AtomicBool::new(false), done: AtomicI64::new(0), total: AtomicI64::new(0),
                            year_now: AtomicI64::new(year), message: Mutex::new(None), broken: AtomicBool::new(false), want_view: AtomicBool::new(false), books_stale: AtomicBool::new(false),
                            snap_stale: AtomicBool::new(false), opened: Mutex::new(String::new()) })
@@ -476,7 +481,7 @@ impl Session {
             s.rewrite_chronicle(&st).map_err(|e| e.to_string())?;
             let mut ev = lk(&s.events);
             for ((y, minor, t), kind) in st.log.iter().zip(st.log_kind.iter()) { ev.push(Event { year: *y, cat: cat_of(kind, t), major: !minor, text: t.clone() }); }
-            *lk(&s.ev_index) = st.log.len();
+            *lk(&s.ev_index) = st.forgotten.entries as usize + st.log.len();
             // the desk opens on what happened last time, not on an empty table
             let last_run = lk(&s.meta)["advances"].as_array().and_then(|a| a.last().map(|r| (r["from"].as_i64().unwrap_or(0), r["to"].as_i64().unwrap_or(0))));
             lk(&s.desk).refill(&st, &ev, last_run);
@@ -527,33 +532,54 @@ impl Session {
         ops.push(op);
     }
 
-    /// The chronicle and the details written whole from the world's record.
+    /// The chronicle and the details written whole from the world's record. A world keeps the last
+    /// `memory_years` of its record (`core/src/memory.rs`); the books say how much came before.
     fn rewrite_chronicle(&self, st: &State) -> std::io::Result<()> {
         let (name, seed) = (self.name(), self.seed());
         let mut c = format!("# The Chronicle of {name} (seed {seed})\n\n");
         let mut d = String::new();
+        let gone = &st.forgotten;
+        if gone.entries > 0 {
+            let from = st.log.first().map_or(st.year, |e| e.0);
+            c += &format!("*{} earlier entries have passed out of the world's memory; this chronicle begins in year {from}.*\n\n", gone.entries - gone.minor);
+            d += &format!("*{} earlier entries have passed out of the world's memory; these details begin in year {from}.*\n\n", gone.minor);
+        }
         for (y, minor, t) in &st.log {
             let line = format!("- **Year {y}.** {t}\n");
             if *minor { d += &line } else { c += &line }
         }
+        *lk(&self.book_from) = gone.entries as usize;
         fs::write(self.dir.join("chronicle.md"), c)?;
         fs::write(self.dir.join("details.md"), d)
     }
 
-    /// New chronicle entries into the files and the event log.
+    /// New chronicle entries into the files and the event log. The books do not grow with the world's age: once
+    /// as much of them has passed out of the world's memory as is still in it, they are written afresh from what
+    /// it remembers, and the event list with them.
     fn flush(&self, st: &State) {
         let mut idx = lk(&self.ev_index);
-        if *idx >= st.log.len() { return; }
+        let base = st.forgotten.entries as usize;
+        let stale = base.saturating_sub(*lk(&self.book_from));
+        if stale > 0 && stale >= st.log.len() {
+            let _ = self.rewrite_chronicle(st);
+            let mut ev = lk(&self.events);
+            ev.clear();
+            for ((y, minor, t), kind) in st.log.iter().zip(st.log_kind.iter()) { ev.push(Event { year: *y, cat: cat_of(kind, t), major: !minor, text: t.clone() }); }
+            *idx = base + st.log.len();
+            return;
+        }
+        let from = idx.saturating_sub(base);
+        if from >= st.log.len() { return; }
         let open = |n: &str| OpenOptions::new().create(true).append(true).open(self.dir.join(n));
         let (mut cf, mut df) = (open("chronicle.md").ok(), open("details.md").ok());
         let mut ev = lk(&self.events);
-        for ((y, minor, t), kind) in st.log[*idx..].iter().zip(st.log_kind[*idx..].iter()) {
+        for ((y, minor, t), kind) in st.log[from..].iter().zip(st.log_kind[from..].iter()) {
             let line = format!("- **Year {y}.** {t}\n");
             if *minor { if let Some(f) = df.as_mut() { let _ = f.write_all(line.as_bytes()); } }
             else if let Some(f) = cf.as_mut() { let _ = f.write_all(line.as_bytes()); }
             ev.push(Event { year: *y, cat: cat_of(kind, t), major: !minor, text: t.clone() });
         }
-        *idx = st.log.len();
+        *idx = base + st.log.len();
     }
 
     /// What stops a watched run, kept with the world (beside its record, not in it: it does not change the world).
@@ -610,7 +636,13 @@ impl Session {
                 if let Some(why) = why { lk(&s.desk).stopped_for = Some(why); s.stop.store(true, Ordering::SeqCst); }
                 let y = st.year;
                 s.year_now.store(y, Ordering::SeqCst);
-                if y % 100 == 0 { let _ = crate::map::write_png(&st, &s.dir.join("maps").join(format!("year-{y:05}.png")), s.seed()); }
+                if y % 100 == 0 {
+                    let maps = s.dir.join("maps");
+                    let _ = crate::map::write_png(&st, &maps.join(format!("year-{y:05}.png")), s.seed());
+                    // a map a century for the last thousand years, one a thousand years before that
+                    let old = y - 1000;
+                    if old > 0 && old % 1000 != 0 { let _ = fs::remove_file(maps.join(format!("year-{old:05}.png"))); }
+                }
                 drop(st);
                 s.done.store(n + 1, Ordering::SeqCst);
                 let asked = Instant::now();
