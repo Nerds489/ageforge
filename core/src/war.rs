@@ -847,8 +847,20 @@ impl State {
         self.say("people", text, false);
     }
 
+    /// An occupation lasts while there is someone to hold it (rules 9): a town is free of a realm that has ended, and
+    /// of one that has become its own. A peace still ends the rest (`end_war`). Until rules 9 a realm that ended
+    /// occupied its towns for ever, at six tenths of their output: 33 to 96 towns of a world of 1,200 at any time from
+    /// year 500 on, most of all the occupations there were.
+    pub fn lift_occupations(&mut self) {
+        for t in 0..self.towns.len() {
+            let o = self.towns[t].occupied_by;
+            if o != NONE && self.towns[t].alive && (self.realms[o].extinct || self.towns[t].realm == o) { self.towns[t].occupied_by = NONE; }
+        }
+    }
+
     /// Four seasons of marching, fighting and besieging (warfare.armies_year).
     pub fn armies_year(&mut self) {
+        self.lift_occupations();
         for _ in 0..TICKS {
             for ai in 0..self.armies.len() {
                 if self.armies[ai].men < BROKEN { continue; }

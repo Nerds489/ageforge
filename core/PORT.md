@@ -224,6 +224,21 @@ Seed 2: 15 rebel hosts at year 1,000, 85 at 2,000, 44 at 4,000, sieges standing 
 lower on seeds 7 and 10 (0.873, 0.783), a famine year: on either side of it (years 280 to 320) both run 1.01 to 1.07
 under both rules. `core/tests/risings.rs` holds it.
 
+### A realm that has ended holds no one (rules 9, 0.9.0)
+
+**Occupation outlived the occupier.** A town taken by siege is occupied (`occupied_by`): it yields six tenths of its
+output and its people sour. Only a peace ended it (`end_war`), and only for towns of the two realms at war, so a
+realm that ended while it held towns held them for ever. Seeds 1 and 2 under rules 8, from year 500 to 4,000: 49 to
+110 towns occupied, 33 to 96 of them by realms that had ended, most of all the occupations there were.
+
+**Now an occupation lasts while there is someone to hold it** (`war.rs`, `lift_occupations`, once a year): a town is
+free of a realm that has ended and of one that has become its own. A peace still ends the rest. Seeds 1 and 2, year
+500 to 4,000: 14 to 67 towns occupied, none by an ended realm. Fewer realms rise and fall: seed 1 had founded 539
+realms by year 4,000 (645 under rules 8), seed 2 483 (715), with as many or more standing at the end (seed 2: 51
+against 36) and about as many people. On 12 seeds at 300 years it changes every world; medians under rules 8 and 9:
+growth 0.440 and 0.472 (range 0.307 to 0.593), food per head 1.00 and 1.03, clergy 1.32% and 1.25%, people in towns
+over 10,000 4.2% and 3.9%. `core/tests/occupation.rs` holds it.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.

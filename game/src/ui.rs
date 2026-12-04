@@ -1832,7 +1832,13 @@ mod tests {
         draw_at(&mut app, 160, 48);
         let said = |app: &App| app.page.as_ref().map(|p| p.1.lines.iter().map(|l| l.iter().map(|s| s.text.as_str()).collect::<String>()).collect::<Vec<_>>().join("\n")).unwrap_or_default();
         assert!(said(&app).contains("MARKET"), "{}", said(&app));
-        let realm = s.world.lock().unwrap().towns[town].realm;
+        // a realm's trade is counted with the year's markets, so one founded later in the year has none until the
+        // next, and one that ended since has no page section for it: the town's realm when it traded and stands,
+        // else a standing realm that traded
+        let realm = { let w = s.world.lock().unwrap();
+                      let traded = |k: usize| w.realm_trade(k).is_some() && !w.realms[k].extinct;
+                      let k = w.towns[town].realm;
+                      if traded(k) { k } else { w.trade.realms.iter().map(|r| r.realm).find(|&k| traded(k)).expect("no standing realm traded in forty years") } };
         app.open(Ref::Realm(realm));
         draw_at(&mut app, 160, 48);
         assert!(said(&app).contains("TRADE"), "{}", said(&app));
