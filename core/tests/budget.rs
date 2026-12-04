@@ -11,6 +11,10 @@ use _core::rng::Pcg64;
 use _core::state::State;
 
 /// Processor time this thread has used, in nanoseconds; `None` where the kernel does not say (not Linux).
+/// The tests here time themselves, so they take turns: run side by side (as `cargo test` runs a file's tests), each
+/// slows the other through the cache and the core they share, and its own thread's time reads dearer for it.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn cpu_ns() -> Option<u64> {
     std::fs::read_to_string("/proc/thread-self/schedstat").ok()?.split_whitespace().next()?.parse().ok()
 }
@@ -41,6 +45,7 @@ const KEPT: [(&str, usize); 4] = [("people, living and dead", 4400), ("chronicle
 
 #[test]
 fn two_centuries_stay_inside_their_budget() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let (s, i) = seed_state(3);
     let mut st = State::new_world(120, 68, s, i);
     let unit = yardstick();
@@ -71,10 +76,14 @@ fn two_centuries_stay_inside_their_budget() {
 /// the walk of every cell out of `trade_year`, which made the rest of the year cheaper and not the markets dearer:
 /// here they added about 7 ms to thirty years under rules 9 and under rules 10 alike, which read 9.5% to 12.1% of the
 /// year without them under rules 9 and 12.8% to 15.5% under rules 10 (five runs each), so the limit rose with it.
-const MARKET_SHARE: f64 = 0.18;
+/// At 18% it had no room for the measure's own spread: under rules 12 and 13, measured by turns on one machine, the
+/// markets read 13.6% to 20.0% and 15.3% to 18.3% (means 16.9% and 16.7%), and CI read 18.3% and 18.6%. The share did
+/// not move between them; 22% leaves that spread room and still fails a market a third dearer.
+const MARKET_SHARE: f64 = 0.22;
 
 #[test]
 fn the_market_stays_inside_its_share() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let (s, i) = seed_state(3);
     let mut st = State::new_world(120, 68, s, i);
     st.run_years(200);
@@ -82,17 +91,20 @@ fn the_market_stays_inside_its_share() {
     // the same thirty years, the markets asleep and awake, each from the same world (a snapshot of it)
     let world = st.to_snapshot("");
     let years = |asleep: bool| -> Option<u64> {
-        let mut least = u64::MAX;
-        for _ in 0..3 {
-            let (mut st, _) = State::from_snapshot(&world).ok()?;
-            st.trade.asleep = asleep;
-            let t = cpu_ns()?;
-            st.run_years(30);
-            least = least.min(cpu_ns()?.saturating_sub(t));
-        }
-        Some(least)
+        let (mut st, _) = State::from_snapshot(&world).ok()?;
+        st.trade.asleep = asleep;
+        let t = cpu_ns()?;
+        st.run_years(30);
+        Some(cpu_ns()?.saturating_sub(t))
     };
-    let (Some(without), Some(with)) = (years(true), years(false)) else {
+    // asleep and awake by turns, the least of five of each: three of one and then three of the other let a change in
+    // the machine's load between the two halves read as the markets' cost (18.6% once on CI, against 12.8% to 15.5%)
+    let (mut without, mut with) = (Some(u64::MAX), Some(u64::MAX));
+    for _ in 0..5 {
+        without = without.zip(years(true)).map(|(a, b)| a.min(b));
+        with = with.zip(years(false)).map(|(a, b)| a.min(b));
+    }
+    let (Some(without), Some(with)) = (without, with) else {
         println!("no processor time to read on this system: the markets' share was not measured");
         return;
     };

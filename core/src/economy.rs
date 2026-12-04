@@ -4,9 +4,11 @@
 //! Systems that later slices bring (culture innovations, buildings, masters, trade, garrisons, monsters' threat,
 //! the bound dead, occupation) enter here at their year-0 values: none yet.
 
+use crate::goods::{FISH, GRAIN, MEAT};
 use crate::people::{Town, NONE};
 use crate::state::State;
 use crate::tables::*;
+use crate::trade::BOUGHT_MOST;
 
 const VITAL: [(f64, f64); 4] = [(0.040, 0.035), (0.014, 0.010), (0.022, 0.018), (0.050, 0.043)];
 // ---- settlement (rules of the land and its towns) ----
@@ -200,7 +202,9 @@ impl State {
             self.towns[cap].seat_grain = take;
         }
         // the grain market: what towns have to spare goes to the greatest town of their landmass, whoever rules it. It
-        // is what makes one town of a country a city: a seat lives on its realm, a market on everyone's surplus.
+        // is what makes one town of a country a city: a seat lives on its realm, a market on everyone's surplus. What
+        // it took from each town is kept for the markets' books (below)
+        let mut grain_market: Vec<(usize, usize, f64)> = vec![];
         for m in self.great_markets(&live) {
             let want = SEAT_STORE * self.towns[m].pop - self.towns[m].food;
             if want <= 0.0 { continue; }
@@ -210,7 +214,7 @@ impl State {
             let on_offer: f64 = sellers.iter().map(|x| x.1).sum();
             if on_offer <= 0.0 { continue; }
             let take = want.min(on_offer);
-            for &(t, v) in &sellers { self.towns[t].food -= take * v / on_offer; }
+            for &(t, v) in &sellers { self.towns[t].food -= take * v / on_offer; grain_market.push((t, m, take * v / on_offer)); }
             self.towns[m].food += take;
             self.towns[m].seat_grain += take;
         }
@@ -240,10 +244,25 @@ impl State {
             for &(t, w) in &want { self.towns[t].food += moved * w / need; }
             self.grain_moved += moved;
         }
-        // the markets' year (`trade`): it reads what the towns hold now, after the carts and before they eat. Nothing
-        // here reads it back: what it sold is paid out later in the year (`trade_year`, `specialists_year`, the fleets)
+        // the markets' year (`trade`): it reads what the towns hold now, after the carts and before they eat. What it
+        // bought of the foods is eaten now (4); what it sold is paid out later in the year (`trade_year`,
+        // `specialists_year`, the fleets)
         { let t = std::time::Instant::now(); self.goods_year(res); self.sub_tick("land: markets", t); }
-        // 4. eat, store, and count the cost
+        // 4. bought food: what a town's market bought of grain, fish and meat this year is on its table, up to
+        // `BOUGHT_MOST` of its need, and what a town's market sold of them has left its own. A load of food is a mouth
+        // fed for a year, as `food` is counted, so a load is one of `food`. A market asleep bought nothing this year.
+        for &i in &live { self.towns[i].fed = 0.0; }
+        if !self.trade.asleep {
+            for m in &self.trade.markets {
+                let s = &mut self.towns[m.town];
+                let (bought, sold) = (m.bought.0[GRAIN] + m.bought.0[FISH] + m.bought.0[MEAT], m.sold.0[GRAIN] + m.sold.0[FISH] + m.sold.0[MEAT]);
+                s.fed = bought.min(BOUGHT_MOST * s.pop.max(0.0));
+                s.food = (s.food + s.fed - sold).max(0.0);
+            }
+        }
+        // the great markets' grain is written into the books after it, so none of it is eaten twice
+        self.grain_market_books(&grain_market);
+        // 5. eat, store, and count the cost
         let mut famine_towns = Vec::new();
         for &i in &live {
             let rain = self.climate.at(&self.climate.p, self.towns[i].pos);
@@ -253,6 +272,8 @@ impl State {
             let (eat, need) = (s.food, s.pop);
             let mut g = s.granary.unwrap_or(need * 0.3);
             g *= 0.95 * (1.0 - 0.08 * (rain - 1.1).max(0.0));
+            // what the year would have been without the food bought in, for the count of famines it eased or kept away
+            let unfed = if s.fed > 0.0 { (need - (eat - s.fed) - g.min(need - eat + s.fed)) / need.max(1.0) - BELT } else { 0.0 };
             let mut short;
             // what is eaten: the harvest, and in a lean year the granary's grain with it
             let mut ate = eat;
@@ -266,6 +287,7 @@ impl State {
                 // a lean year is borne: belts are drawn in, and the weak die of it (below); past that it is famine
                 short = ((need - eat - draw) / need.max(1.0) - BELT).max(0.0);
             }
+            if unfed > 0.0 { self.fed_famines[if short > 0.0 { 0 } else { 1 }] += 1; }
             short *= 1.0 - (15.0 * s.arcane).min(0.25);
             s.granary = Some(g);
             s.famine = short;
@@ -309,11 +331,70 @@ impl State {
         lands.dedup();
         let names: Vec<String> = lands.iter().map(|&l| if l >= 0 { self.map.lands[l as usize].name.clone() } else { "the open sea".into() }).collect();
         let lead = if dead > 3000.0 { "**Famine.** " } else { "" };
+        let grain = self.famine_grain(towns, worst);
         // "go hungry and some" is the phrase tools/reference_check.py counts famines by, so it stands for one town as for many
-        let text = format!("{lead}The harvest fails across {}; the people of {} go hungry and some {} starve, worst in {}.",
+        let text = format!("{lead}The harvest fails across {}; the people of {} go hungry and some {} starve, worst in {}{grain}.",
                            names.join(", "), crate::prose::count(towns.len() as i64, "town"), thousands(dead), self.towns[worst].name);
         self.say("economy", text, dead < 3000.0);
         self.famines.push((self.year, towns.len(), dead));
+    }
+
+    /// The clauses a famine's line ends with: what came to the worst town or why none did, and where the food the
+    /// other hungry towns bought came from.
+    ///
+    /// The worst town bought what it could from a seller, or none came to it because a road to a town with food to
+    /// spare was shut by war, a siege shut it in or a blockade shut its harbour. Then the hungry town that ate the most
+    /// bought food names its seller. Where none of them ate any and the worst sent for some, no town in reach had
+    /// any to spare; where it sent for none, nothing is said.
+    fn famine_grain(&self, towns: &[usize], worst: usize) -> String {
+        let fed = towns.iter().copied().filter(|&t| self.towns[t].fed > 0.0)
+            .max_by(|&a, &b| self.towns[a].fed.total_cmp(&self.towns[b].fed).then(b.cmp(&a)));
+        if fed == Some(worst) { return self.bought_from(worst).map(|(g, from)| format!(", which bought what {g} it could from {from}")).unwrap_or_default(); }
+        let mut out = self.none_came(worst).unwrap_or_default();
+        match fed.and_then(|t| self.bought_from(t).map(|x| (t, x))) {
+            Some((t, (g, from))) => out.push_str(&format!("; {} bought what {g} it could from {from}", self.towns[t].name)),
+            None if out.is_empty() && self.market_of(worst).is_some_and(|m| [GRAIN, FISH, MEAT].iter().any(|&g| m.supply.0[g] < 1.0)) => out.push_str("; no town in reach had grain to spare"),
+            None => {}
+        }
+        out
+    }
+
+    /// The food a town bought most of this year, and the seller it came from (with "over the sea" where the seller is on
+    /// another landmass).
+    fn bought_from(&self, t: usize) -> Option<(&'static str, String)> {
+        let m = self.market_of(t)?;
+        let g = [GRAIN, FISH, MEAT].into_iter().max_by(|&a, &b| m.bought.0[a].total_cmp(&m.bought.0[b]).then(b.cmp(&a)))?;
+        let from = m.from.get(g).copied().filter(|&f| f < self.towns.len())?;
+        let sea = if self.towns[from].landmass != self.towns[t].landmass { " over the sea" } else { "" };
+        Some((crate::goods::GOODS[g].name, format!("{}{sea}", self.towns[from].name)))
+    }
+
+    /// Why no food came to a hungry town that sent for some: a road to a town with food to spare shut by war (the
+    /// town beyond with the most over its own need is named), a siege about it, or a blockade of its realm's harbours.
+    fn none_came(&self, t: usize) -> Option<String> {
+        use crate::trade::Way;
+        let m = self.market_of(t)?;
+        if [GRAIN, FISH, MEAT].iter().all(|&g| m.supply.0[g] >= 1.0) { return None; }
+        let rt = self.trade_routes();
+        let i = rt.towns.binary_search(&t).ok()?;
+        let (k, pos) = (self.towns[t].realm, self.towns[t].pos);
+        let mut shut: Option<(f64, usize)> = None;
+        for l in rt.links.iter().filter(|l| l.way == Way::Road && !l.open && (l.a as usize == i || l.b as usize == i)) {
+            let o = rt.towns[if l.a as usize == i { l.b } else { l.a } as usize];
+            let (ko, spare) = (self.towns[o].realm, self.towns[o].food - self.towns[o].pop);
+            // a town of no realm is at war with no one
+            if k != NONE && ko != NONE && ko != k && self.war[k][ko] && spare > 0.0 && shut.is_none_or(|x| spare > x.0) { shut = Some((spare, o)); }
+        }
+        if let Some((_, o)) = shut {
+            return Some(format!(", whose road from {} was shut by the war with {}", self.towns[o].name, self.realms[self.towns[o].realm].name));
+        }
+        if self.armies.iter().any(|a| a.siege > 0.0 && a.realm != k && (a.pos.0 as f64 - pos.0 as f64).hypot(a.pos.1 as f64 - pos.1 as f64) <= 2.5) {
+            return Some(", where the siege let no grain through".to_string());
+        }
+        if k != NONE && self.realms[k].blockaded > self.year && rt.links.iter().any(|l| l.way == Way::Quay && l.a as usize == i) {
+            return Some(", whose harbour the blockade had shut".to_string());
+        }
+        None
     }
 
     /// The hungry leave for the nearest towns that can feed them.

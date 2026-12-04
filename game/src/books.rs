@@ -1229,24 +1229,34 @@ mod tests {
     /// weighted by its sample, before the band is applied.
     #[test]
     fn worlds_stay_inside_the_calibration_bands() {
+        // Twelve worlds, not three: a mean is held to its band with no slack, and the mean of three worlds moves by a
+        // third of a child between two draws of the same rules (children per married woman read 4.82 to 5.01 on seeds
+        // 1, 4 and 7 under rules 12, and 4.37 to 4.96 under rules 13, against a floor of 4.5, while twelve worlds read
+        // 4.77 to 5.17 under both). The worlds grow side by side, so the test takes about as long as three did.
+        let worlds: Vec<(u64, Vec<Band>)> = std::thread::scope(|sc| {
+            let runs: Vec<_> = (1u64..=12).map(|seed| sc.spawn(move || {
+                let (s, i) = world::engine::seed_state(seed);
+                let mut st = State::new_world(480, 270, s, i);
+                st.run_years(300);
+                assert!(!minds_book(&st).is_empty());
+                (seed, calibration_bands(&st))
+            })).collect();
+            runs.into_iter().map(|r| r.join().expect("a world failed to grow")).collect()
+        });
         let mut pooled: Vec<(&'static str, f64, f64, f64, usize)> = vec![];
-        for seed in [1u64, 4, 7] {
-            let (s, i) = world::engine::seed_state(seed);
-            let mut st = State::new_world(480, 270, s, i);
-            st.run_years(300);
-            for (j, b) in calibration_bands(&st).into_iter().enumerate() {
+        for (seed, bands) in worlds {
+            for (j, b) in bands.into_iter().enumerate() {
                 assert!(b.sample >= 30, "seed {seed}: {} has only {} to measure", b.name, b.sample);
                 if pooled.len() <= j { pooled.push((b.name, 0.0, b.lo, b.hi, 0)); }
                 pooled[j].1 += b.value * b.sample as f64;
                 pooled[j].4 += b.sample;
             }
-            assert!(!minds_book(&st).is_empty());
         }
         // A share counted on k cases carries the error of the draw (a rare one most of all: some sixty mothers in
         // five thousand births), so a band's edge is given two standard errors of slack; a mean is held to the band.
         let slack = |n: &str, v: f64, k: usize| if n.contains('%') { 2.0 * (v * (100.0 - v) / k.max(1) as f64).max(0.0).sqrt() } else { 0.0 };
         let out: Vec<String> = pooled.iter().map(|&(n, sum, lo, hi, k)| (n, sum / k as f64, lo, hi, slack(n, sum / k as f64, k)))
-            .filter(|&(_, v, lo, hi, s)| !(lo - s..=hi + s).contains(&v)).map(|(n, v, lo, hi, s)| format!("{n} is {v:.2} over seeds 1, 4 and 7, outside {lo}-{hi} by more than its sampling error ({s:.2})")).collect();
+            .filter(|&(_, v, lo, hi, s)| !(lo - s..=hi + s).contains(&v)).map(|(n, v, lo, hi, s)| format!("{n} is {v:.2} over seeds 1 to 12, outside {lo}-{hi} by more than its sampling error ({s:.2})")).collect();
         assert!(out.is_empty(), "{}", out.join("\n"));
     }
 

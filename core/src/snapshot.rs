@@ -23,7 +23,7 @@ use crate::grid::Grid;
 use crate::state::State;
 
 /// The layout a snapshot is written in. Raise it with every change to the lists at the foot of this file.
-pub const SNAPSHOT_FORMAT: u32 = 7;
+pub const SNAPSHOT_FORMAT: u32 = 8;
 /// The oldest layout this build still reads.
 pub const MIN_FORMAT: u32 = 1;
 
@@ -377,7 +377,7 @@ snap_structs! {
         log_kind, climate, blight, cultures, famines, migrants, grain_moved, mind_rng, policy, ambition_minds,
         doctrine_turns, founded_by, realm_towns, realm_towns_partial, trade (since 3 = Default::default()),
         memory_years (since 4 = crate::memory::HORIZON), forgotten (since 4 = Default::default()),
-        named (since 5 = Default::default()), scratch [skip Default::default()]
+        named (since 5 = Default::default()), fed_famines (since 8 = [0, 0]), scratch [skip Default::default()]
     }
     crate::memory::Named { chars, towns, realms }
     crate::memory::Forgotten {
@@ -466,7 +466,7 @@ snap_structs! {
         jobless, farm_fill, labour_short, skill, arcane, labour_value, income, housing, crowded, stock, cls,
         poverty, econ_mood, bld, relief, coin, garrison, trade_gain, real_income, bullion, burghers, mood_p,
         mood_b, rising, rallied, immune, sick_now, crime, duchy, faith, lord, occupied_by, trade, guard, threat,
-        raided, raided_by, raided_year, game, curse_mult, colony, metropole, land_value, seat_grain (since 2 = 0.0), land_food (since 2 = 0.0), fell (since 4 = 0)
+        raided, raided_by, raided_year, game, curse_mult, colony, metropole, land_value, seat_grain (since 2 = 0.0), land_food (since 2 = 0.0), fell (since 4 = 0), fed (since 8 = 0.0)
     }
     crate::people::Epidemic {
         name, start, fatality, spread, great, deaths, at_risk, wave, first, again, towns, front, end
