@@ -35,6 +35,19 @@ pub const LENDERS_FLOOR: f64 = 8.0;
 pub const COIN_ARREARS: f64 = 1.0;
 /// How far a crown in crisis can raise its taxes above the customary rate.
 pub const SURTAX_MAX: f64 = 0.4;
+/// The share of what a crown that strikes coin spent at home in the year (`HOME_SPENDING`) that reaches its own towns
+/// as coin, shared by their people: wages, upkeep and works are paid where people live (rules 19).
+pub const PAID_IN: f64 = 0.1;
+/// The share of a crown's taxes of the year that its towns pay in coin, each by the coin it holds and at most
+/// `TAKEN_MOST` of it (rules 19).
+pub const TAKEN: f64 = 0.2;
+pub const TAKEN_MOST: f64 = 0.3;
+/// The share of a town's debt for goods bought on credit that is written off in a year (rules 19).
+pub const EASE: f64 = 0.25;
+/// What a crown spends at home, by its books: its soldiers, its court, its buildings and works, and its poor relief.
+/// Interest, tribute and patronage go to lenders, other crowns and named people, not to the towns.
+pub const HOME_SPENDING: [&str; 10] = ["army upkeep", "regiments", "muster", "court", "decisions", "buildings", "buildings upkeep",
+                                       "poor relief", "great works", "monuments"];
 /// How much of that surtax the towns feel in their mood.
 pub(crate) const SURTAX_MOOD: f64 = 1.0;
 /// The fixed part of a court's cost is at most this share of revenue.
@@ -48,6 +61,7 @@ impl State {
     /// The year's bookings go into the ledger (events.book): sums by year, realm and category, and the notable
     /// movements by name.
     pub fn settle_books(&mut self) {
+        self.coin_round();
         let y = self.year;
         for (k, cat, amount, note, who) in std::mem::take(&mut self.books) {
             if amount == 0.0 { continue; }
@@ -56,6 +70,44 @@ impl State {
             if !note.is_empty() || amount.abs() >= 1000.0 { self.tx.push((y, k, cat, amount, note, who)); }
         }
         if self.tx.len() > 20000 { self.tx.drain(..5000); }
+    }
+
+    /// The year's coin round (rules 19), run on the year's books before they are settled. A crown that strikes coin
+    /// takes `TAKEN` of its taxes in coin from its towns that hold coin, by what each holds, and pays `PAID_IN` of
+    /// what it spent at home into its towns' coin by their people, so coin reaches towns that sell nothing. Then every
+    /// town's debt for goods bought on credit that is left eases by `EASE`, written off: its sellers were paid in full
+    /// when it bought, so no one is owed it. The crown's gold is not touched: its books already hold the taxes and the
+    /// spending. Each part is kept in `State::coin_books`.
+    pub fn coin_round(&mut self) {
+        let n = self.realms.len();
+        let (mut spent, mut taxes) = (vec![0.0; n], vec![0.0; n]);
+        for &(k, cat, amount, _, _) in &self.books {
+            if k >= n { continue; }
+            if cat == "taxes" { taxes[k] += amount.max(0.0); } else if HOME_SPENDING.contains(&cat) { spent[k] -= amount.min(0.0); }
+        }
+        for k in 0..n {
+            if !self.active(k) || self.realms[k].credit.is_none() || spent[k] + taxes[k] <= 0.0 { continue; }
+            let towns: Vec<usize> = self.alive_towns_of(k).into_iter().filter(|&t| self.towns[t].coin.is_some()).collect();
+            if towns.is_empty() { continue; }
+            let have: f64 = towns.iter().map(|&t| self.towns[t].coin.unwrap().max(0.0)).sum();
+            let take = (TAKEN * taxes[k]).min(TAKEN_MOST * have);
+            let people: f64 = towns.iter().map(|&t| self.towns[t].pop).sum();
+            let pay = PAID_IN * spent[k];
+            for &t in &towns {
+                let s = &mut self.towns[t];
+                let c = s.coin.unwrap();
+                let out = if take > 0.0 { take * c.max(0.0) / have } else { 0.0 };
+                let back = if people > 0.0 { pay * s.pop / people } else { pay / towns.len() as f64 };
+                s.coin = Some(c - out + back);
+            }
+            self.coin_books[0] += pay;
+            self.coin_books[1] += take;
+        }
+        if EASE > 0.0 {
+            for s in self.towns.iter_mut() {
+                if let Some(c) = s.coin.filter(|&c| c < 0.0 && s.alive) { s.coin = Some(c * (1.0 - EASE)); self.coin_books[2] -= c * EASE; }
+            }
+        }
     }
 
     /// The living towns of a realm, in id order. Read from the towns-by-realm index (`State::realm_towns`), so it
@@ -189,7 +241,8 @@ impl State {
     /// What the year's trade paid: each town gains from what its market sold and bought (`trade`), and is as busy as
     /// the goods that passed through it; each realm's books are what crossed its borders, and its crown takes the
     /// tolls paid on loads entering its towns. It reads the markets' year (`goods_year`, run in the land's year) and
-    /// moves no goods itself.
+    /// moves no goods itself. The tolls are the coin the buying towns paid (rules 19), so a crown takes them in even
+    /// if it has lapsed since the market ran: coin paid is never lost on the way.
     pub fn trade_year(&mut self) {
         // last year's are cleared everywhere, so a town that fell or has no market yet keeps none
         for t in self.towns.iter_mut() { t.trade_gain = 0.0; t.trade = 0.0; }
@@ -204,16 +257,18 @@ impl State {
         }
         for i in 0..self.trade.realms.len() {
             let (k, exports, imports, customs, partners) = { let r = &self.trade.realms[i]; (r.realm, r.exports, r.imports, r.customs, r.partners) };
-            if k >= self.realms.len() || !self.active(k) { continue; }
+            if k >= self.realms.len() { continue; }
+            // tolls are only levied where there is coin to pay them in (`trade::routes`), so a realm without it takes
+            // none, and only a buyer with coin pays them (a town that barters pays none)
+            if customs > 0.0 {
+                self.realms[k].gold += customs;
+                self.books.push((k, "customs", customs, String::new(), NONE));
+            }
+            if !self.active(k) { continue; }
             let realm = &mut self.realms[k];
             realm.trade_val = exports + imports;
             realm.trade_net = exports - imports;
             realm.partners = partners;
-            // tolls are only levied where there is coin to pay them in (`trade::routes`), so a realm without it takes none
-            if customs > 0.0 {
-                realm.gold += customs;
-                self.books.push((k, "customs", customs, String::new(), NONE));
-            }
         }
     }
 
@@ -237,7 +292,8 @@ impl State {
         self.credit_line(k).map(|line| (self.realms[k].gold + line).max(0.0))
     }
 
-    /// Gold coin, the mines and the balance of trade, lending, and the crown's choices when the lenders say no.
+    /// Gold coin, the mines, lending, and the crown's choices when the lenders say no. The balance of trade is no longer
+    /// settled here: coin moves with every sale in the market (rules 19, `trade::goods_year`).
     pub fn money_year(&mut self) {
         // mine royalties (rules 15): the crowns that strike coin take in all what they took when royalties were a tenth
         // of the bullion their lands gave, and share it by what their towns' deposits sold for (`Town.res_wealth`), so
@@ -281,7 +337,10 @@ impl State {
                 }
                 continue;
             }
-            if self.realms[k].credit.is_none() {
+            // a realm's first coin: every town of it holds a quarter of its real income in coin, on top of any its
+            // traders took in while it bartered; a town that comes to the realm later without coin holds the same
+            let first = self.realms[k].credit.is_none();
+            if first {
                 self.realms[k].credit = Some(45.0 + 10.0 * st as f64);
                 // what a coinless crown owed, it owed to its own warriors, not to lenders: the first coin settles the old arrears
                 let rev = (self.realms[k].income * self.realms[k].tax_now * self.realms[k].collect).max(1.0);
@@ -295,14 +354,12 @@ impl State {
                 // gold and silver in the town's own land (counted in land_year)
                 let bullion = self.towns[t].bullion;
                 let s = &mut self.towns[t];
-                let coin = s.coin.unwrap_or(s.real_income / 4.0);
+                let coin = match s.coin { None => s.real_income / 4.0, Some(c) if first => c + s.real_income / 4.0, Some(c) => c };
                 let m = bullion * (0.6 + 0.8 * s.skill.map(|x| x[1]).unwrap_or(0.35));
-                s.coin = Some(coin * wear + m * 0.9);
+                // coin held wears; a town's debt for what it bought on credit does not
+                s.coin = Some(if coin > 0.0 { coin * wear } else { coin } + m * 0.9);
                 mined += m;
             }
-            let settle = 0.1 * self.realms[k].trade_net;
-            let ports: Vec<usize> = { let p: Vec<usize> = towns.iter().copied().filter(|&t| self.towns[t].port).collect(); if p.is_empty() { towns.clone() } else { p } };
-            for &t in &ports { let s = &mut self.towns[t]; s.coin = Some((s.coin.unwrap() + settle / ports.len() as f64).max(0.0)); }
             let money: f64 = towns.iter().map(|&t| self.towns[t].coin.unwrap_or(0.0)).sum();
             let lend = self.houses_lend(k);
             let realm = &mut self.realms[k];

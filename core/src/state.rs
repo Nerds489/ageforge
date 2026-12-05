@@ -133,6 +133,9 @@ pub struct State {
     pub grain_moved: f64,
     /// Town-years in which food bought from the markets lessened a famine, and in which it kept one away (totals for checking).
     pub fed_famines: [u64; 2],
+    /// The coin books of the crowns that strike coin (rules 19), over the world's life: coin paid into their towns as
+    /// wages and for works, coin taken in from them as taxes, and towns' debts for goods written off (`State::coin_round`).
+    pub coin_books: [f64; 3],
     /// The minds' own generator (`mind`): network weights, mutation and exploration draw from it, never from `rng`.
     pub mind_rng: Pcg64,
     /// Each realm's policy this year, read from its ruling house's mind (`minds::POLICY`); zero is the old rules.

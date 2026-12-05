@@ -1,13 +1,18 @@
 //! The markets: every living town holds a stock and a price for each good (`goods`), goods are made, sent for along
 //! roads and sea lanes, used and spoiled, and what moved is kept for the books.
 //!
-//! **The market pays what it moved.** It reads the world and writes only `State.trade` (and, outside the world, the
-//! year's `Ways` a sickness travels by), and it draws nothing from either generator. What it sold is then paid out by others: the towns' trade gain, how busy each town is and the
-//! realms' books and customs (`stewardship.rs` `trade_year`), the ports' wealth from what they shipped (`sea.rs`
-//! `fleets_year`), and the merchants' and towns' share of the dealers' tenth (`crafts.rs` `specialists_year`). The
-//! food a town bought is eaten and the food it sold leaves its table (`economy.rs` `town_year`). A price is read
-//! outside this module only by the criers, for the chronicle's words (`criers.rs`): each further effect is a later
-//! change of the rules, judged on its own.
+//! **The market pays what it moved.** It reads the world and writes `State.trade` and the towns' coin (and, outside
+//! the world, the year's `Ways` a sickness travels by), and it draws nothing from either generator. Coin moves with
+//! every sale (rules 19): the buyer pays the seller its asking price for each load sent, and pays the tolls on the
+//! way, which its crowns take in (`stewardship.rs` `trade_year`), so no coin is made or lost by a trade. Such a town
+//! spends no more than its coin and `CREDIT` of last year's income, and more for coin it holds beyond its needs
+//! (`spending`). A town of a realm without Coinage barters: it pays in kind, as every town did before rules 19, so no
+//! coin moves for what it buys and it pays no toll. What it sold is then paid out by others: the towns' trade gain,
+//! how busy each town is and the realms' books and customs (`trade_year`), the ports' wealth from what they shipped
+//! (`sea.rs` `fleets_year`), and the merchants' and towns' share of the dealers' tenth (`crafts.rs`
+//! `specialists_year`). The food a town bought is eaten and the food it sold leaves its table (`economy.rs`
+//! `town_year`). A price is read outside this module only by the criers, for the chronicle's words (`criers.rs`):
+//! each further effect is a later change of the rules, judged on its own.
 //!
 //! **The rule: the short town sends for the good.** Once a year word travels the links of what each good would
 //! cost landed (the seller's asking price, the carriage, the tolls, the risk of the way, and a tenth at each link
@@ -78,6 +83,17 @@ pub const PURSE: f64 = 2700.0;
 /// port also lives on the crews, the yards and the chandlers that a cargo keeps at work. It replaced the old rule of
 /// so much a ship for each realm at peace with a port.
 pub const PORT_PAY: f64 = 4600.0;
+/// The share of last year's income a town of a realm that strikes coin may owe for what it bought: its coin may fall
+/// to minus this share of its income, and no lower; what it owes eases by `stewardship::EASE` a year, written off
+/// (`State::coin_round`). A town that barters pays in kind and needs none.
+pub const CREDIT: f64 = 0.25;
+/// What a town does with coin it holds beyond `HOARD` of its income: it spends `SPEND` of that coin in the year, more
+/// of every good it uses that is not a necessity, in proportion to what it wants of each at its own prices, and at most
+/// `SPEND_MOST` times its ordinary want again. So the towns that sell buy back, and coin goes round instead of piling up
+/// in them (rules 19).
+pub const SPEND: f64 = 0.1;
+pub const HOARD: f64 = 0.25;
+pub const SPEND_MOST: f64 = 4.0;
 /// What the markets' year leaves for the criers (`criers.rs`): what the market knew only while it ran.
 #[derive(Clone, Debug, Default)]
 pub struct Heard {
@@ -184,6 +200,13 @@ pub struct Market {
     pub purchases: f64,
     /// Gold: the carriage of what its quay sent out or took in this year, and of the sea crossing of what it landed.
     pub shipped: f64,
+    /// Gold: the tolls it paid on what it bought this year (a town that barters pays none), what it would have bought
+    /// in the year's last season at the sellers' prices and tolls but could not pay for, and the coin it took in less
+    /// the coin it paid out (for what towns with coin bought of it, less what it bought with coin and its tolls, and
+    /// the great market's grain).
+    pub tolls: f64,
+    pub short: f64,
+    pub coin: f64,
     /// The year a price of this town was last told in the chronicle (`criers.rs`): a town's prices are told once in
     /// twenty years at most.
     pub told: i64,
@@ -412,7 +435,7 @@ pub struct Routes {
 }
 
 /// Within this many cells, two towns joined by a road meet without trade: market days, pilgrims, kin. It is as far as
-/// a sickness went by road before rules 17, when every town this near caught it from its neighbour.
+/// a sickness went by road before rules 18, when every town this near caught it from its neighbour.
 pub const NEAR: f64 = 12.0;
 
 /// One way a town met another this year (`Ways`).
@@ -458,6 +481,16 @@ impl Ways {
 pub struct Work {
     stock: Vec<f64>, want: Vec<f64>, make: Vec<f64>, asked: Vec<f64>, target: Vec<f64>, rate: Vec<f64>, bought: Vec<f64>, used: Vec<f64>,
     cost: Vec<f64>, next: Vec<u32>, seller: Vec<u32>, len: Vec<u8>, kept: Vec<f64>, path: Vec<u32>, room: Vec<f64>,
+    /// The tolls on each town's way to its seller of each good, as a share of the worth (nought for a town that barters).
+    toll: Vec<f64>,
+    /// The coin each town has taken in less what it has paid out in the year.
+    coin: Vec<f64>,
+    /// What each town may still spend this year, what it keeps back for the necessities still to buy this season (the
+    /// sum, and each necessity's part), and the gold of purchases it could not pay for.
+    purse: Vec<f64>, reserve: Vec<f64>, kept_back: Vec<f64>, short: Vec<f64>,
+    /// How many times its ordinary want of each good that is not a necessity a town buys and uses this year, for the
+    /// coin it holds (`spending`).
+    scale: Vec<f64>,
 }
 
 /// How a price stands to its base for a market holding `c` times its cover: a necessity's price answers a shortage
@@ -475,6 +508,20 @@ fn cover_at(rel: f64, need: bool) -> f64 {
 /// than a dear necessity.
 fn thrift(rel: f64, need: bool) -> f64 {
     if need { (1.05 - 0.05 * rel).clamp(0.7, 1.0) } else { (1.25 - 0.25 * rel).clamp(0.4, 1.0) }
+}
+
+/// What a town of a realm that strikes coin may spend in the year's market before it sells anything: its coin and
+/// its credit (`CREDIT` of last year's income), less what it owes.
+pub fn coin_purse(coin: Option<f64>, income: f64) -> f64 { coin.unwrap_or(0.0) + CREDIT * income.max(0.0) }
+
+/// How many times its ordinary want of each good that is not a necessity a town buys and uses this year: one, and more
+/// for coin it holds beyond `HOARD` of its income, of which it spends `SPEND` in the year, spread over those goods as
+/// it wants them at its own prices (`value`, the gold its ordinary want of them would cost), and at most `SPEND_MOST`
+/// times again. A town that holds no more than its reserve, or owes, buys as it always did.
+pub fn spending(coin: Option<f64>, income: f64, value: f64) -> f64 {
+    let spare = coin.unwrap_or(0.0) - HOARD * income.max(0.0);
+    if spare <= 0.0 || value <= 0.0 { return 1.0; }
+    1.0 + (SPEND * spare / value).min(SPEND_MOST)
 }
 
 /// The lowest a price falls: where a market holds far more than is asked of it.
@@ -731,6 +778,11 @@ pub fn ways_of(st: &State, rt: &Routes, lie: &Lie, flow: &[f64], legs: &mut [(u3
 }
 
 impl State {
+    /// For each realm, whether its people strike coin (Coinage): its towns pay in coin and on credit, and levy tolls.
+    pub fn coined(&self) -> Vec<bool> {
+        self.realms.iter().map(|k| self.cultures.get(k.people).is_some_and(|c| c.innovations.contains("Coinage"))).collect()
+    }
+
     /// The year's routes (`routes`), with the seas found if they have not been.
     pub fn trade_routes(&self) -> Routes {
         match &self.trade.chart { Some(c) => routes(self, c), None => routes(self, &sea_chart(self)) }
@@ -835,7 +887,8 @@ impl State {
     }
 
     /// The markets' year. Called from the land's year after grain has moved by the realm's carts and before the
-    /// towns eat, with the land's own count of each town's deposits. It writes `self.trade` and nothing else.
+    /// towns eat, with the land's own count of each town's deposits. It writes `self.trade` and the towns' coin, and
+    /// nothing else.
     pub fn goods_year(&mut self, res: &[Vec<(usize, u32)>]) {
         if self.trade.asleep { return; }
         if self.trade.chart.is_none() { self.trade.chart = Some(sea_chart(self)); }
@@ -872,6 +925,18 @@ impl State {
         w.seller.clear(); w.seller.resize(G * nt, NO);
         w.len.clear(); w.len.resize(G * nt, 0);
         w.path.clear(); w.path.resize(G * nt * HOPS, NO);
+        w.toll.clear(); w.toll.resize(G * nt, 0.0);
+        // the purses: a town of a realm that strikes coin may spend its coin and its credit, and what it sells as the
+        // year goes on. One that barters pays in kind and is held to no purse: before Coinage the world's coin sums to
+        // nought, so a purse would only say who owes whom, and it starved the market (rules 19 notes in `PORT.md`)
+        let coined = self.coined();
+        let barter: Vec<bool> = rt.towns.iter().map(|&t| !coined[self.towns[t].realm]).collect();
+        w.purse.clear();
+        w.purse.extend(rt.towns.iter().map(|&t| { let s = &self.towns[t]; coin_purse(s.coin, s.income) }));
+        w.coin.clear(); w.coin.resize(nt, 0.0);
+        for v in [&mut w.reserve, &mut w.short] { v.clear(); v.resize(nt, 0.0); }
+        let needs: Vec<usize> = (0..G).filter(|&g| GOODS[g].need).collect();
+        w.kept_back.clear(); w.kept_back.resize(needs.len() * nt, 0.0);
 
         // 2. want and make
         self.wants_and_makes(&rt.towns, &tr.markets, res, &mut w.want, &mut w.make);
@@ -893,6 +958,14 @@ impl State {
         // the realms the gods forbid to trade with each other: no load is sold from a town of one to a town of the other
         let banned = self.embargoes();
         let realm_at: Vec<usize> = if banned.is_empty() { vec![] } else { rt.towns.iter().map(|&t| self.towns[t].realm).collect() };
+        // what its coin adds to what a town buys and uses: the gold its ordinary want of the goods that are not
+        // necessities would cost at its own prices (the base where it has none), against the coin it holds
+        w.scale.clear();
+        w.scale.extend(rt.towns.iter().enumerate().map(|(i, &t)| {
+            let m = &tr.markets[i];
+            let value: f64 = (0..G).filter(|&g| !GOODS[g].need).map(|g| w.want[g * nt + i] * if m.price.0[g] > 0.0 { m.price.0[g] } else { GOODS[g].base }).sum();
+            if barter[i] { 1.0 } else { spending(self.towns[t].coin, self.towns[t].income, value) }
+        }));
         for (i, m) in tr.markets.iter().enumerate() { for g in 0..G { w.stock[g * nt + i] = m.stock.0[g]; } }
 
         // the open links, as plain columns
@@ -948,9 +1021,11 @@ impl State {
                 let at = g * nt + i;
                 let rel = if cost[i].is_finite() { cost[i] } else if tr.markets[i].price.0[g] > 0.0 { tr.markets[i].price.0[g] } else { d.base } / d.base;
                 let th = thrift(rel, d.need);
-                w.rate[at] = th * want[i] * season;
-                if want[i] <= 0.0 || next[i] == NO { continue; }
-                let (mut cur, mut len, mut keep, mut ok) = (i, 0usize, 1.0f64, true);
+                // what it uses and buys: its want, more for the coin it holds where the good is not a necessity
+                let wanted = if d.need { want[i] } else { want[i] * w.scale[i] };
+                w.rate[at] = th * wanted * season;
+                if wanted <= 0.0 || next[i] == NO { continue; }
+                let (mut cur, mut len, mut keep, mut ok, mut toll) = (i, 0usize, 1.0f64, true, 0.0f64);
                 while next[cur] != NO {
                     if len == HOPS { ok = false; break; }
                     let e = next[cur] as usize;
@@ -958,6 +1033,8 @@ impl State {
                     if cost[other] >= cost[cur] { ok = false; break; }
                     w.path[at * HOPS + len] = e as u32;
                     keep *= kept[e];
+                    // the load enters `cur` by this link, and pays the toll of the town it enters
+                    if cur < nt { toll += open[e].toll[if la[e] as usize == cur { 0 } else { 1 }]; }
                     len += 1;
                     cur = other;
                 }
@@ -966,15 +1043,16 @@ impl State {
                 w.seller[at] = cur as u32;
                 w.len[at] = len as u8;
                 w.kept[at] = keep;
-                w.asked[g * nt + cur] += want[i];
-                w.target[at] = (cover_at(rel, d.need) * d.cover + th * season) * want[i];
+                w.toll[at] = if barter[i] { 0.0 } else { toll };
+                w.asked[g * nt + cur] += wanted;
+                w.target[at] = (cover_at(rel, d.need) * d.cover + th * season) * wanted;
             }
         }
 
         // 5. the seasons: make, send, use
         let order = loading_order();
         let start = if nt > 0 { y.rem_euclid(nt as i64) as usize } else { 0 };
-        for _ in 0..SEASONS {
+        for season_at in 0..SEASONS {
             for g in 0..G {
                 let lifted = GOODS[g].per_cell > 0.0;
                 for i in 0..nt {
@@ -990,12 +1068,27 @@ impl State {
                 }
             }
             for e in 0..ne { w.room[e] = open[e].room; }
+            // what each town keeps back this season for the necessities it has still to buy: bread before silk, as far
+            // as it can tell what its bread will cost. Released good by good as each comes to be bought
+            w.reserve.iter_mut().for_each(|v| *v = 0.0);
+            for (j, &g) in needs.iter().enumerate() {
+                for i in 0..nt {
+                    let at = g * nt + i;
+                    let s = w.seller[at];
+                    let r = if !sells[g] || s == NO { 0.0 } else { (w.target[at] - w.stock[at]).max(0.0) / w.kept[at] * w.cost[g * n + s as usize] * (1.0 + w.toll[at]) };
+                    w.kept_back[j * nt + i] = r;
+                    w.reserve[i] += r;
+                }
+            }
+            let last = season_at + 1 == SEASONS;
             for &g in &order {
                 if !sells[g] { continue; }
                 let d = &GOODS[g];
                 let bulky = d.bulk >= FINE;
+                let need = needs.iter().position(|&x| x == g);
                 for j in 0..nt {
                     let i = if start + j < nt { start + j } else { start + j - nt };
+                    if let Some(k) = need { w.reserve[i] -= w.kept_back[k * nt + i]; }
                     let at = g * nt + i;
                     let s = w.seller[at];
                     if s == NO { continue; }
@@ -1011,8 +1104,25 @@ impl State {
                         for &e in path { room = room.min(w.room[slot[e as usize]]); }
                         x = x.min(room / d.bulk);
                         if x <= 1e-9 { continue; }
-                        for &e in path { w.room[slot[e as usize]] -= x * d.bulk; }
                     }
+                    // coin: a town with coin pays the seller's price for each load sent, and the tolls, out of what it
+                    // can spend less what it keeps back; what it could not pay for in the last season is its shortfall of
+                    // the year. Its seller takes the price in coin, whether or not the seller's realm strikes any. A town
+                    // that barters pays in kind, and no coin moves
+                    if !barter[i] {
+                        let price = w.cost[g * n + s as usize];
+                        let unit = price * (1.0 + w.toll[at]);
+                        let can = w.purse[i] - w.reserve[i];
+                        if x * unit > can {
+                            let y = (can / unit).max(0.0);
+                            if last { w.short[i] += (x - y) * unit; }
+                            x = y;
+                            if x <= 1e-9 { continue; }
+                        }
+                        w.purse[i] -= x * unit;
+                        w.purse[s as usize] += x * price;
+                    }
+                    if bulky { for &e in path { w.room[slot[e as usize]] -= x * d.bulk; } }
                     w.stock[from] -= x;
                     w.stock[at] += x * w.kept[at];
                     w.bought[at] += x;
@@ -1038,7 +1148,7 @@ impl State {
         }
         for k in 0..nk { if slot[k] != NO { slot[k] = tr.realms.len() as u32; tr.realms.push(RealmTrade { realm: k, top: [NONE; LOT_PARTNERS], ..Default::default() }); } }
         for m in tr.markets.iter_mut() {
-            (m.through, m.sales, m.purchases, m.shipped) = (0.0, 0.0, 0.0, 0.0);
+            (m.through, m.sales, m.purchases, m.shipped, m.tolls) = (0.0, 0.0, 0.0, 0.0, 0.0);
             m.sold = Goods::default(); m.bought = Goods::default(); m.from.clear(); m.from.resize(G, NONE);
         }
         let mut sales: Vec<(f64, u32, u8)> = vec![];
@@ -1065,6 +1175,8 @@ impl State {
                 tr.markets[s].sales += worth;
                 tr.markets[i].bought.0[g] += x * w.kept[at];
                 tr.markets[i].purchases += worth;
+                tr.markets[i].tolls += w.toll[at] * worth;
+                if !barter[i] { w.coin[s] += worth; w.coin[i] -= worth * (1.0 + w.toll[at]); }
                 tr.markets[i].from[g] = rt.towns[s];
                 let (ks, kb) = (node_realm(s), node_realm(i));
                 if ks != kb {
@@ -1075,8 +1187,10 @@ impl State {
                     tr.realms[buys].imports += worth;
                     pairs.push((sells.min(buys) as u32, sells.max(buys) as u32, worth));
                 }
-                // the way back from the buyer: at each link the load entered `cur`. What a ship earns on a quay goes
-                // to that port, and what it earns at sea to the port it lands at (the last town passed on the way back)
+                // the way back from the buyer: at each link the load entered `cur`, and the buyer paid the toll there
+                // (none if it barters) to `cur`'s crown. What a ship earns on a quay goes to that port, and what it
+                // earns at sea to the port it lands at (the last town passed on the way back)
+                let pays = if barter[i] { 0.0 } else { 1.0 };
                 let (mut cur, mut carrier, mut port) = (i, kb, i);
                 let (mut via, mut sea) = (None, -1);
                 let (carried, mut ashore) = (x * d.bulk, NO);
@@ -1091,7 +1205,7 @@ impl State {
                         carrier = node_realm(cur);
                         port = cur;
                         tr.markets[cur].through += (1.0 - DEALT) * worth;
-                        tr.realms[slot[carrier] as usize].customs += l.toll[if la[e] as usize == cur { 0 } else { 1 }] * worth;
+                        tr.realms[slot[carrier] as usize].customs += pays * l.toll[if la[e] as usize == cur { 0 } else { 1 }] * worth;
                     }
                     match l.way {
                         Way::Road => flow[open_ix[e]] += carried,
@@ -1136,13 +1250,21 @@ impl State {
             for &e in &w.path[at * HOPS..at * HOPS + w.len[at] as usize] {
                 let e = e as usize;
                 let other = if la[e] as usize == cur { lb[e] as usize } else { la[e] as usize };
-                if cur < nt { toll += open[e].toll[if la[e] as usize == cur { 0 } else { 1 }] * worth; }
+                if cur < nt && !barter[i] { toll += open[e].toll[if la[e] as usize == cur { 0 } else { 1 }] * worth; }
                 if other >= nt && sea < 0 { sea = rt.seas[other - nt]; }
                 if other < nt { way.push(rt.towns[other]); } else if way.last() != Some(&NONE) { way.push(NONE); }
                 cur = other;
             }
             way.reverse();
             tr.lanes.push(Lane { from: rt.towns[w.seller[at] as usize], to: rt.towns[i], good: g as u8, links: w.len[at], sea, loads: w.bought[at], value: worth, toll, lost: 1.0 - w.kept[at], way });
+        }
+        // 9. coin: each town's moves by what towns with coin bought of it, less what it bought with coin and the tolls
+        // it paid on the way (which its crowns take in, `trade_year`). What one pays another takes, so only the tolls
+        // leave the towns
+        for (i, m) in tr.markets.iter_mut().enumerate() {
+            m.short = w.short[i];
+            m.coin = w.coin[i];
+            if m.coin != 0.0 { let c = &mut self.towns[m.town].coin; *c = Some(c.unwrap_or(0.0) + m.coin); }
         }
         // each market: what is asked of it, its price, what spoils
         let (mut people, mut world, mut wanted) = ([0.0f64; G], [0.0f64; G], [0.0f64; G]);
@@ -1152,7 +1274,9 @@ impl State {
                 let d = &GOODS[g];
                 let at = g * nt + i;
                 let (want, make) = (w.want[at], w.make[at]);
-                let asked = want + w.asked[at];
+                // what is asked of it: its own want as it bought and used, and what others sent for. Its supply is still
+                // read against its ordinary want, so a rich town is not counted short of what it buys for its coin
+                let asked = if d.need { want } else { want * w.scale[i] } + w.asked[at];
                 m.demand.0[g] = if m.demand.0[g] > 0.0 { m.demand.0[g] + SMOOTH * (asked - m.demand.0[g]) } else { asked };
                 let fresh = if m.demand.0[g] > 1e-12 { d.base * curve((w.stock[at] + want * season) / (d.cover * m.demand.0[g]), d.need) } else if make > 0.0 { floor(g) } else { 0.0 };
                 let p = &mut m.price.0[g];
@@ -1371,14 +1495,22 @@ impl State {
     /// is made, sold and used in the same year, so the books still balance. The great market buys over its whole
     /// landmass, along no link, so no lane, carriage or toll is counted. Called after the towns' bought food is on
     /// their tables: this grain is already in the market town's `food`.
+    ///
+    /// A market town of a realm that strikes coin pays for it in coin (rules 19) out of what its purse holds after the
+    /// year's market, its coin and its credit; one that barters pays in kind. What it cannot pay for still comes to it,
+    /// as all of it did before coin, so the grain a city lives on is not cut; each seller is paid the same share of its
+    /// grain's worth, and what the city pays its sellers take, so no coin is made or lost.
     pub fn grain_market_books(&mut self, moves: &[(usize, usize, f64)]) {
         if self.trade.asleep { return; }
         let tr = &mut self.trade;
+        let mut worths: Vec<f64> = Vec::with_capacity(moves.len());
         for &(from, to, x) in moves {
+            worths.push(0.0);
             let (Ok(s), Ok(b)) = (tr.markets.binary_search_by(|m| m.town.cmp(&from)), tr.markets.binary_search_by(|m| m.town.cmp(&to))) else { continue };
             if x <= 0.0 { continue; }
             let p = tr.markets[s].price.0[GRAIN];
             let worth = x * if p > 0.0 { p } else { floor(GRAIN) };
+            *worths.last_mut().unwrap() = worth;
             tr.made.0[GRAIN] += x;
             tr.used.0[GRAIN] += x;
             tr.moved.0[GRAIN] += x;
@@ -1395,6 +1527,31 @@ impl State {
             tr.realms[rs].exports += worth;
             tr.realms[rb].bought.0[GRAIN] += x;
             tr.realms[rb].imports += worth;
+        }
+        // the coin: each market town's grain at once, the share of it its purse covers. The moves are taken town by town
+        // (a stable sort, so a town's own moves keep their order and every sum adds in the same order as before), not
+        // by a scan of every move for every town.
+        let mut order: Vec<usize> = (0..moves.len()).collect();
+        order.sort_by_key(|&j| moves[j].1);
+        for run in order.chunk_by(|&a, &b| moves[a].1 == moves[b].1) {
+            let to = moves[run[0]].1;
+            let owed: f64 = run.iter().map(|&j| worths[j]).sum();
+            if owed <= 0.0 { continue; }
+            let s = &self.towns[to];
+            let coined = self.cultures.get(self.realms[s.realm].people).is_some_and(|c| c.innovations.contains("Coinage"));
+            if !coined { continue; }
+            let share = (coin_purse(s.coin, s.income) / owed).clamp(0.0, 1.0);
+            if share <= 0.0 { continue; }
+            for &j in run {
+                let (from, v) = (moves[j].0, worths[j]);
+                let paid = share * v;
+                if paid <= 0.0 { continue; }
+                let c = &mut self.towns[from].coin;
+                *c = Some(c.unwrap_or(0.0) + paid);
+                let c = &mut self.towns[to].coin;
+                *c = Some(c.unwrap_or(0.0) - paid);
+                for (t, v) in [(from, paid), (to, -paid)] { if let Ok(i) = tr.markets.binary_search_by(|m| m.town.cmp(&t)) { tr.markets[i].coin += v; } }
+            }
         }
     }
 

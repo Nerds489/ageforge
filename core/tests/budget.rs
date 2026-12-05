@@ -71,7 +71,7 @@ fn two_centuries_stay_inside_their_budget() {
 
 /// The most the markets may add to a year: their own processor time against the rest of the year's, on the same
 /// thread. Measured on the rules of version 5 at the size worlds are played at (480 x 270, seeds 1 to 3, 300 years):
-/// 12.2% to 12.3% of a whole run's processor time, against the same tree without them. The world here is smaller, so
+/// 12.2% to 12.3% of a whole run's processor time, against the same tree without them. The worlds here are smaller, so
 /// this guards against the markets becoming dearer and leaves the fine measure to the measured runs. Rules 10 took
 /// the walk of every cell out of `trade_year`, which made the rest of the year cheaper and not the markets dearer:
 /// here they added about 7 ms to thirty years under rules 9 and under rules 10 alike, which read 9.5% to 12.1% of the
@@ -79,37 +79,50 @@ fn two_centuries_stay_inside_their_budget() {
 /// At 18% it had no room for the measure's own spread: under rules 12 and 13, measured by turns on one machine, the
 /// markets read 13.6% to 20.0% and 15.3% to 18.3% (means 16.9% and 16.7%), and CI read 18.3% and 18.6%. The share did
 /// not move between them; 22% leaves that spread room and still fails a market a third dearer.
+///
+/// Until rules 19 it was read on one world, seed 3, and one world's markets can be dear or cheap: every rules change
+/// reshapes it. Under rules 18 the markets added 13% to 17% to seed 3's year and 24% to 31% to seed 7's, and rules 19's
+/// coin, which costs no more on rules 18's seed 3 (11 ms over thirty years under both), read 22% to 31% on its own
+/// seed 3. It is now the sum over seeds 1 to 7, which steadies it: four runs of each by turns read 15.5% to 16.5% under
+/// rules 18 and 16.2% to 17.9% under rules 19, so 22% still holds that spread and fails a market a third dearer.
 const MARKET_SHARE: f64 = 0.22;
+/// The worlds the markets' share is summed over, each grown 200 years at 120 x 68.
+const MARKET_SEEDS: [u64; 7] = [1, 2, 3, 4, 5, 6, 7];
 
 #[test]
 fn the_market_stays_inside_its_share() {
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, i) = seed_state(3);
-    let mut st = State::new_world(120, 68, s, i);
-    st.run_years(200);
-    assert!(st.trade.markets.len() > 20, "seed 3 at year 200 has {} markets", st.trade.markets.len());
-    // the same thirty years, the markets asleep and awake, each from the same world (a snapshot of it)
-    let world = st.to_snapshot("");
-    let years = |asleep: bool| -> Option<u64> {
-        let (mut st, _) = State::from_snapshot(&world).ok()?;
-        st.trade.asleep = asleep;
-        let t = cpu_ns()?;
-        st.run_years(30);
-        Some(cpu_ns()?.saturating_sub(t))
-    };
-    // asleep and awake by turns, the least of five of each: three of one and then three of the other let a change in
-    // the machine's load between the two halves read as the markets' cost (18.6% once on CI, against 12.8% to 15.5%)
-    let (mut without, mut with) = (Some(u64::MAX), Some(u64::MAX));
-    for _ in 0..5 {
-        without = without.zip(years(true)).map(|(a, b)| a.min(b));
-        with = with.zip(years(false)).map(|(a, b)| a.min(b));
+    let (mut with_all, mut without_all) = (0u64, 0u64);
+    for seed in MARKET_SEEDS {
+        let (s, i) = seed_state(seed);
+        let mut st = State::new_world(120, 68, s, i);
+        st.run_years(200);
+        assert!(st.trade.markets.len() > 20, "seed {seed} at year 200 has {} markets", st.trade.markets.len());
+        // the same thirty years, the markets asleep and awake, each from the same world (a snapshot of it)
+        let world = st.to_snapshot("");
+        let years = |asleep: bool| -> Option<u64> {
+            let (mut st, _) = State::from_snapshot(&world).ok()?;
+            st.trade.asleep = asleep;
+            let t = cpu_ns()?;
+            st.run_years(30);
+            Some(cpu_ns()?.saturating_sub(t))
+        };
+        // asleep and awake by turns, the least of five of each: three of one and then three of the other let a change
+        // in the machine's load between the two halves read as the markets' cost (18.6% once on CI, against 12.8% to
+        // 15.5%)
+        let (mut without, mut with) = (Some(u64::MAX), Some(u64::MAX));
+        for _ in 0..5 {
+            without = without.zip(years(true)).map(|(a, b)| a.min(b));
+            with = with.zip(years(false)).map(|(a, b)| a.min(b));
+        }
+        let (Some(without), Some(with)) = (without, with) else {
+            println!("no processor time to read on this system: the markets' share was not measured");
+            return;
+        };
+        println!("seed {seed}: thirty years cost {:.1} ms with the markets and {:.1} ms without", with as f64 / 1e6, without as f64 / 1e6);
+        (with_all, without_all) = (with_all + with, without_all + without);
     }
-    let (Some(without), Some(with)) = (without, with) else {
-        println!("no processor time to read on this system: the markets' share was not measured");
-        return;
-    };
-    let share = with as f64 / without.max(1) as f64 - 1.0;
-    println!("thirty years with the markets cost {:.1} ms of processor time and {:.1} ms without: they add {:.1}%", with as f64 / 1e6, without as f64 / 1e6, 100.0 * share);
+    let share = with_all as f64 / without_all.max(1) as f64 - 1.0;
+    println!("over seeds 1 to 7 the markets cost {:.1} ms of processor time and the rest {:.1} ms: they add {:.1}%", with_all as f64 / 1e6, without_all as f64 / 1e6, 100.0 * share);
     assert!(share <= MARKET_SHARE, "the markets add {:.1}% to a year (budget {:.0}%)", 100.0 * share, 100.0 * MARKET_SHARE);
 }
-
