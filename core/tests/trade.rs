@@ -260,15 +260,17 @@ fn a_still_world_has_still_prices() {
 ///
 /// Seed 7: it shows the loop under rules 10, 11 and 12 alike. Seed 1, used until rules 12, stopped showing it: at year 200
 /// its town most asked for salt is a dear one, and with it shut its own customers found salt cheaper, as seed 4's did
-/// under rules 10. Not every world's greatest salt town is one whose closing hurts.
+/// under rules 10. Under rules 18 seed 7's town most asked for salt sold none to any other town, so shutting it moved
+/// no price at all: the town shut is now the one that sold the most salt to other towns, which is what the loop is
+/// about.
 #[test]
 fn a_shut_road_raises_the_price_beyond_it() {
     let open = world(7, 200);
     let res = open.deposit_counts();
     let salt = RESOURCES.iter().position(|r| r.name == GOODS[SALT].deposit).unwrap();
-    // the salt town most is asked of
-    let seller = open.trade.markets.iter().filter(|m| res[m.town].iter().any(|x| x.0 == salt))
-        .max_by(|a, b| a.demand.0[SALT].total_cmp(&b.demand.0[SALT])).map(|m| m.town).expect("seed 7 has a town with salt");
+    // the salt town that sold the most salt to other towns this year
+    let seller = open.trade.markets.iter().filter(|m| res[m.town].iter().any(|x| x.0 == salt) && m.sold.0[SALT] > 0.0)
+        .max_by(|a, b| a.sold.0[SALT].total_cmp(&b.sold.0[SALT])).map(|m| m.town).expect("seed 7 has a town that sells salt");
     let (mut open, mut shut) = (open, world(7, 200));
     shut.trade.closed.push((seller, shut.year + 1000));
     for _ in 0..12 { open.goods_year(&res); shut.goods_year(&res); }

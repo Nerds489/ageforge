@@ -1,8 +1,8 @@
 //! The markets: every living town holds a stock and a price for each good (`goods`), goods are made, sent for along
 //! roads and sea lanes, used and spoiled, and what moved is kept for the books.
 //!
-//! **The market pays what it moved.** It reads the world and writes only `State.trade`, and it draws nothing from
-//! either generator. What it sold is then paid out by others: the towns' trade gain, how busy each town is and the
+//! **The market pays what it moved.** It reads the world and writes only `State.trade` (and, outside the world, the
+//! year's `Ways` a sickness travels by), and it draws nothing from either generator. What it sold is then paid out by others: the towns' trade gain, how busy each town is and the
 //! realms' books and customs (`stewardship.rs` `trade_year`), the ports' wealth from what they shipped (`sea.rs`
 //! `fleets_year`), and the merchants' and towns' share of the dealers' tenth (`crafts.rs` `specialists_year`). The
 //! food a town bought is eaten and the food it sold leaves its table (`economy.rs` `town_year`). A price is read
@@ -411,6 +411,49 @@ pub struct Routes {
     pub leagues: Vec<usize>,
 }
 
+/// Within this many cells, two towns joined by a road meet without trade: market days, pilgrims, kin. It is as far as
+/// a sickness went by road before rules 17, when every town this near caught it from its neighbour.
+pub const NEAR: f64 = 12.0;
+
+/// One way a town met another this year (`Ways`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Contact {
+    /// The other town's place in `Ways.towns`.
+    pub to: u32,
+    /// A sea leg: ships sailed between the two this year, by however many seas. Otherwise a road.
+    pub by_sea: bool,
+    /// The meeting of neighbours on a road under `NEAR` cells: 1 on an open road, a half on one shut by a war or a
+    /// siege (soldiers and those who flee still pass), none at a town the gods have shut.
+    pub near: f64,
+    /// Loads (of bulk 1) carried along it this year, both ways together.
+    pub loads: f64,
+}
+
+/// The ways people and goods went between the living towns in a year: the roads and the sea legs the markets used,
+/// with the loads they carried, and the roads between near neighbours. It is what a sickness travels by
+/// (`populace.rs` `plague_year`). `goods_year` draws it once a year from its own routes and sales and keeps it in
+/// `State.scratch`; it is never written to a snapshot, and a year that reads it first checks it was drawn that year.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ways {
+    /// The year it was drawn for.
+    pub year: i64,
+    /// The living towns, in id order, when it was drawn: place `i` is town `towns[i]`.
+    pub towns: Vec<usize>,
+    /// Place `i`'s contacts are `contacts[start[i]..start[i + 1]]`, by the other place, a road before a sea leg.
+    pub start: Vec<u32>,
+    pub contacts: Vec<Contact>,
+}
+
+impl Ways {
+    /// The contacts of a town: none for a town founded since it was drawn.
+    pub fn of(&self, town: usize) -> &[Contact] {
+        match self.towns.binary_search(&town) {
+            Ok(i) => &self.contacts[self.start[i] as usize..self.start[i + 1] as usize],
+            Err(_) => &[],
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Work {
     stock: Vec<f64>, want: Vec<f64>, make: Vec<f64>, asked: Vec<f64>, target: Vec<f64>, rate: Vec<f64>, bought: Vec<f64>, used: Vec<f64>,
@@ -645,10 +688,61 @@ fn routes_on(st: &State, chart: &Chart, lie: &Lie) -> Routes {
     Routes { towns: towns.clone(), seas, links, siege, leagues }
 }
 
+/// The year's `Ways` from its routes (`rt`, drawn on `lie`, so its first links are the lie's roads in order), the loads
+/// carried along each of its links (`flow`, by link; empty when the markets sleep) and the sea legs sailed, as (place,
+/// place, loads) in any order. A road joins two towns if they are near neighbours or if it carried anything; a town
+/// the gods have shut (`Trade.closed`) meets no one by road, and its quays are shut, so no ship reaches it either.
+pub fn ways_of(st: &State, rt: &Routes, lie: &Lie, flow: &[f64], legs: &mut [(u32, u32, f64)]) -> Ways {
+    let y = st.year;
+    let nt = rt.towns.len();
+    let mut closed = vec![false; nt];
+    for &(t, until) in &st.trade.closed { if until >= y { if let Ok(i) = rt.towns.binary_search(&t) { closed[i] = true; } } }
+    let mut all: Vec<(u32, Contact)> = Vec::with_capacity(2 * lie.roads.len() + 2 * legs.len());
+    for (k, &(a, b, d)) in lie.roads.iter().enumerate() {
+        let l = &rt.links[k];
+        debug_assert!(l.way == Way::Road && l.a == a && l.b == b);
+        if closed[a as usize] || closed[b as usize] { continue; }
+        let near = if d >= NEAR { 0.0 } else if l.open { 1.0 } else { 0.5 };
+        let loads = flow.get(k).copied().unwrap_or(0.0);
+        if near <= 0.0 && loads <= 0.0 { continue; }
+        all.push((a, Contact { to: b, by_sea: false, near, loads }));
+        all.push((b, Contact { to: a, by_sea: false, near, loads }));
+    }
+    // stable, so the loads of one pair are summed in the order the sales were walked
+    legs.sort_by_key(|x| (x.0, x.1));
+    let mut k = 0;
+    while k < legs.len() {
+        let (a, b) = (legs[k].0, legs[k].1);
+        let mut loads = 0.0;
+        while k < legs.len() && (legs[k].0, legs[k].1) == (a, b) { loads += legs[k].2; k += 1; }
+        if a == b || loads <= 0.0 { continue; }
+        all.push((a, Contact { to: b, by_sea: true, near: 0.0, loads }));
+        all.push((b, Contact { to: a, by_sea: true, near: 0.0, loads }));
+    }
+    all.sort_unstable_by_key(|x| (x.0, x.1.to, x.1.by_sea));
+    let mut start = Vec::with_capacity(nt + 1);
+    let mut at = 0;
+    for i in 0..nt as u32 {
+        start.push(at as u32);
+        while at < all.len() && all[at].0 == i { at += 1; }
+    }
+    start.push(all.len() as u32);
+    Ways { year: y, towns: rt.towns.clone(), start, contacts: all.into_iter().map(|x| x.1).collect() }
+}
+
 impl State {
     /// The year's routes (`routes`), with the seas found if they have not been.
     pub fn trade_routes(&self) -> Routes {
         match &self.trade.chart { Some(c) => routes(self, c), None => routes(self, &sea_chart(self)) }
+    }
+
+    /// This year's `Ways` when the markets have not drawn them (they sleep): the roads between near neighbours, and
+    /// no trade.
+    pub fn ways_now(&self) -> Ways {
+        let chart = match &self.trade.chart { Some(c) => c.clone(), None => sea_chart(self) };
+        let lie = lie(self, &chart);
+        let rt = routes_on(self, &chart, &lie);
+        ways_of(self, &rt, &lie, &[], &mut [])
     }
 
     /// The cells of each resource in each town's land, as `land_year` counts them for the land's year.
@@ -803,6 +897,7 @@ impl State {
 
         // the open links, as plain columns
         let open: Vec<&Link> = rt.links.iter().filter(|l| l.open).collect();
+        let open_ix: Vec<usize> = (0..rt.links.len()).filter(|&k| rt.links[k].open).collect();
         let ne = open.len();
         let la: Vec<u32> = open.iter().map(|l| l.a).collect();
         let lb: Vec<u32> = open.iter().map(|l| l.b).collect();
@@ -951,6 +1046,9 @@ impl State {
         let mut heard = Heard { supplied, siege: rt.siege.clone(), ..Default::default() };
         let mut value = 0.0;
         let node_realm = |i: usize| self.towns[rt.towns[i]].realm;
+        // what the year's sales carried along each link, and between the towns either side of each sea crossed (`Ways`)
+        let mut flow = vec![0.0f64; rt.links.len()];
+        let mut legs: Vec<(u32, u32, f64)> = vec![];
         for g in 0..G {
             if !sells[g] { continue; }
             let d = &GOODS[g];
@@ -981,6 +1079,7 @@ impl State {
                 // to that port, and what it earns at sea to the port it lands at (the last town passed on the way back)
                 let (mut cur, mut carrier, mut port) = (i, kb, i);
                 let (mut via, mut sea) = (None, -1);
+                let (carried, mut ashore) = (x * d.bulk, NO);
                 for &e in &w.path[at * HOPS..at * HOPS + w.len[at] as usize] {
                     let e = e as usize;
                     let l = open[e];
@@ -995,11 +1094,13 @@ impl State {
                         tr.realms[slot[carrier] as usize].customs += l.toll[if la[e] as usize == cur { 0 } else { 1 }] * worth;
                     }
                     match l.way {
-                        Way::Road => {}
+                        Way::Road => flow[open_ix[e]] += carried,
                         Way::Quay => tr.markets[if cur < nt { cur } else { other }].shipped += fare,
                         Way::Sea => tr.markets[port].shipped += fare,
                     }
                     tr.realms[slot[carrier] as usize].freight += fare;
+                    if cur < nt && other >= nt { ashore = cur as u32; }
+                    else if cur >= nt && other < nt && ashore != NO { legs.push((ashore.min(other as u32), ashore.max(other as u32), carried)); ashore = NO; }
                     cur = other;
                 }
                 sales.push((worth, at as u32, g as u8));
@@ -1096,6 +1197,7 @@ impl State {
         tr.links = [count(Way::Road), count(Way::Quay), count(Way::Sea), rt.links.iter().filter(|l| !l.open && !l.idle).count() as u32];
         tr.work = w;
         self.trade = tr;
+        self.scratch.ways = ways_of(self, &rt, &self.trade.lie, &flow, &mut legs);
         // 9. the leagues: they read the year's freight and write only the markets' standing and the leagues
         let news = self.leagues_year();
         // 10. news: what the year's markets give the chronicle to tell. It reads what is above and writes only the
