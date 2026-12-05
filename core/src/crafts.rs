@@ -30,6 +30,9 @@ pub const HOUSE_LENDS: f64 = 0.25;
 /// A forced loan takes this share of the purses of a great house's merchants first (`stewardship.rs` `crisis`).
 pub const HOUSE_ROBBED: f64 = 0.5;
 
+/// A soulstone a crown sells to another costs this much, times three for each tier (`buy_soulstone`).
+pub const STONE_PRICE: f64 = 50.0;
+
 pub fn rarity_of(bonus: f64) -> usize {
     [0.08, 0.15, 0.28, 0.45, 0.75].iter().position(|&t| bonus < t).unwrap_or(5)
 }
@@ -320,7 +323,10 @@ impl State {
                 }
                 "enchanter" => {
                     let plain: Vec<usize> = self.realms[k].market.iter().copied().filter(|&it| self.items[it].enchants.is_empty()).collect();
-                    if let Some(&best) = plain.iter().max_by(|&&a, &&b| self.items[a].bonus.total_cmp(&self.items[b].bonus)) { self.enchant(i, best); }
+                    if let Some(&best) = plain.iter().max_by(|&&a, &&b| self.items[a].bonus.total_cmp(&self.items[b].bonus)) {
+                        self.buy_soulstone(i);
+                        self.enchant(i, best);
+                    }
                 }
                 "alchemist" => {
                     let sk = self.skill_val(&self.chars[i], skill_ix("Alchemy"));
@@ -358,7 +364,29 @@ impl State {
         self.market();
     }
 
-    /// Heroes, shinobi, element-speakers and the great of each people buy from their own people's market.
+    /// A lot (`trade.rs` `Lot`): an enchanter whose skill reaches a tier from the Greater up that their realm holds no
+    /// soulstone of has the crown buy one from a trading partner holding two or more, at `50 * 3^tier`, if it can pay.
+    fn buy_soulstone(&mut self, ench: usize) {
+        let k = self.chars[ench].realm;
+        let sk = self.skill_val(&self.chars[ench], skill_ix("Enchanting"));
+        let t = (0..ENCHANT_TIERS.len()).rfind(|&i| sk >= ENCHANT_TIERS[i].1).unwrap_or(0);
+        if t < 2 || self.realms[k].soulstones[t] > 0 { return; }
+        let price = STONE_PRICE * 3f64.powi(t as i32);
+        if self.realms[k].gold < price { return; }
+        let Some(p) = self.lot_sellers(k, crate::trade::LOT_STONE).into_iter().find(|&p| self.realms[p].soulstones[t] >= 2) else { return };
+        self.realms[p].soulstones[t] -= 1;
+        self.realms[k].soulstones[t] += 1;
+        self.realms[k].gold -= price;
+        self.realms[p].gold += price;
+        let tier = ENCHANT_TIERS[t].0;
+        self.books.push((k, "soulstones bought", -price, format!("a soulstone of the {tier} tier from {}", self.realms[p].name), NONE));
+        self.books.push((p, "soulstones sold", price, format!("a soulstone of the {tier} tier to {}", self.realms[k].name), NONE));
+        self.trade.lots.push(crate::trade::Lot { kind: crate::trade::LOT_STONE, from: p, to: k, what: t, gold: price, told: false });
+    }
+
+    /// Heroes, shinobi, element-speakers and the great of each people buy from their own people's market. One who finds
+    /// nothing there may buy from the market of one of their realm's largest trading partners (a lot, `trade.rs` `Lot`:
+    /// one item between two realms in a year), paying their own crown's tariff on top; the maker is paid as at home.
     fn market(&mut self) {
         let mut buyers: Vec<usize> = self.living.iter().map(|&i| &self.chars[i]).filter(|c| c.alive && c.gold > 50.0 && (c.hero || c.ruled.is_some() || c.clan != NONE || c.element.is_some())).map(|c| c.id).collect();
         buyers.sort_by(|&a, &b| self.chars[b].gold.total_cmp(&self.chars[a].gold));
@@ -369,7 +397,7 @@ impl State {
             let gold = self.chars[c].gold;
             let best = self.realms[k].market.iter().copied().filter(|&it| self.items[it].value <= gold && self.items[it].bonus > worst + 0.02)
                 .max_by(|&a, &b| self.items[a].bonus.total_cmp(&self.items[b].bonus));
-            let Some(it) = best else { continue };
+            let Some(it) = best else { self.buy_abroad(c, worst); continue };
             self.realms[k].market.retain(|&x| x != it);
             let (value, maker, ench) = (self.items[it].value, self.items[it].maker, self.items[it].enchanter);
             self.chars[c].gold -= value;
@@ -381,6 +409,35 @@ impl State {
                 self.say("economy", t, true);
             }
         }
+    }
+
+    /// A buyer who found nothing in their own realm's market looks in the markets of its largest trading partners that
+    /// have sold it no item this year, for the best they can pay for with their crown's tariff on top. The maker and
+    /// enchanter are paid as at home, the tariff goes to the buyer's crown, and a Legendary piece is told by the criers.
+    fn buy_abroad(&mut self, c: usize, worst: f64) {
+        let k = self.chars[c].realm;
+        let sellers = self.lot_sellers(k, crate::trade::LOT_ITEM);
+        if sellers.is_empty() { return; }
+        let (gold, rate) = (self.chars[c].gold, self.tariff_of(k));
+        let mut best: Option<(usize, usize)> = None;
+        for &p in &sellers {
+            for &it in &self.realms[p].market {
+                let x = &self.items[it];
+                if x.value * (1.0 + rate) > gold || x.bonus <= worst + 0.02 { continue; }
+                if best.is_none_or(|(_, b)| x.bonus > self.items[b].bonus) { best = Some((p, it)); }
+            }
+        }
+        let Some((p, it)) = best else { return };
+        self.realms[p].market.retain(|&x| x != it);
+        let (value, maker, ench) = (self.items[it].value, self.items[it].maker, self.items[it].enchanter);
+        let toll = value * rate;
+        self.chars[c].gold -= value + toll;
+        if toll > 0.0 { self.realms[k].gold += toll; self.books.push((k, "customs", toll, String::new(), NONE)); }
+        if maker != NONE { self.chars[maker].gold += value * if ench != NONE { 0.7 } else { 1.0 }; self.gain_fame(maker, "Smithing", value / 1000.0); }
+        if ench != NONE { self.chars[ench].gold += value * 0.3; }
+        self.give_item(c, it, true);
+        let told = self.items[it].rarity >= crate::trade::LOT_TOLD_RARITY && self.cry_item_abroad(it, c, p);
+        self.trade.lots.push(crate::trade::Lot { kind: crate::trade::LOT_ITEM, from: p, to: k, what: it, gold: value + toll, told });
     }
 
     /// Items go to the heir, or into the treasury (governance.inherit; a monster's hoard joins with slice 6).

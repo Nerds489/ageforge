@@ -103,6 +103,7 @@ impl State {
     pub fn works_year(&mut self) {
         let y = self.year;
         self.art_year(y);
+        self.books_abroad(y);
         self.holy_books_year();
         self.monuments_year(y);
         self.heirlooms_year(y);
@@ -254,6 +255,48 @@ impl State {
                 .filter(|t| !self.works[w].copies.contains(t))
                 .min_by_key(|&t| (self.towns[t].pos.0 as i64 - fp.0 as i64).abs() + (self.towns[t].pos.1 as i64 - fp.1 as i64).abs());
             if let Some(t) = to { self.works[w].copies.push(t); }
+        }
+    }
+
+    /// Books travel with the merchants (a lot, `trade.rs` `Lot`: one book between two realms in a year). Along the
+    /// year's busiest lanes, busiest first, whose two towns lie in realms where the receiving realm counts the other
+    /// among its largest trading partners, the best treatise, chronicle or epic kept at one end and not at the other is
+    /// copied to the other end. A town with a school or an arcane college takes it whenever it passes; another one time in
+    /// three, by `prose::pick` on the year, the book and the town (a fixed hash, not a draw: no generator moves).
+    fn books_abroad(&mut self, y: i64) {
+        use crate::stewardship::{B_COLLEGE, B_SCHOOL};
+        if self.trade.lanes.is_empty() { return; }
+        let carried = |w: &Work| w.lost.is_none() && matches!(w.kind, "treatise" | "chronicle" | "epic") && w.copies.len() < 40;
+        let lanes: Vec<(usize, usize)> = self.trade.lanes.iter().map(|l| (l.from, l.to)).collect();
+        // the books each town on a lane keeps, best first
+        let mut ends: Vec<usize> = lanes.iter().flat_map(|&(a, b)| [a, b]).collect();
+        ends.sort_unstable();
+        ends.dedup();
+        let mut kept: Vec<Vec<usize>> = vec![vec![]; ends.len()];
+        for w in self.works.iter().filter(|w| carried(w)) {
+            for &t in &w.copies { if let Ok(i) = ends.binary_search(&t) { kept[i].push(w.id); } }
+        }
+        for v in kept.iter_mut() { v.sort_by(|&a, &b| self.works[b].quality.total_cmp(&self.works[a].quality).then(a.cmp(&b))); v.dedup(); }
+        for (a, b) in lanes {
+            let (ta, tb) = (&self.towns[a], &self.towns[b]);
+            if !ta.alive || !tb.alive || ta.realm == tb.realm { continue; }
+            // (from, to): the book goes to a realm that counts the other among its partners
+            let mut best: Option<(usize, usize, usize)> = None;
+            for (from, to) in [(a, b), (b, a)] {
+                let (kf, kt) = (self.towns[from].realm, self.towns[to].realm);
+                if !self.lot_sellers(kt, crate::trade::LOT_BOOK).contains(&kf) { continue; }
+                let school = self.towns[to].bld[B_SCHOOL] > 0 || self.towns[to].bld[B_COLLEGE] > 0;
+                let Ok(i) = ends.binary_search(&from) else { continue };
+                let Some(&w) = kept[i].iter().find(|&&w| !self.works[w].copies.contains(&to) && (school || crate::prose::pick(y, w, to, 3) == 0)) else { continue };
+                if best.is_none_or(|(_, _, x)| self.works[w].quality > self.works[x].quality || (self.works[w].quality == self.works[x].quality && w < x)) { best = Some((from, to, w)); }
+            }
+            let Some((from, to, w)) = best else { continue };
+            self.works[w].copies.push(to);
+            if let Ok(i) = ends.binary_search(&to) { kept[i].push(w); }
+            let (fname, tname) = (self.towns[from].name.clone(), self.towns[to].name.clone());
+            self.note(w, format!("a copy is carried by merchants from {fname} to {tname}"));
+            let (kf, kt) = (self.towns[from].realm, self.towns[to].realm);
+            self.trade.lots.push(crate::trade::Lot { kind: crate::trade::LOT_BOOK, from: kf, to: kt, what: w, gold: 0.0, told: false });
         }
     }
 

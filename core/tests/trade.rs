@@ -152,8 +152,9 @@ fn small_worlds_have_small_markets() {
     }
 }
 
-/// The first pillar: every load was made somewhere and was used, spoiled, lost on the way, dropped with a fallen town,
-/// or is still held. Checked for every good in every year of three centuries of two worlds.
+/// The first pillar: every load was made somewhere (or given by the gods) and was used, spoiled, lost on the way,
+/// dropped with a fallen town, or is still held. Checked for every good in every year of three centuries of two worlds,
+/// with a glut of the gods laid on a market every thirty years (`godmode.rs` `glut`, booked as the gods' gift).
 #[test]
 fn goods_are_neither_made_from_nothing_nor_lost() {
     for seed in [1u64, 4] {
@@ -161,18 +162,28 @@ fn goods_are_neither_made_from_nothing_nor_lost() {
         let mut st = State::new_world(W, H, s, i);
         let mut before = held(&st);
         let mut sold = 0.0;
-        for _ in 0..300 {
+        let mut gifts = 0.0;
+        for year in 0..300 {
+            if year % 30 == 29 {
+                if let Some(t) = st.trade.markets.get(year as usize % st.trade.markets.len().max(1)).map(|m| m.town) {
+                    let a = serde_json::json!({"town": t, "good": GOODS[year as usize % G].name, "loads": 1500.0});
+                    // (`before` is what was held before the gift: the year's books count it on the way in)
+                    st.god_act("glut", a.as_object().unwrap()).unwrap();
+                }
+            }
             st.run_years(1);
             let (t, now) = (&st.trade, held(&st));
+            gifts += t.gift.0.iter().sum::<f64>();
             for g in 0..G {
-                let (inn, out) = (before[g] + t.made.0[g], t.used.0[g] + t.spoiled.0[g] + t.lost.0[g] + t.dropped.0[g] + now[g]);
+                let (inn, out) = (before[g] + t.made.0[g] + t.gift.0[g], t.used.0[g] + t.spoiled.0[g] + t.lost.0[g] + t.dropped.0[g] + now[g]);
                 assert!((inn - out).abs() <= 1e-9 * (1.0 + inn.abs()), "seed {seed} year {}: {} does not balance: {inn} in, {out} out", st.year, GOODS[g].name);
-                assert!(t.moved.0[g] <= t.made.0[g] + before[g] + 1e-9, "seed {seed} year {}: more {} was sold than there was", st.year, GOODS[g].name);
+                assert!(t.moved.0[g] <= t.made.0[g] + t.gift.0[g] + before[g] + 1e-9, "seed {seed} year {}: more {} was sold than there was", st.year, GOODS[g].name);
             }
             sold += t.value;
             before = now;
         }
         assert!(sold > 0.0, "seed {seed}: nothing was sold from one town to another in three centuries");
+        assert_eq!(gifts, 10.0 * 1500.0, "seed {seed}: the gods' gifts booked are not the gifts given");
     }
 }
 

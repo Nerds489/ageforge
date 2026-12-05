@@ -66,12 +66,14 @@ impl State {
     /// cleanly instead of panicking half way through.
     fn check_ids(&self, act: &str, a: &Args) -> Result<(), String> {
         let realm_pair = matches!(act, "declare_war" | "impose_peace");
-        let bounds: [(&str, usize); 10] = [
-            ("c", self.chars.len()), ("kid", self.realms.len()), ("realm", self.realms.len()), ("hid", self.houses.len()),
+        let bounds: [(&str, usize); 11] = [
+            ("c", self.chars.len()), ("kid", self.realms.len()), ("realm", self.realms.len()), ("on", self.realms.len()), ("hid", self.houses.len()),
             ("culture", self.cultures.len()), ("town", self.towns.len()), ("home", self.towns.len()), ("people", PEOPLES.len()),
             ("a", if realm_pair { self.realms.len() } else { self.chars.len() }), ("b", if realm_pair { self.realms.len() } else { self.chars.len() }),
         ];
         for (k, len) in bounds {
+            // `on` names a realm only for an embargo; elsewhere it is a yes or no (`track`, `make_immortal`, `set_trait`)
+            if k == "on" && act != "embargo" { continue; }
             match a.get(k) {
                 Some(v) if v.is_null() => {}
                 Some(v) => match v.as_u64() {
@@ -89,8 +91,8 @@ impl State {
     /// populations, purses and hoards into infinities and NaN that then spread. Refused like a bad id, before the act
     /// touches anything, so the record replays the same way.
     fn check_numbers(&self, a: &Args) -> Result<(), String> {
-        const LIMITS: [(&str, f64, f64); 9] = [("age", 0.0, 100_000.0), ("years", 1.0, 10_000.0), ("mult", 0.0, 100.0), ("amount", -1e12, 1e12),
-            ("gold", -1e12, 1e12), ("prowess", 0.0, 10_000.0), ("talent", 0.0, 10.0), ("value", -1e12, 1e12), ("rarity", 0.0, 6.0)];
+        const LIMITS: [(&str, f64, f64); 10] = [("age", 0.0, 100_000.0), ("years", 1.0, 10_000.0), ("mult", 0.0, 100.0), ("amount", -1e12, 1e12),
+            ("gold", -1e12, 1e12), ("prowess", 0.0, 10_000.0), ("talent", 0.0, 10.0), ("value", -1e12, 1e12), ("rarity", 0.0, 6.0), ("loads", 0.0, 1e9)];
         let within = |k: &str, v: &serde_json::Value, lo: f64, hi: f64| -> Result<(), String> {
             match v.as_f64() {
                 Some(x) if x >= lo && x <= hi => Ok(()),
@@ -106,7 +108,21 @@ impl State {
         if let Some(v) = a.get("lid") {
             if !v.as_u64().is_some_and(|n| (n as usize) < self.map.lands.len()) { return Err(format!("argument lid: {v} is not a known land")); }
         }
+        // a sea by the id the map names it by
+        if let Some(v) = a.get("sea") {
+            if !v.as_u64().is_some_and(|n| self.map.sea_names.iter().any(|s| s.0 as u64 == n)) { return Err(format!("argument sea: {v} is not a known sea")); }
+        }
         Ok(())
+    }
+
+    /// A living town named by an act, or why not.
+    fn standing_town(&self, t: usize) -> Result<(), String> {
+        if self.towns[t].alive { Ok(()) } else { Err(format!("{} has fallen", self.towns[t].name)) }
+    }
+
+    /// A good named by an act, by its name in the table of goods.
+    fn good_named(name: &str) -> Result<usize, String> {
+        crate::goods::GOODS.iter().position(|d| d.name == name).ok_or_else(|| format!("unknown good {name}"))
     }
 
     fn two_standing_realms(&self, x: usize, z: usize) -> Result<(), String> {
@@ -349,6 +365,54 @@ impl State {
                 let born = self.chars[c].born;
                 self.concord_line.push(crate::tongues::ConcordLife { id: c, born, element: e, need: "the gods' choosing".into(), revealed: None, died: None, deeds: vec![] });
                 let t = format!("The gods name {} the Concord.", self.full(c));
+                self.god_say(t)
+            }
+            // the markets (`trade.rs`): the player's verbs for the loop of the trade design, cut a road and watch the price
+            // answer. Each lasts to a year and is read by the markets' year.
+            "embargo" => {
+                let (x, z, years): (usize, usize, i64) = (get(a, "realm")?, get(a, "on")?, opt(a, "years")?.unwrap_or(10));
+                if x == z { return Err("an embargo is laid between two realms".into()); }
+                for k in [x, z] { if self.realms[k].extinct { return Err(format!("{} is no more", self.realms[k].name)); } }
+                let cut = self.roads_cut(x, z);
+                // one embargo between two realms: a new one replaces the old, and those run out are dropped
+                for (k, other) in [(x, z), (z, x)] { self.realms[k].mods.retain(|m| m.0 != "embargo" || (m.2 >= y && m.1 as usize != other)); }
+                self.realms[x].mods.push(("embargo", z as f64, y + years));
+                let t = format!("The gods forbid all trade between {} and {} for {}: no load may pass from the one to the other.{cut}",
+                                self.realms[x].name, self.realms[z].name, crate::prose::count_words(years, "year"));
+                self.god_say(t)
+            }
+            "close_road" => {
+                let (t, years): (usize, i64) = (get(a, "town")?, opt(a, "years")?.unwrap_or(5));
+                self.standing_town(t)?;
+                let cut = self.lanes_cut(&|p, q| p == t || q == t, false);
+                self.trade.closed.retain(|c| c.0 != t);
+                self.trade.closed.push((t, y + years));
+                let tx = format!("A curse falls on the roads{} of {}: nothing comes or goes for {}.{cut}", if self.towns[t].port { " and the harbour" } else { "" },
+                                 self.towns[t].name, crate::prose::count_words(years, "year"));
+                self.god_say(tx)
+            }
+            "glut" => {
+                let (t, good, loads): (usize, String, f64) = (get(a, "town")?, get(a, "good")?, get(a, "loads")?);
+                let g = Self::good_named(&good)?;
+                self.standing_town(t)?;
+                let Ok(i) = self.trade.markets.binary_search_by(|m| m.town.cmp(&t)) else { return Err(format!("{} has no market yet", self.towns[t].name)) };
+                // the one place goods are made from nothing: booked as the gods' gift, so the markets' books still balance
+                self.trade.markets[i].stock.0[g] += loads;
+                self.trade.given.0[g] += loads;
+                let tx = format!("{} loads of {good} appear in the market of {}, a gift of the gods.", crate::economy::thousands(loads), self.towns[t].name);
+                self.god_say(tx)
+            }
+            "blight" => {
+                let (good, years): (String, i64) = (get(a, "good")?, opt(a, "years")?.unwrap_or(5));
+                let g = Self::good_named(&good)?;
+                let (land, sea, place) = match (opt::<i32>(a, "lid")?, opt::<i32>(a, "sea")?) {
+                    (Some(l), None) => (l, -1, self.land_name(l)),
+                    (None, Some(s)) => (-1, s, format!("the shores of {}", self.sea_named(s))),
+                    _ => return Err("a blight falls on one land (lid) or one sea (sea)".into()),
+                };
+                self.trade.blights.retain(|b| !(b.good as usize == g && b.land == land && b.sea == sea));
+                self.trade.blights.push(crate::trade::Blight { good: g as u8, land, sea, until: y + years });
+                let t = format!("A blight falls on the {good} of {place} for {}: half as much comes to market.", crate::prose::count_words(years, "year"));
                 self.god_say(t)
             }
             "god_note" => { let t: String = get(a, "text")?; self.god_say(t) }

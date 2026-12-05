@@ -209,12 +209,17 @@ impl State {
         // the grain market: what towns have to spare goes to the greatest town of their landmass, whoever rules it. It
         // is what makes one town of a country a city: a seat lives on its realm, a market on everyone's surplus. What
         // it took from each town is kept for the markets' books (below)
+        // (the gods' hand: a town whose roads they have shut neither sends grain to the market nor takes it in, and no
+        // grain passes between two realms they forbid to trade)
         let mut grain_market: Vec<(usize, usize, f64)> = vec![];
+        let (banned, y) = (self.embargoes(), self.year);
+        let shut = |t: usize| self.trade.closed.iter().any(|c| c.0 == t && c.1 >= y);
         for m in self.great_markets(&live) {
             let want = SEAT_STORE * self.towns[m].pop - self.towns[m].food;
-            if want <= 0.0 { continue; }
-            let land = self.towns[m].landmass;
-            let sellers: Vec<(usize, f64)> = live.iter().copied().filter(|&t| t != m && self.towns[t].landmass == land && self.towns[t].food > self.towns[t].pop)
+            if want <= 0.0 || shut(m) { continue; }
+            let (land, km) = (self.towns[m].landmass, self.towns[m].realm);
+            let open = |t: usize| !shut(t) && { let k = self.towns[t].realm; banned.is_empty() || banned.binary_search(&(k.min(km), k.max(km))).is_err() };
+            let sellers: Vec<(usize, f64)> = live.iter().copied().filter(|&t| t != m && self.towns[t].landmass == land && self.towns[t].food > self.towns[t].pop && open(t))
                 .map(|t| (t, MARKET_SHARE * (self.towns[t].food - self.towns[t].pop))).collect();
             let on_offer: f64 = sellers.iter().map(|x| x.1).sum();
             if on_offer <= 0.0 { continue; }
