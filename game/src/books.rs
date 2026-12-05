@@ -633,6 +633,18 @@ fn trade_book(st: &State) -> Vec<String> {
         l.extend(["| House | Grew great in | Year | Holds a great market now |".into(), "|---|---|---|---|".into()]);
         for h in risen { l.push(format!("| {} | {} | {} | {} |", h.name, st.towns[h.merchant.1].name, h.merchant.0, if t.houses.iter().any(|e| e.0 == h.id) { "yes" } else { "no" })); }
     }
+    l.extend(["".into(), format!("## The lots of year {}", st.year), "".into()]);
+    if t.lots.is_empty() { l.push("No singular thing changed hands between realms this year.".into()); } else {
+        l.push(format!("Things that are not goods, one of a kind between two trading partners in a year at most: {}.", crate::sheet::lot_counts(st)));
+        l.extend(["".into(), "| Lot | From | To | What | Gold |".into(), "|---|---|---|---|---|".into()]);
+        for x in t.lots.iter().take(40) {
+            l.push(format!("| {} | {} | {} | {} | {} |", world::trade::LOT_KINDS[x.kind as usize % 4], st.realms[x.from].name, st.realms[x.to].name, crate::sheet::lot_what(st, x),
+                           if x.gold > 0.0 { format!("{:.0}", x.gold) } else { "-".into() }));
+        }
+    }
+    l.extend(["".into(), "## The gods' hand on the markets".into(), "".into()]);
+    let hand = crate::sheet::gods_hand(st);
+    if hand.is_empty() { l.push("The gods have laid no hand on the markets.".into()); } else { for h in hand { l.push(format!("- {h}")); } }
     l.extend(["".into(), "## The realms".into(), "".into(), "| Realm | Sold abroad | Bought abroad | Balance | Customs | Freight | Chief export | Chief import | Lacks |".into(), "|---|---|---|---|---|---|---|---|---|".into()]);
     for row in crate::sheet::trade_rows(st) { l.push(format!("| {} |", row.join(" | "))); }
     l

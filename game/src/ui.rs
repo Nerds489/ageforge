@@ -556,6 +556,9 @@ impl App {
         u.selects.insert("cul".into(), Select::new("People", god::people_opts()));
         u.selects.insert("gov".into(), Select::new("Government", ["tribal", "clan", "feudal", "republic", "theocracy", "administrative"].iter().map(|g| (g.to_string(), json!(g), String::new())).collect()));
         u.selects.insert("mon".into(), Select::new("Monster", ["troll", "wraith", "demon", "dragon"].iter().map(|g| (g.to_string(), json!(g), String::new())).collect()));
+        u.selects.insert("town".into(), Select::new("Town (type to search)", god::town_opts(&st)));
+        u.selects.insert("good".into(), Select::new("Good", god::good_opts()));
+        u.selects.insert("sea".into(), Select::new("Sea", god::sea_opts(&st)));
         u.set_input("in:amt", "");
         u.set_input("in:cname", "");
         u.selects.insert("cpeople".into(), Select::new("People", god::people_opts()));
@@ -671,8 +674,12 @@ impl App {
         let u = &self.mui;
         let num = |s: String, d: f64| s.trim().parse::<f64>().unwrap_or(d);
         let (a, b, land, cul) = (u.sel("ra"), u.sel("rb"), u.sel("land"), u.sel("cul"));
+        let (town, good, sea) = (u.sel("town"), u.sel("good"), u.sel("sea"));
         let amt = num(u.input("in:amt"), 0.0);
-        let need_a = ["monster", "plague", "famine", "bless", "gold", "govset", "break", "curse", "smite", "war", "peace"];
+        let years = |d: i64| json!(if amt >= 1.0 { amt as i64 } else { d });
+        let need_a = ["monster", "plague", "famine", "bless", "gold", "govset", "break", "curse", "smite", "war", "peace", "embargo"];
+        if ["close", "glut"].contains(&id.as_str()) && town.is_none() { notify(&mut self.toasts, "pick a town first", true); return; }
+        if ["glut", "blightl", "blights"].contains(&id.as_str()) && good.is_none() { notify(&mut self.toasts, "pick a good first", true); return; }
         if need_a.contains(&id.as_str()) && a.is_none() { notify(&mut self.toasts, "pick Realm A first", true); return; }
         let m = |pairs: Vec<(&str, Value)>| serde_json::Map::from_iter(pairs.into_iter().map(|(k, v)| (k.to_string(), v)));
         let (act, args) = match id.as_str() {
@@ -687,6 +694,14 @@ impl App {
                 (if id == "war" { "declare_war" } else { "impose_peace" }, m(vec![("a", a.unwrap()), ("b", b.unwrap())]))
             }
             "govset" => ("change_government", m(vec![("kid", a.unwrap()), ("gov", u.sel("gov").unwrap_or(json!("feudal")))])),
+            "embargo" => {
+                if b.is_none() || b == a { notify(&mut self.toasts, "pick two different realms", true); return; }
+                ("embargo", m(vec![("realm", a.unwrap()), ("on", b.unwrap()), ("years", years(10))]))
+            }
+            "close" => ("close_road", m(vec![("town", town.unwrap()), ("years", years(5))])),
+            "glut" => ("glut", m(vec![("town", town.unwrap()), ("good", good.unwrap()), ("loads", json!(if amt > 0.0 { amt } else { 1000.0 }))])),
+            "blightl" => { let Some(l) = land else { notify(&mut self.toasts, "pick a continent", true); return }; ("blight", m(vec![("good", good.unwrap()), ("lid", l), ("years", years(5))])) }
+            "blights" => { let Some(x) = sea else { notify(&mut self.toasts, "pick a sea", true); return }; ("blight", m(vec![("good", good.unwrap()), ("sea", x), ("years", years(5))])) }
             "era" | "golden" => { let Some(c) = cul else { notify(&mut self.toasts, "pick a people", true); return }; (if id == "era" { "raise_era" } else { "golden_age" }, m(vec![("culture", c)])) }
             "break" => { let Some(l) = land else { notify(&mut self.toasts, "pick a continent", true); return }; ("break_realm", m(vec![("kid", a.unwrap()), ("lid", l)])) }
             "curse" => {
@@ -1250,11 +1265,14 @@ impl App {
         rows.push((1, Box::new(move |f, r, _| label(f, r, "GOD MODE  (every act is written into the chronicle)", Style::default().fg(MAGENTA).add_modifier(Modifier::BOLD)))));
         rows.push((1, Box::new(move |f, r, _| label(f, r, "The world", Style::default().fg(TEXT).add_modifier(Modifier::BOLD)))));
         rows.push((3, Box::new(|f, r, u| { let p = parts(r, 3); u.select(f, p[0], "ra"); u.select(f, p[1], "rb"); u.select(f, p[2], "land"); })));
-        rows.push((3, Box::new(|f, r, u| { let p = parts(r, 4); u.select(f, p[0], "cul"); u.select(f, p[1], "gov"); u.select(f, p[2], "mon"); u.text_input(f, p[3], "in:amt", "amount / years"); })));
-        let button_rows: [Vec<(&'static str, &'static str, Variant)>; 3] = [
+        rows.push((3, Box::new(|f, r, u| { let p = parts(r, 4); u.select(f, p[0], "cul"); u.select(f, p[1], "gov"); u.select(f, p[2], "mon"); u.text_input(f, p[3], "in:amt", "amount / loads / years"); })));
+        rows.push((3, Box::new(|f, r, u| { let p = parts(r, 3); u.select(f, p[0], "town"); u.select(f, p[1], "good"); u.select(f, p[2], "sea"); })));
+        let button_rows: [Vec<(&'static str, &'static str, Variant)>; 4] = [
             vec![("calamity", "Wake calamity (continent)", Variant::Default), ("wcalamity", "World calamity", Variant::Default), ("monster", "Loose monster on A", Variant::Default), ("plague", "Plague on A", Variant::Default), ("famine", "Famine on A", Variant::Default), ("bless", "Bless harvest of A", Variant::Default)],
             vec![("gold", "Gold to A", Variant::Default), ("war", "A declares war on B", Variant::Default), ("peace", "Peace A and B", Variant::Default), ("govset", "Set A's government", Variant::Default), ("era", "Raise people's era", Variant::Default), ("golden", "Golden age for people", Variant::Default)],
             vec![("break", "Break A on continent", Variant::Error), ("curse", "Curse A's ruling house", Variant::Error), ("smite", "Smite A's seat", Variant::Error)],
+            vec![("embargo", "A embargoes B", Variant::Default), ("close", "Close town's roads", Variant::Default), ("glut", "Glut town with good", Variant::Default),
+                 ("blightl", "Blight good on continent", Variant::Default), ("blights", "Blight good by sea", Variant::Default)],
         ];
         for bs in button_rows {
             rows.push((3, Box::new(move |f, r, u| { let labels: Vec<&str> = bs.iter().map(|b| b.1).collect(); let rr = button_row(r, &labels); for (i, b) in bs.iter().enumerate() { u.button(f, rr[i], b.0, b.1, b.2); } })));
@@ -1268,8 +1286,9 @@ impl App {
         rows.push((1, Box::new(move |f, r, _| label(f, r, "Lists open on click or Enter; type to search them. Checklists: Space ticks, Enter closes. Opposite traits cancel.", Style::default().fg(MUTED)))));
         rows.push((3, Box::new(|f, r, u| { let rr = button_row(r, &["Create person", "Close"]); u.button(f, rr[0], "create", "Create person", Variant::Success); u.button(f, rr[1], "close", "Close", Variant::Default); })));
         // every control, in Tab order, and the row each sits on, so Tab reaches controls scrolled out of view
-        const ROW_IDS: [&[&str]; 15] = [&[], &[], &["ra", "rb", "land"], &["cul", "gov", "mon", "in:amt"],
-            &["calamity", "wcalamity", "monster", "plague", "famine", "bless"], &["gold", "war", "peace", "govset", "era", "golden"], &["break", "curse", "smite"], &[],
+        const ROW_IDS: [&[&str]; 17] = [&[], &[], &["ra", "rb", "land"], &["cul", "gov", "mon", "in:amt"], &["town", "good", "sea"],
+            &["calamity", "wcalamity", "monster", "plague", "famine", "bless"], &["gold", "war", "peace", "govset", "era", "golden"], &["break", "curse", "smite"],
+            &["embargo", "close", "glut", "blightl", "blights"], &[],
             &["in:cname", "cpeople", "csex", "in:cage", "crealm"], &["cclass", "in:clevel", "in:cprow", "in:ctal", "in:cgold"], &["in:cattrs", "cpers"],
             &["cgen", "clat", "chero"], &["corigin", "cambition", "cpreset", "in:cstory"], &[], &["create", "close"]];
         let heights: Vec<i32> = rows.iter().map(|(h, _)| *h as i32).collect();

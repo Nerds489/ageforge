@@ -658,6 +658,98 @@ and 13.2 against 11.8 and 11.0, bankruptcies 1.7 and 1.6 against 1.5 and 1.3.
 The golden world (seed 3, 40 years at 120 x 68) has no sea trade and no house rises in forty years: the same world,
 stored again under the new version. Of its books only `trade.md` changed, by its two new sections.
 
+### Lots and god acts (rules 17, 0.17.0)
+
+**Singular things never crossed a border, and the gods could not touch a market.** An item stayed in the market of
+the realm that made it, soulstones and monster parts were found at home or not at all, and books spread only by their
+own copying. A god could start a war or a famine but could not shut a road, forbid two realms their trade, flood a
+market or blight a land's making.
+
+**The lots** (`Trade.lots`, cleared each market year; one table in `trade.md`):
+- Each realm keeps its three largest **partners** by the worth of what its towns sold to and bought from theirs that
+  year (`RealmTrade.top`, ties by realm id). `lot_sellers` gives the partners that stand, are under no embargo with it,
+  and have sent it no lot of that kind, nor taken one from it, this year: **one lot of a kind between two realms a
+  year at most**.
+- **Items** (`crafts.rs` `market`, `buy_abroad`): a buyer who finds nothing at home looks in its partners' markets and
+  takes the best it can pay for at the item's value and the tariff (none without Coinage, 3%, 10% when its realm
+  protects its trade). The maker and enchanter are paid as at home; the tariff goes to the buyer's crown as customs.
+- **Soulstones** (`buy_soulstone`, before an enchanter works): an enchanter of the second tier or above with no stone
+  has its crown buy one from a partner holding two or more, at 50 gold times three to the tier, crown to crown.
+- **Monster parts** (`monsters.rs` `buy_part`, in the scribes' year): a crown whose scribes need hide, ash, horn or
+  scale at the third tier or above and hold under a fifth of a measure buys one measure from a partner holding more than
+  two, at the soulstone price of the part's tier.
+- **Books** (`works.rs` `books_abroad`, after the art year): along the year's 128 busiest lanes, busiest first, one
+  treatise, chronicle or epic with fewer than 40 copies is copied into the other realm's town at the end of a lane
+  when the realms are partners; a town with a School or an Arcane College always takes it, any other one time in
+  three (`prose::pick`, a fixed hash), the best book first.
+- **No new random draw.** Every choice is by worth, quality, id or the fixed hash.
+- **The criers tell only Legendary items** (rarity four and up), one a year at most, as minor lines unless the item
+  is a Relic or above: "Merchants carry a legendary steel longsword bearing two Lesser Flame enchantments from the
+  forges of Narbad to Grimak, where Under-King Dwain I buys it for 3,053 gold." / "A suit of legendary steel plate
+  bearing Lesser Warding and Lesser Vigor enchantments, forged in Aldton, is sold in Aldstead."
+
+**Four god acts** (`godmode.rs`, the god screen's fourth row of buttons, its town, good and sea lists):
+- `embargo {realm, on, years}` (ten years if none): no road between the two realms is open, no buyer of one takes from a
+  seller of the other by any way, the great grain market buys nothing across it, and no lot passes. A second embargo
+  between the same two replaces the first. `on` is a realm only for this act; elsewhere it is still a yes or no.
+- `close_road {town, years}` (five years if none): every road and quay of the town is shut (`Trade.closed`, read by `routes_on`), so it
+  neither sells nor buys, and the great grain market passes it by.
+- `glut {town, good, loads}`: the loads appear in the town's market at once and are booked in `Trade.given`, then as
+  the next market year's `Trade.gift`, so the conservation identity reads made + gift = used + spoiled + lost +
+  dropped + change in what is held.
+- `blight {good, lid or sea, years}` (five years if none): every town on the landmass, or on the sea's shores, makes half as much of the
+  good each season. The cut is on each season's making, not on `make` itself: `make` also sets the stock a town keeps,
+  and halving it made a town already holding that much make nothing at all (an early draft cut the world's timber
+  from 3,399 to 1,532 a year with one landmass blighted).
+- All four are checked by `check_ids` and `check_numbers` (`loads` 0 to a billion, `sea` one of the map's seas), refuse
+  dead towns, fallen realms, unknown goods and a blight with neither or both places, are recorded for replay like
+  every act, and end at their last year. The criers name the gods when a price doubles behind a shut road or an
+  embargo: "The gods forbid all trade between A and B." / "The gods have shut the roads of X."
+
+Snapshot format 11: `Lot`, `Blight`, `RealmTrade.top`, `Trade.blights`, `Trade.lots`, `Trade.given`, `Trade.gift`,
+all `since 11`; bounded by the realms, one lot of a kind a pair a year, and one blight per good and place.
+
+**On a real world** (seed 7, 480 x 270, year 200; each act on one copy of the world and not on another):
+- `close_road` on Thorthorforge (sold 148 to 221 loads of salt in each of the five years before, to 51 towns): it sold
+  none in each shut year against 165 to 220 open; its buyers' salt rose to 1.52 times the open price in the first year
+  (dearer in 43 of 51), 2.68 times by the fifth (51 of 51), their want met 0% against 73% to 85%. No price line named
+  the closing: none of the four towns of note among the buyers saw its price double against its norm.
+- `embargo` between the Horde of Durzskar and its largest partner (32 purchases between them the year before):
+  0 in each of six years against 4, 7 and 11 in the first three open. A purchase counts by the realms the two towns
+  stood in when the markets ran; a town conquered later in the year is not a crossing.
+- `glut` of 1,000 loads of salt in Durzskar: 5.46 gold a thousand loads a year on against 8.48 without; the books
+  balance to 2.2e-16.
+- `blight` on Aelreach (276 of 439 markets), five years: the world made 2,378 timber against 3,399 in the first year,
+  the land's stock fell from 7,151 to 4,580 against 7,146 open, and its price rose 6% by the fifth year. Timber sat
+  near its floor with two years' making in store, so a blight shows first in the stock. Salt on the same land: 12%
+  dearer by the fifth year.
+
+**What moved.** Twelve seeds at 300 years, medians, rules 16 and 17, with in brackets the same twelve under the two
+harmless nudges:
+
+| Measure | Rules 16 | Rules 17 |
+|---|---|---|
+| Growth, % a year | 0.473 (0.440; 0.452) | 0.500 (0.480; 0.503) |
+| Food per head | 1.005 (1.009; 1.026) | 1.046 (1.024; 1.020) |
+| Clergy, % of people | 1.24 (1.26; 1.32) | 1.23 (1.20; 1.29) |
+| People in towns over 10,000, % | 4.9 (4.1; 4.6) | 4.0 (4.6; 4.9) |
+| Item lots in 300 years | none | 452 (475; 427) |
+| Soulstones, monster parts, books | none | 1.5, 10, 37 (2, 13, 26; 3, 14, 3.5) |
+| Legendary lines in 300 years | none | 2 (2.5; 1.5); 32 in the busiest world |
+| Most lots of one kind between one pair in a year | none | 1 in every world |
+
+Every median stays inside the rules 16 ranges. Growth is the one measure that moved in one direction: paired by seed
+and nudge it rose in 27 of 36 worlds, by 0.05 points at the median, against a nudge-to-nudge difference of 0.044. The
+same 36 worlds without item lots (stones, parts and books still moving) grow as rules 16 did (pooled median 0.458,
+higher in 16 and lower in 20), so the lift is the items bought abroad; it stays inside the 0.37 to 0.57 historical
+band. The markets' share of a year (`tests/budget.rs`): thirty years cost 113.0 ms with the markets and 97.0 ms
+without, 16.5%.
+
+The golden world (seed 3, 40 years at 120 x 68) moves one item abroad in its fortieth year, so only the fingerprint's
+last hash changed. Of its books `trade.md` gained its two sections ("The lots of year 40": the Balheim Clans to the
+Chiefdom of Durkar, a Legendary Bronze Plate for 260 gold), and legends, minds and society tell the world the item
+changed.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.
@@ -720,7 +812,7 @@ Systems added after the port live only in the Rust world; the Python engine has 
   fingerprint did not move and the rules version did not rise. Each effect on the world is a rules version of its
   own: money came first (rules 10, above), then strategic supply (rules 12), then food (rules 13), then the
   chronicle (rules 14, words only), then comforts and materials (rules 15), then merchant houses and trade leagues
-  (rules 16); coin and plague along the lanes are to follow.
+  (rules 16), then lots and the gods' market acts (rules 17); coin and plague along the lanes are to follow.
   Trade is built in Rust only, by the operator's decision of 3 December 2026: the Python twin has no markets and
   is not to be given them, so the reference check has nothing to set these beside.
 

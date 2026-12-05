@@ -23,6 +23,24 @@ pub fn land_opts(st: &State) -> Vec<Opt> {
     ls.sort_by_key(|&l| std::cmp::Reverse(st.map.lands[l].size));
     ls.into_iter().map(|l| (format!("{} ({})", st.map.lands[l].name, st.map.lands[l].kind), json!(l), String::new())).collect()
 }
+/// The living towns, the most populous first: for the acts on a town's market.
+pub fn town_opts(st: &State) -> Vec<Opt> {
+    let mut ts: Vec<usize> = (0..st.towns.len()).filter(|&t| st.towns[t].alive).collect();
+    ts.sort_by(|&a, &b| st.towns[b].pop.total_cmp(&st.towns[a].pop).then(a.cmp(&b)));
+    ts.into_iter().map(|t| {
+        let x = &st.towns[t];
+        (format!("{} ({})", x.name, st.realms[x.realm].name).chars().take(45).collect(), json!(t),
+         format!("{} people{}{}", world::economy::thousands(x.pop), if x.port { ", a port" } else { "" }, if x.capital { ", a seat" } else { "" }))
+    }).collect()
+}
+/// The goods of the markets, by name.
+pub fn good_opts() -> Vec<Opt> {
+    world::goods::GOODS.iter().map(|d| (d.name.to_string(), json!(d.name), format!("{} gold a thousand loads at the base", d.base))).collect()
+}
+/// The named seas.
+pub fn sea_opts(st: &State) -> Vec<Opt> {
+    st.map.sea_names.iter().map(|(id, name)| (name.chars().take(45).collect(), json!(id), String::new())).collect()
+}
 pub fn people_opts() -> Vec<Opt> {
     (0..4).map(|p| (PEOPLES[p].to_string(), json!(p), format!("come of age at {}, live about {:.0} years, magic tier cap {}", ADULT[p], LIFESPAN[p], TIER_CAP[p]))).collect()
 }

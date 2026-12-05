@@ -34,6 +34,9 @@ pub struct Gates {
 
 pub fn mdist(a: (usize, usize), b: (usize, usize)) -> f64 { (a.0 as f64 - b.0 as f64).hypot(a.1 as f64 - b.1 as f64) }
 fn mon(kind: &str) -> &'static (&'static str, i32, (f64, f64), f64, f64, f64, usize, f64, f64) { MONSTER.iter().find(|m| m.0 == kind).unwrap_or(&MONSTER[0]) }
+/// The four monster parts, and the tier of soulstone the monster each comes from yields (`part_of`, `SOULSTONE`).
+pub const PART_NAMES: [&str; 4] = ["hide", "ash", "horn", "scale"];
+const PART_TIER: [usize; 4] = [1, 2, 3, 4];
 fn part_of(kind: &str) -> Option<usize> { match kind { "troll" | "beast" => Some(0), "wraith" => Some(1), "demon" => Some(2), "dragon" | "calamity" => Some(3), _ => None } }
 pub fn tier_of(power: f64) -> u32 { if power < 700.0 { 3 } else if power < 1700.0 { 4 } else if power < 3500.0 { 5 } else if power < 7000.0 { 6 } else { 7 } }
 fn curve(age: f64) -> f64 {
@@ -878,6 +881,23 @@ impl State {
         }
     }
 
+    /// A lot (`trade.rs` `Lot`): a realm whose scribes would be held to a lower tier for want of a part buys one
+    /// measure of it from a trading partner holding more than two, crown to crown, if its crown can pay. A measure costs
+    /// what a soulstone of the monster it comes from does (`crafts::STONE_PRICE`, times three a tier).
+    fn buy_part(&mut self, k: usize, part: usize) {
+        let price = crate::crafts::STONE_PRICE * 3f64.powi(PART_TIER[part] as i32);
+        if self.realms[k].gold < price { return; }
+        let Some(p) = self.lot_sellers(k, crate::trade::LOT_PART).into_iter().find(|&p| self.realms[p].parts[part] > 2.0) else { return };
+        self.realms[p].parts[part] -= 1.0;
+        self.realms[k].parts[part] += 1.0;
+        self.realms[k].gold -= price;
+        self.realms[p].gold += price;
+        let what = PART_NAMES[part];
+        self.books.push((k, "monster parts bought", -price, format!("a measure of {what} from {}", self.realms[p].name), NONE));
+        self.books.push((p, "monster parts sold", price, format!("a measure of {what} to {}", self.realms[k].name), NONE));
+        self.trade.lots.push(crate::trade::Lot { kind: crate::trade::LOT_PART, from: p, to: k, what: part, gold: price, told: false });
+    }
+
     fn scribes_year(&mut self) {
         let mut out: Vec<(usize, usize, i64)> = vec![];
         for c in self.living.clone() {
@@ -893,13 +913,14 @@ impl State {
         for (k, c, t) in out {
             if k >= self.realms.len() || self.realms[k].extinct { continue; }
             let mut tt = t as usize;
+            if tt >= 3 && self.realms[k].parts[PART_FOR_TIER[tt]] < 0.2 { self.buy_part(k, PART_FOR_TIER[tt]); }
             while tt >= 3 && self.realms[k].parts[PART_FOR_TIER[tt]] < 0.2 { tt -= 1; }
             let n = 1 + t as usize / 3;
             if tt >= 3 { self.realms[k].parts[PART_FOR_TIER[tt]] -= 0.2 * n as f64; }
             self.realms[k].scrolls[tt] += n as f64;
             self.chars[c].gold += 0.15 * 1.8f64.powi(tt as i32) * n as f64 * 0.5;
             if tt >= 4 && self.rng.random() < 0.25 {
-                let part = ["hide", "ash", "horn", "scale"][PART_FOR_TIER[tt]];
+                let part = PART_NAMES[PART_FOR_TIER[tt]];
                 let tx = format!("{} writes a scroll of the {} tier on {part} from a slain monster.", self.who(c), TIER_WORDS[tt]);
                 self.say("magic", tx, true);
             }

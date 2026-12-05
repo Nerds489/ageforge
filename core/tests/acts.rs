@@ -19,10 +19,10 @@ use _core::state::State;
 use _core::tables::{ATTRS, CLASSES, GENETIC, GOVS, PERSONALITY, SKILLS};
 use serde_json::{json, Value};
 
-const ACTS: [&str; 29] = ["create_character", "set_stat", "set_trait", "set_class", "make_hero", "crown_character", "marry", "make_love",
+const ACTS: [&str; 33] = ["create_character", "set_stat", "set_trait", "set_class", "make_hero", "crown_character", "marry", "make_love",
     "give_item", "make_immortal", "make_custom", "strike_down", "raise_dead", "wake_calamity", "loose_monster", "smite_town", "send_plague",
     "set_harvest", "grant_gold", "declare_war", "impose_peace", "change_government", "raise_era", "golden_age", "break_realm", "curse_house",
-    "name_concord", "god_note", "track"];
+    "name_concord", "god_note", "track", "embargo", "close_road", "glut", "blight"];
 
 fn world(seed: u64) -> State {
     let (s, i) = seed_state(seed);
@@ -111,6 +111,12 @@ fn chosen(st: &State, r: &mut Pcg64, act: &str, n: usize) -> Option<Value> {
         "break_realm" => json!({"kid": k, "lid": r.integers(0, st.map.lands.len() as i64)}),
         "curse_house" => json!({"hid": r.integers(0, st.houses.len() as i64)}),
         "god_note" => json!({"text": format!("A sign in the sky, the {n}th.")}),
+        "embargo" => json!({"realm": k, "on": pick(r, &realms.iter().copied().filter(|&x| x != k).collect::<Vec<_>>())?, "years": r.integers(1, 12)}),
+        "close_road" => json!({"town": pick(r, &towns)?, "years": r.integers(1, 12)}),
+        "glut" => json!({"town": pick(r, &st.trade.markets.iter().map(|m| m.town).filter(|&t| st.towns[t].alive).collect::<Vec<_>>())?,
+                         "good": _core::goods::GOODS[r.integers(0, _core::goods::G as i64) as usize].name, "loads": r.uniform(0.0, 5000.0)}),
+        "blight" => if on { json!({"good": _core::goods::GOODS[r.integers(0, _core::goods::G as i64) as usize].name, "lid": r.integers(0, st.map.lands.len() as i64), "years": r.integers(1, 12)}) }
+                    else { json!({"good": "salt", "sea": pick(r, &st.map.sea_names.iter().map(|s| s.0).collect::<Vec<_>>())?, "years": r.integers(1, 12)}) },
         _ => unreachable!("{act} has no arguments written for it here"),
     })
 }
@@ -124,7 +130,7 @@ fn any_sequence_of_acts_replays_to_the_same_world_and_leaves_it_whole() {
         assert_eq!(digest(&a), digest(&b), "case {case}: two worlds of one seed differ before any act");
         let mut r = Pcg64::from_state(0xac75 + case as u128, 0xDA3E_39CB_94B9_5BDB);
         for step in 0..60 {
-            // the first 29 steps of the first two cases are every act once, in order; after that the dice choose
+            // the first 33 steps of the first two cases are every act once, in order; after that the dice choose
             let act = if case < 2 && step < ACTS.len() { ACTS[step] } else { ACTS[r.integers(0, ACTS.len() as i64) as usize] };
             let Some(args) = chosen(&a, &mut r, act, step) else { continue };
             let args: &Args = args.as_object().unwrap();
