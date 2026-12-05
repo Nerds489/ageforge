@@ -8,6 +8,8 @@
 
 use std::collections::VecDeque;
 
+use serde_json::{json, Value};
+use world::people::NONE;
 use world::state::State;
 
 use crate::session::Event;
@@ -159,6 +161,119 @@ impl Digest {
     }
 }
 
+// ---------------------------------------------------------------- following a house
+
+/// A house followed. A life ends in fifty years or so; a house lasts five hundred. While a house is followed its head
+/// is tracked, and when the head dies, leaves it or is passed over for a kinsman who takes a throne, the tracking goes
+/// on to the next head with a letter. It is kept beside the record in `meta.json` (`houses`), not in the world: the
+/// world only ever sees the `track` acts the hand-overs write into the record, so a reopened world is the same world.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Follow {
+    pub house: usize,
+    /// The year it was first followed.
+    pub since: i64,
+    /// Who heads it now; NONE once no one of it is left living.
+    pub head: usize,
+    /// The house began the head's tracking, so unfollowing the house ends it. False for someone followed by hand.
+    pub brought: bool,
+    /// Every head followed, oldest first: who (NONE for the end of the line), the year, and the letter that said so.
+    pub heads: Vec<(usize, i64, String)>,
+}
+
+fn id_json(c: usize) -> Value { if c == NONE { Value::Null } else { json!(c) } }
+fn id_of(v: &Value) -> usize { v.as_u64().map(|n| n as usize).unwrap_or(NONE) }
+
+impl Follow {
+    pub fn to_json(&self) -> Value {
+        json!({"house": self.house, "since": self.since, "head": id_json(self.head), "brought": self.brought,
+               "heads": self.heads.iter().map(|h| json!([id_json(h.0), h.1, h.2])).collect::<Vec<Value>>()})
+    }
+    /// From `meta.json`; an entry this build cannot read is dropped, never guessed at.
+    pub fn from_json(v: &Value) -> Option<Follow> {
+        let house = v["house"].as_u64()? as usize;
+        let heads = v["heads"].as_array().map(|a| a.iter().filter_map(|h| Some((id_of(&h[0]), h[1].as_i64()?, h[2].as_str()?.to_string()))).collect()).unwrap_or_default();
+        Some(Follow { house, since: v["since"].as_i64().unwrap_or(0), head: id_of(&v["head"]), brought: v["brought"].as_bool().unwrap_or(false), heads })
+    }
+}
+
+/// The houses a world's `meta.json` says are followed.
+pub fn follows_of(meta: &Value) -> Vec<Follow> { meta["houses"].as_array().map(|a| a.iter().filter_map(Follow::from_json).collect()).unwrap_or_default() }
+
+/// Write the houses followed into `meta.json`.
+pub fn set_follows(meta: &mut Value, follows: &[Follow]) { meta["houses"] = Value::Array(follows.iter().map(Follow::to_json).collect()); }
+
+/// Who heads house `h`, given who did (`was`, NONE when no one has yet): a living member on a throne (the current
+/// head first, then the longest reigning, then the lowest id); else the head while they live and are of it; else
+/// their heir (`State::heir_of`) when the heir is of the house; else its eldest living member. NONE when no one of
+/// it is left living. Read from the world only: it draws nothing and changes nothing.
+pub fn head_of(st: &State, h: usize, was: usize) -> usize {
+    let of_house = |c: usize| c != NONE && st.chars.get(c).is_some_and(|ch| ch.alive && ch.house == h);
+    let crowned: Vec<usize> = st.realms.iter().filter(|k| !k.extinct && of_house(k.ruler)).map(|k| k.ruler).collect();
+    if crowned.contains(&was) { return was; }
+    if let Some(&c) = crowned.iter().min_by_key(|&&c| (st.chars[c].ruled.map(|r| r.1).unwrap_or(i64::MAX), c)) { return c; }
+    if of_house(was) { return was; }
+    if was != NONE && st.chars.get(was).is_some() {
+        let heir = st.heir_of(was);
+        if of_house(heir) { return heir; }
+    }
+    st.living.iter().copied().filter(|&c| of_house(c)).min_by_key(|&c| (st.chars[c].born, c)).unwrap_or(NONE)
+}
+
+/// A house's name, or what stands for it once the world has forgotten it.
+pub fn house_name(st: &State, h: usize) -> String { st.houses.get(h).map(|x| x.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "a forgotten house".into()) }
+
+fn who(st: &State, c: usize) -> String { crate::sheet::full_name(st, c) }
+
+/// How `now` stands to `was`: "the son of Aldo I", "the widow of Aldo I", or "a kinsman" when it is further off.
+fn kin(st: &State, was: usize, now: usize) -> String {
+    let (Some(a), Some(b)) = (st.chars.get(was), st.chars.get(now)) else { return "of the house".into() };
+    let of = who(st, was);
+    let she = b.female;
+    if a.children.contains(&now) { return format!("the {} of {of}", if she { "daughter" } else { "son" }); }
+    if a.spouse == now || b.spouse == was { return format!("the {} of {of}", match (a.alive, she) { (false, true) => "widow", (false, false) => "widower", (true, true) => "wife", (true, false) => "husband" }); }
+    if b.children.contains(&was) { return format!("the {} of {of}", if she { "mother" } else { "father" }); }
+    let shared = |x: usize| x != NONE && (x == b.father || x == b.mother);
+    if shared(a.father) || shared(a.mother) { return format!("the {} of {of}", if she { "sister" } else { "brother" }); }
+    if she { "a kinswoman".into() } else { "a kinsman".into() }
+}
+
+/// The throne `c` sits on, if any.
+fn throne(st: &State, c: usize) -> Option<String> { st.realms.iter().find(|k| !k.extinct && k.ruler == c).map(|k| k.name.clone()) }
+
+/// The letter that begins following a house.
+pub fn followed_letter(st: &State, h: usize, head: usize) -> String {
+    let rules = throne(st, head).map(|k| format!(" and rules {k}")).unwrap_or_default();
+    format!("You follow {}. {}, aged {}, heads it{rules}.", house_name(st, h), who(st, head), st.chars[head].age(st.year))
+}
+
+/// The letter of a succession: the head was `was` and is now `now` (NONE: no one of the house is left living).
+pub fn succession(st: &State, h: usize, was: usize, now: usize) -> String {
+    // what became of the head before: nothing to say when they live on in the house and a kinsman took a throne
+    let before = st.chars.get(was).map(|c| {
+        if !c.alive { format!("{} {}, aged {}.", who(st, was), c.cause.as_deref().unwrap_or("died"), c.age(c.died.unwrap_or(st.year))) }
+        else if c.house != h { format!("{} has left the house.", who(st, was)) }
+        else { String::new() }
+    }).unwrap_or_default();
+    let next = if now == NONE { "No one of the house is left living: the line you followed has ended.".to_string() } else {
+        let (name, age) = (who(st, now), st.chars[now].age(st.year));
+        let rel = if was == NONE { "of the house".to_string() } else { kin(st, was, now) };
+        match throne(st, now) {
+            Some(k) if before.is_empty() && st.chars.get(was).is_some() =>
+                format!("{name}, {rel}, aged {age}, sits on the throne of {k} and heads the house now; you follow them. {} lives on, aged {}.", who(st, was), st.chars[was].age(st.year)),
+            Some(k) => format!("{name}, {rel}, aged {age}, rules {k} and heads the house now; you follow them."),
+            None => format!("{name}, {rel}, aged {age}, heads the house now; you follow them."),
+        }
+    };
+    let parts = [format!("{}:", house_name(st, h)), before, next];
+    capital(&parts.iter().filter(|p| !p.is_empty()).cloned().collect::<Vec<String>>().join(" "))
+}
+
+/// A sentence that begins with a name such as "the Zuggash Blood" begins with a capital.
+pub fn capital(text: &str) -> String {
+    let mut c = text.chars();
+    match c.next() { Some(f) => f.to_uppercase().chain(c).collect(), None => String::new() }
+}
+
 /// How many letters the desk keeps.
 pub const KEPT: usize = 200;
 
@@ -210,6 +325,17 @@ impl Desk {
             self.file(Letter { year: st.year, weight: Weight::Stop, kind: "lives", text });
         }
         followed.retain(|c| !gone.contains(c));
+        why
+    }
+
+    /// Letters of the houses followed changing heads: each is filed as a Stop letter of the lives, and the answer
+    /// is why time should stop, when "someone I follow" is ticked.
+    pub fn handed(&mut self, year: i64, texts: &[String]) -> Option<String> {
+        let mut why = None;
+        for t in texts {
+            if self.watch.followed() && why.is_none() { why = Some(format!("Stopped in year {year}: {t}")); }
+            self.file(Letter { year, weight: Weight::Stop, kind: "lives", text: t.clone() });
+        }
         why
     }
 
@@ -278,6 +404,21 @@ mod tests {
         assert_eq!(desk.letters.len(), KEPT);
         let d = Digest::of(&year, 0, 7, Some((100.0, 3)), &st, 1.0, None, false);
         assert!(d.lines()[0].starts_with("Years 0 to 7") && d.lines()[1].contains("1 realms born, 0 fell"), "{:?}", d.lines());
+    }
+
+    /// A followed house is kept in meta.json as it was, the end of a line included; what cannot be read is dropped.
+    #[test]
+    fn a_followed_house_is_kept_with_the_world_as_it_was() {
+        let f = Follow { house: 4, since: 30, head: NONE, brought: true,
+                         heads: vec![(7, 30, "You follow the Kragskar Blood.".into()), (NONE, 43, "The line has ended.".into())] };
+        let mut meta = json!({"ops": []});
+        set_follows(&mut meta, std::slice::from_ref(&f));
+        assert!(meta["houses"][0]["head"].is_null() && meta["houses"][0]["heads"][1][0].is_null());
+        assert_eq!(follows_of(&meta), vec![f]);
+        meta["houses"] = json!([{"since": 3}, {"house": 2}]);
+        assert_eq!(follows_of(&meta).iter().map(|f| f.house).collect::<Vec<_>>(), vec![2]);
+        assert!(follows_of(&json!({})).is_empty());
+        assert_eq!(capital("the Kragskar Blood: ..."), "The Kragskar Blood: ...");
     }
 
     #[test]

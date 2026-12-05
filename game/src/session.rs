@@ -520,16 +520,86 @@ impl Session {
         self.write_snapshot(&st);
     }
 
-    fn record(&self, op: Value) {
+    fn record(&self, op: Value) { push_op(&mut lk(&self.meta), op); }
+
+    /// The houses followed, as `meta.json` holds them.
+    pub fn follows(&self) -> Vec<crate::news::Follow> { crate::news::follows_of(&lk(&self.meta)) }
+
+    /// Acts the session itself did to the world, and the houses followed as they now stand: written into the record
+    /// together, under one lock, so no save can catch the one without the other.
+    fn record_follows(&self, ops: Vec<Value>, follows: &[crate::news::Follow]) {
         let mut m = lk(&self.meta);
-        if !m["ops"].is_array() { m["ops"] = json!([]); }
-        let Some(ops) = m["ops"].as_array_mut() else { return };
-        if op[0] == "step" {
-            if let Some(last) = ops.last_mut() {
-                if last[0] == "step" { let n = last[1].as_i64().unwrap_or(0) + op[1].as_i64().unwrap_or(0); last[1] = json!(n); return; }
+        for op in ops { push_op(&mut m, op); }
+        crate::news::set_follows(&mut m, follows);
+    }
+
+    /// Track or untrack someone on the session's own account (a house's head): done to the world and returned as the
+    /// entry of the record that says so.
+    fn track(st: &mut State, c: usize, on: bool, house: usize) -> Value {
+        let args = serde_json::Map::from_iter([("c".to_string(), json!(c)), ("on".to_string(), json!(on)), ("house".to_string(), json!(house))]);
+        let _ = st.god_act("track", &args);
+        json!(["god", "track", Value::Object(args)])
+    }
+
+    /// Follow a house, or stop following it. Following tracks its head (unless they are tracked already) and, from
+    /// then on, each head after them; stopping ends the tracking of a head the house brought in, and leaves alone
+    /// someone followed by hand. Both are written into the record as `track` acts, so the world replays the same.
+    pub fn follow_house(&self, h: usize, on: bool) -> Result<String, String> {
+        if self.running.load(Ordering::SeqCst) { return Err("wait for the years to finish".into()); }
+        if self.broken.load(Ordering::SeqCst) { return Err("this world broke during a year; reopen it first".into()); }
+        let mut st = lk(&self.world);
+        let mut follows = self.follows();
+        let name = crate::news::house_name(&st, h);
+        let at = follows.iter().position(|f| f.house == h);
+        let mut ops = vec![];
+        let said = match (on, at) {
+            (true, Some(_)) => return Err(format!("You already follow {name}.")),
+            (false, None) => return Err(format!("You do not follow {name}.")),
+            (true, None) => {
+                if st.houses.get(h).is_none() { return Err("That house has passed out of the world's memory.".into()); }
+                let head = crate::news::head_of(&st, h, world::people::NONE);
+                if head == world::people::NONE { return Err(format!("No one of {name} is left living to follow.")); }
+                let brought = !st.chars[head].tracked;
+                if brought { ops.push(Self::track(&mut st, head, true, h)); }
+                let letter = crate::news::followed_letter(&st, h, head);
+                follows.push(crate::news::Follow { house: h, since: st.year, head, brought, heads: vec![(head, st.year, letter.clone())] });
+                letter
             }
+            (false, Some(i)) => {
+                let f = follows.remove(i);
+                let ends = f.brought && st.chars.get(f.head).is_some_and(|c| c.alive && c.tracked);
+                if ends { ops.push(Self::track(&mut st, f.head, false, h)); }
+                if ends { format!("You no longer follow {name}, nor {}.", crate::sheet::full_name(&st, f.head)) } else { format!("You no longer follow {name}.") }
+            }
+        };
+        self.record_follows(ops, &follows);
+        drop(st);
+        self.save();
+        self.snap_stale.store(true, Ordering::SeqCst);
+        self.books_stale.store(true, Ordering::SeqCst);
+        Ok(said)
+    }
+
+    /// Each followed house whose head has died, left it, or been passed over for a kinsman on a throne: the tracking
+    /// goes on to the next head, the act is written into the record in its place, and the letters are returned with
+    /// the new heads (NONE where a line has ended). Called after every year run and every act of the gods, never in a
+    /// replay, which reads the acts instead. Changes nothing when no head has changed.
+    fn hand_over(&self, st: &mut State) -> Vec<(String, usize)> {
+        let mut follows = self.follows();
+        let mut ops = vec![];
+        let mut out = vec![];
+        for f in follows.iter_mut() {
+            let now = crate::news::head_of(st, f.house, f.head);
+            if now == f.head { continue; }
+            let text = crate::news::succession(st, f.house, f.head, now);
+            f.brought = now != world::people::NONE && !st.chars[now].tracked;
+            if f.brought { ops.push(Self::track(st, now, true, f.house)); }
+            f.head = now;
+            f.heads.push((now, st.year, text.clone()));
+            out.push((text, now));
         }
-        ops.push(op);
+        if !out.is_empty() { self.record_follows(ops, &follows); }
+        out
     }
 
     /// The chronicle and the details written whole from the world's record. A world keeps the last
@@ -632,7 +702,15 @@ impl Session {
                 let seen = lk(&s.events).len();
                 s.flush(&st);
                 // the desk reads the year's entries; it is told the world, and changes nothing in it
-                let why = { let ev = lk(&s.events); lk(&s.desk).post(&st, &ev[seen.min(ev.len())..], &mut followed, watch) };
+                let mut why = { let ev = lk(&s.events); lk(&s.desk).post(&st, &ev[seen.min(ev.len())..], &mut followed, watch) };
+                // a followed house whose head died this year goes on to the next, with a letter
+                let handed = s.hand_over(&mut st);
+                if !handed.is_empty() {
+                    followed.extend(handed.iter().map(|h| h.1).filter(|&c| c != world::people::NONE));
+                    let texts: Vec<String> = handed.into_iter().map(|h| h.0).collect();
+                    let also = lk(&s.desk).handed(st.year, &texts);
+                    why = why.or(also);
+                }
                 if let Some(why) = why { lk(&s.desk).stopped_for = Some(why); s.stop.store(true, Ordering::SeqCst); }
                 let y = st.year;
                 s.year_now.store(y, Ordering::SeqCst);
@@ -713,6 +791,12 @@ impl Session {
             for (y, cat, t) in &c.journal { out += &format!("- **{y}** [{cat}] {t}\n"); }
             out += "\n";
         }
+        // the houses followed: the letters of each succession, in order (a world that follows none writes nothing here)
+        for f in self.follows() {
+            out += &format!("## {} (followed since year {})\n\n", crate::news::house_name(st, f.house), f.since);
+            for (_, y, t) in &f.heads { out += &format!("- **{y}** {t}\n"); }
+            out += "\n";
+        }
         fs::write(self.dir.join("tracked.md"), out)
     }
 
@@ -724,6 +808,9 @@ impl Session {
         let out = st.god_act(act, &args);
         // Recorded whether or not it worked: an act can change the world before it fails, and the replay must match.
         self.record(json!(["god", act, Value::Object(args)]));
+        // a head struck down by the gods hands the house on now, not when the next year turns
+        let handed = self.hand_over(&mut st);
+        if !handed.is_empty() { let texts: Vec<String> = handed.into_iter().map(|h| h.0).collect(); lk(&self.desk).handed(st.year, &texts); }
         self.flush(&st);
         drop(st);
         self.save();
@@ -751,6 +838,18 @@ impl Drop for Session {
         if self.books_stale.load(Ordering::SeqCst) { self.write_books(); }
         self.settle();
     }
+}
+
+/// Add an entry to a record: a run of years joins a run just before it, anything else is an entry of its own.
+fn push_op(m: &mut Value, op: Value) {
+    if !m["ops"].is_array() { m["ops"] = json!([]); }
+    let Some(ops) = m["ops"].as_array_mut() else { return };
+    if op[0] == "step" {
+        if let Some(last) = ops.last_mut() {
+            if last[0] == "step" { let n = last[1].as_i64().unwrap_or(0) + op[1].as_i64().unwrap_or(0); last[1] = json!(n); return; }
+        }
+    }
+    ops.push(op);
 }
 
 /// An entry's kind is the one its teller gave it (`State::say`). Only an entry told as "misc" is read for its words.
@@ -1295,6 +1394,110 @@ mod tests {
         assert_eq!(print(&lk(&r.world)), straight, "the world opened year by year differs");
         assert!(lk(&r.desk).digest.as_ref().is_some_and(|d| d.again && (d.from, d.to) == (0, 25)), "no digest of the last run");
         drop(r);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A followed house hands its tracking on: following it is a `track` act in the record, a head struck down by
+    /// the gods hands on at once and one who dies in the years hands on at the end of that year, each with a letter
+    /// and an act in the record. The world opened again by replaying the whole record is the same world, byte for
+    /// byte, tracking the same head; and unfollowing ends the tracking the house began, also in the record.
+    #[test]
+    fn a_followed_house_hands_on_to_its_heir_and_replays_the_same() {
+        use crate::news::Follow;
+        use world::people::NONE;
+        let dir = scratch("house");
+        let s = Session::create(&dir, "house", 8, 96, 54).unwrap();
+        s.advance(30, false);
+        wait(&s);
+        // the house with the most living members, so a death leaves someone to hand on to
+        let h = { let st = lk(&s.world);
+                  st.houses.ids().max_by_key(|&h| (st.living.iter().filter(|&&c| st.chars[c].alive && st.chars[c].house == h).count(), std::cmp::Reverse(h))).unwrap() };
+        let last_op = |s: &Session| lk(&s.meta)["ops"].as_array().and_then(|o| o.last().cloned()).unwrap();
+        let said = s.follow_house(h, true).unwrap();
+        assert!(said.starts_with("You follow ") && said.contains("heads it"), "{said}");
+        let head = s.follows()[0].head;
+        assert!(head != NONE && lk(&s.world).chars[head].tracked, "following a house did not track its head");
+        assert_eq!(last_op(&s), json!(["god", "track", {"c": head, "on": true, "house": h}]), "following the house is not in the record");
+        assert_eq!(meta_of(&dir)["houses"][0]["house"], json!(h), "the house followed is not kept with the world");
+        assert!(s.follow_house(h, true).is_err(), "a house was followed twice");
+        // struck down: the heir is tracked at once, with a letter on the desk
+        let a = serde_json::Map::from_iter([("c".to_string(), json!(head))]);
+        s.god("strike_down", a).unwrap();
+        let f: Follow = s.follows()[0].clone();
+        assert_eq!(f.heads.len(), 2, "no hand-over after the head was struck down: {f:?}");
+        let heir = f.head;
+        assert!(heir != NONE && heir != head && lk(&s.world).chars[heir].tracked, "the heir is not tracked");
+        assert!(f.heads[1].2.contains("was struck down by the gods") && f.heads[1].2.contains("heads the house now"), "{}", f.heads[1].2);
+        assert!(lk(&s.desk).letters.iter().any(|l| l.text == f.heads[1].2), "the succession letter is not on the desk");
+        assert_eq!(last_op(&s), json!(["god", "track", {"c": heir, "on": true, "house": h}]), "the hand-over is not in the record");
+        // years run until the house has changed heads by itself, or a century (a run stops at each followed death)
+        while s.follows()[0].heads.len() < 3 && s.year_now.load(Ordering::SeqCst) < 130 { s.advance(100, false); wait(&s); }
+        let f = s.follows()[0].clone();
+        let ops = lk(&s.meta)["ops"].as_array().cloned().unwrap();
+        let acts = ops.iter().filter(|o| o[1] == "track" && o[2]["house"] == json!(h)).count();
+        assert_eq!(acts, f.heads.iter().filter(|x| x.0 != NONE && x.0 != head).count() + 1, "a hand-over without its act, or an act without its hand-over: {ops:?}");
+        if f.head != NONE { assert!(lk(&s.world).chars[f.head].tracked, "the house's head now is not tracked"); }
+        eprintln!("{}", f.heads.iter().map(|x| format!("{}  {}", x.1, x.2)).collect::<Vec<_>>().join("\n"));
+        let played = whole(&s);
+        drop(s);
+        // the snapshot is the record's world, and so is the whole record replayed from the seed
+        assert!(verify(&dir).is_ok(), "{:?}", verify(&dir));
+        fs::remove_file(dir.join(SNAPSHOT)).unwrap();
+        let r = Session::load(&dir).unwrap();
+        assert!(opened(&r).starts_with("Replayed its record"), "{}", opened(&r));
+        assert!(whole(&r) == played, "the replayed world differs from the one played");
+        assert_eq!(r.follows(), vec![f.clone()], "the house followed did not come back with the world");
+        if f.head != NONE { assert!(lk(&r.world).chars[f.head].tracked, "the replayed world does not track the head"); }
+        // unfollowed: the tracking the house began ends, in the record; a second unfollow is refused
+        let n = lk(&r.meta)["ops"].as_array().map(|o| o.len()).unwrap();
+        let said = r.follow_house(h, false).unwrap();
+        assert!(said.starts_with("You no longer follow "), "{said}");
+        assert!(r.follows().is_empty() && r.follow_house(h, false).is_err());
+        if f.head != NONE && f.brought {
+            assert_eq!(last_op(&r), json!(["god", "track", {"c": f.head, "on": false, "house": h}]), "unfollowing is not in the record");
+            assert!(!lk(&r.world).chars[f.head].tracked);
+        } else { assert_eq!(lk(&r.meta)["ops"].as_array().map(|o| o.len()).unwrap(), n); }
+        drop(r);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Who heads a house: a crowned member first, the head while they live, then their heir, then the eldest; no one
+    /// when none is left living. Following a house with no one living is refused, not recorded.
+    #[test]
+    fn the_head_of_a_house_is_its_crowned_or_its_heir_or_its_eldest() {
+        use crate::news::head_of;
+        use world::people::NONE;
+        let (seed, init) = world::engine::seed_state(3);
+        let mut st = State::new_world(96, 54, seed, init);
+        st.run_years(40);
+        let k = (0..st.realms.len()).find(|&k| !st.realms[k].extinct && st.realms[k].ruler != NONE && st.chars[st.realms[k].ruler].house != NONE).unwrap();
+        let (ruler, h) = (st.realms[k].ruler, st.chars[st.realms[k].ruler].house);
+        // of its blood on thrones, the one who has reigned longest heads it, and a crowned head keeps it
+        let crowned: Vec<usize> = st.realms.iter().filter(|r| !r.extinct && st.chars.get(r.ruler).is_some_and(|c| c.alive && c.house == h)).map(|r| r.ruler).collect();
+        let first = *crowned.iter().min_by_key(|&&c| (st.chars[c].ruled.map(|r| r.1).unwrap_or(i64::MAX), c)).unwrap();
+        assert_eq!(head_of(&st, h, NONE), first, "a house on a throne is not headed by the one who has sat on one longest");
+        assert_eq!(head_of(&st, h, ruler), ruler, "a crowned head was passed over for another crowned kinsman");
+        let uncrowned = st.living.iter().copied().filter(|&c| st.chars[c].alive && st.chars[c].house == h && !crowned.contains(&c)).min_by_key(|&c| (st.chars[c].born, c));
+        if let Some(e) = uncrowned { assert_eq!(head_of(&st, h, e), first, "a crowned kinsman did not take the house from its head"); }
+        // a house none of whose blood rules: the head stays while alive, and the eldest heads it first
+        if let Some(q) = st.houses.ids().find(|&q| !st.realms.iter().any(|r| !r.extinct && st.chars.get(r.ruler).is_some_and(|c| c.house == q))
+                                                && st.living.iter().filter(|&&c| st.chars[c].alive && st.chars[c].house == q).count() >= 2) {
+            let members: Vec<usize> = st.living.iter().copied().filter(|&c| st.chars[c].alive && st.chars[c].house == q).collect();
+            let eldest = *members.iter().min_by_key(|&&c| (st.chars[c].born, c)).unwrap();
+            assert_eq!(head_of(&st, q, NONE), eldest);
+            let other = *members.iter().find(|&&c| c != eldest).unwrap();
+            assert_eq!(head_of(&st, q, other), other, "a living head was passed over with no throne in it");
+        }
+        // with every member dead, no one heads it
+        for c in st.living.clone() { if st.chars[c].house == h { st.kill(c, "died in a test".into()); } }
+        assert_eq!(head_of(&st, h, ruler), NONE);
+        let dir = scratch("nohead");
+        let s = Session::create(&dir, "nohead", 3, 96, 54).unwrap();
+        *lk(&s.world) = st;
+        let n = lk(&s.meta)["ops"].as_array().map(|o| o.len()).unwrap();
+        assert!(s.follow_house(h, true).unwrap_err().contains("left living"));
+        assert!(s.follows().is_empty() && lk(&s.meta)["ops"].as_array().map(|o| o.len()).unwrap() == n, "a refused follow was recorded");
+        drop(s);
         let _ = fs::remove_dir_all(&dir);
     }
 }
