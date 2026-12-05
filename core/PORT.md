@@ -177,7 +177,8 @@ towns have (a year of ending, `free_*`, `clear_*_place`) is the next step, and u
 100,000 years is not a practical run: the year at 50,000 would cost well over a second.
 
 Also still growing, slowly: cycles (43 at 10,000), religions, epidemics, names in use other than towns', and
-`pop_log` (one number a year).
+`pop_log` (one number a year). (Since rules 7, names are freed and epidemics kept to memory; cycles and religions
+still grow.)
 
 ### Flat years (rules 7, 0.7.0)
 
@@ -336,7 +337,7 @@ deposit the neighbour held and it lacked, bought in or not. Twelve seeds at year
 harmless nudges (one town's people a part in a billion more, another's a part in a billion less), which moved every
 seed:
 
-| Measure | Rules 10 | Rules 11 |
+| Measure | Rules 10 | Rules 12 |
 |---|---|---|
 | Crafts in Steel or a finer metal, a world | 2,725 (3,380; 2,273) | 4,954 (4,863; 4,238) |
 | Masterworks, a world | 1 (0; 0) | 2 (2; 0.5) |
@@ -543,7 +544,7 @@ and every town while the markets sleep, reads as the mean town. No random number
 **What moved.** Twelve seeds at 300 years, medians, rules 13 then 15, with in brackets the same twelve under the two
 harmless nudges (one town's people a part in a billion more, another's a part in a billion less):
 
-| Measure | Rules 13 | Rules 14 |
+| Measure | Rules 13 | Rules 15 |
 |---|---|---|
 | Growth, % a year | 0.473 (0.468; 0.478) | 0.495 (0.471; 0.512) |
 | Food per head | 1.036 (1.019; 1.035) | 1.028 (0.996; 1.005) |
@@ -634,7 +635,7 @@ took from the towns' coin alone. The ports of a sea traded with each other on th
 **What moved.** Twelve seeds at 300 years, medians, rules 14 without and with houses and leagues, with in brackets the same twelve under the two
 harmless nudges (one town's people a part in a billion more, another's a part in a billion less):
 
-| Measure | Rules 14 | Rules 15 |
+| Measure | Rules 14 | Rules 14 with houses and leagues |
 |---|---|---|
 | Growth, % a year | 0.473 (0.468; 0.478) | 0.492 (0.465; 0.487) |
 | Food per head | 1.036 (1.019; 1.035) | 1.026 (1.020; 1.028) |
