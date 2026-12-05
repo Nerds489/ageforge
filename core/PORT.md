@@ -750,6 +750,71 @@ last hash changed. Of its books `trade.md` gained its two sections ("The lots of
 Chiefdom of Durkar, a Legendary Bronze Plate for 260 gold), and legends, minds and society tell the world the item
 changed.
 
+### Plague along the lanes (rules 18, 0.18.0)
+
+**A sickness went by distance, not by where people went.** Each sick town met every town within 12 cells and every
+port within 45 cells of a sick port, whatever passed between them. Busy market towns were struck less often than quiet
+ones (2.35 against 2.71 a century at year 1,000) and towns with few roads were struck most (3.42).
+
+**The ways** (`trade::Ways`, kept in `Scratch.ways` outside the snapshot, stamped with its year): `goods_year` already
+walks each sale's path; it now adds up the loads carried on each road and records a sea leg from the last town before
+the sea to the first after it. `ways_of` builds the year's contacts between living towns once a year, after the
+markets and before the plague in the same year, so a world read between years finds them made afresh:
+- a road counts if its towns are under `NEAR` (12) cells apart or if trade carried anything on it; its neighbour weight
+  is 1 when open and a half when shut by war or siege;
+- a sea leg counts for each pair of ports a ship sailed between that year;
+- a town the gods have shut (`Trade.closed`) has no road and no quay, and a blockaded harbour sails no ship.
+With the markets asleep, `ways_now` gives the roads with no trade on them.
+
+**`plague_year`:** each sick town draws once per contact, in a fixed order (by the other town's place, roads before sea
+legs), with chance `spread x attack x way`: on a road `near + BY_ROAD x loads / (loads + ROAD_HALF)`, on a sea leg
+`BY_SEA x loads / (loads + SEA_HALF)`. `ROAD_HALF` is 8 bulk loads (about the median on a used road), `SEA_HALF` 1, `BY_ROAD`
+3 and `BY_SEA` 4. The 45-cell port rule is gone, and so is the scan of every town for each sick one. Sea legs are summed
+after a stable sort, so the loads between two ports always add in the same order. A great pestilence's first landing on
+a new landmass is told once: "X comes ashore at Y on Z, carried by ship from W."
+
+**What moved.** Twelve seeds at 480 x 270 for 1,000 years, medians, plain and the two harmless nudges, the rule against
+rules 16 (the step was drafted before rules 17 landed; the lots do not touch the plague):
+
+| Measure | Before | Plague along the lanes |
+|---|---|---|
+| Great pestilence deaths, % (band 35 to 55) | 44.9 / 45.7 / 44.1 | 44.7 / 44.5 / 46.3 |
+| First return (10 to 20) | 17.1 / 12.7 / 15.8 | 13.6 / 15.1 / 12.7 |
+| Second return (10 to 15) | 11.9 / 13.2 / 11.0 | 11.4 / 10.2 / 10.2 |
+| Later returns (5 to 10) | 6.95 / 6.6 / 6.85 | 6.4 / 6.2 / 5.95 |
+| Growth, % a year | 0.232 / 0.239 / 0.223 | 0.241 / 0.234 / 0.237 |
+| Urban, % | 9.35 / 7.27 / 9.63 | 9.30 / 8.38 / 8.02 |
+| Food per head | 1.03 / 1.02 / 1.03 | 1.04 / 1.03 / 1.02 |
+| Struck a century: busiest quarter / quieter half | 2.35 / 2.71 | 2.09 / 1.70 |
+| Struck a century: 6 or more roads / 0 to 2 | 2.26 / 3.42 | 1.92 / 1.25 |
+| Years to first strike: port / inland | 8.0 / 11.0 | 9.05 / 11.9 |
+
+The four bands, growth, urban share and food stay inside the nudges' spread. New infections: 64% along a trade road,
+17% by a sea leg, 19% between neighbours. Busy market towns are now struck more often than quiet ones, and towns with
+few roads least. Ports are still struck sooner than inland towns; their lead in how often is smaller, because they no
+longer meet some ten ports each within 45 cells late in a world, and small outbreaks late in a world reach fewer towns
+(3.75 against 6.95) for the same reason. Busy towns are **not** reached sooner, by years to first strike or by cells
+from the source a year: for a great pestilence `spread x attack x way` is one or more on nearly every road, so it
+crosses every road each year whatever the trade carried.
+
+Checked again on rules 17 at 300 years (12 seeds, plain and both nudges, medians rules 17 then rules 18): growth 0.501 /
+0.480 / 0.503 and 0.460 / 0.498 / 0.478, food per head 1.046 / 1.024 / 1.020 and 1.041 / 1.028 / 1.010, clergy 1.22 /
+1.20 / 1.29% and 1.28 / 1.31 / 1.37%, urban 4.03 / 4.59 / 4.87% and 6.01 / 5.00 / 4.46%. Paired by seed and nudge, none
+moves one way: rules 18 is higher in 14 of 36 worlds for growth, 22 for clergy, 17 for urban share and 17 for food.
+
+**Found on the way.** `raise_dead` set a person alive but left them off the living list when they had died long
+enough ago to be dropped from it: `rebuild_living` adds back only those entered after the last of the living. They
+walked again but were never aged, fed or counted, and the acts walker in `tests/world.rs` caught it once rules 18's
+world led it to raise such a person. The act now puts them back in id order (`tests/acts.rs`
+`the_raised_dead_are_counted_among_the_living`). Four tests rested on one seed's history and were moved off it: the
+shut-road test shuts the salt town that sold most to others, the lots test searches on to the worlds that carry a book
+abroad, the sea test looks for the first world whose ships cross the sea, and the chronicle test knows all three forms
+of an item bought abroad (two had never appeared in its worlds) and holds them to one a year.
+
+Built in Rust only; the Python twin keeps the old spread. No snapshot field was added. The golden world (seed 3, 40
+years at 120 x 68) meets no great pestilence, but a draw per contact in place of a draw per town in reach changes the
+world's random stream wherever a sickness spreads, so the fingerprint and every book but `tracked.md` changed.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.
@@ -812,7 +877,8 @@ Systems added after the port live only in the Rust world; the Python engine has 
   fingerprint did not move and the rules version did not rise. Each effect on the world is a rules version of its
   own: money came first (rules 10, above), then strategic supply (rules 12), then food (rules 13), then the
   chronicle (rules 14, words only), then comforts and materials (rules 15), then merchant houses and trade leagues
-  (rules 16), then lots and the gods' market acts (rules 17); coin and plague along the lanes are to follow.
+  (rules 16), then lots and the gods' market acts (rules 17), then plague along the lanes (rules 18); coin is to
+  follow.
   Trade is built in Rust only, by the operator's decision of 3 December 2026: the Python twin has no markets and
   is not to be given them, so the reference check has nothing to set these beside.
 

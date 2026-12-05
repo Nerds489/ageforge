@@ -57,6 +57,8 @@ pub struct Scratch {
     /// living beast of the land how near every town is to it.
     pub threat_towns: Vec<(bool, (usize, usize), i32)>,
     pub threat_rows: Vec<ThreatRow>,
+    /// `goods_year`: the year's ways between the towns, for `plague_year` (`trade::Ways`, which says what year it is for).
+    pub ways: crate::trade::Ways,
 }
 
 #[derive(Default, Clone, Debug, PartialEq)]

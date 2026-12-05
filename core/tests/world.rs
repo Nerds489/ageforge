@@ -44,7 +44,7 @@ fn a_seed_grows_one_world() {
 /// alters how worlds grow without raising `RULES_VERSION` fails here instead of silently rewriting players' saved
 /// worlds. When the rules change on purpose: raise `RULES_VERSION` and put the new fingerprint (printed on failure)
 /// here with it.
-const GOLDEN: (i64, [u64; 6]) = (17, [40, 543, 74, 14, 847, 18439249717705392138]);
+const GOLDEN: (i64, [u64; 6]) = (18, [40, 542, 66, 16, 800, 8072765001181943757]);
 
 #[test]
 fn the_rules_version_names_the_world_it_grows() {
@@ -293,7 +293,7 @@ fn a_world_that_does_not_hold_together_is_caught() {
     let broken: Vec<(&str, fn(&mut State))> = vec![
         ("belongs to realm", |st| { let c = st.living[0]; st.chars[c].realm = st.realms.len() + 5; }),
         ("living list", |st| { st.living.swap(0, 1); }),
-        ("living list", |st| { let c = st.living.remove(3); assert!(st.chars[c].alive); }),
+        ("living list", |st| { let i = st.living.iter().position(|&c| st.chars[c].alive).unwrap(); st.living.remove(i); }),
         ("not among that realm's towns", |st| { let t = st.towns.iter().position(|t| t.alive).unwrap(); let k = st.towns[t].realm; st.realm_towns[k].retain(|&x| x != t); }),
         ("is of realm", |st| { let n = st.realms.len(); st.towns[0].realm = n; }),
         ("people", |st| { let t = st.towns.iter().position(|t| t.alive).unwrap(); st.towns[t].pop = f64::NAN; }),

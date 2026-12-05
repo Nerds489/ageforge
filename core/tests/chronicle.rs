@@ -1,7 +1,8 @@
 //! The markets reach the chronicle (`criers.rs`): a price is told only with its cause and six a year at most, a town's
 //! prices once in twenty years, a seat's dearth with its cause, a new source once, and the busy roads a war or a
 //! blockade cuts in the war's or the battle's own entry; a merchant house rising, one a year at most, and a league's
-//! rise, embargo and end. What the markets tell changes nothing but the chronicle.
+//! rise, embargo and end; a legendary item bought abroad, one a year at most. What the markets tell changes nothing
+//! but the chronicle.
 
 use _core::criers::{DEARTHS_A_YEAR, NEW_A_YEAR, PRICES_A_YEAR, TOLD_EVERY};
 use _core::engine::seed_state;
@@ -16,7 +17,7 @@ fn world(seed: u64, w: usize, h: usize, years: i64, quiet: bool) -> State {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Line { Dear, Cheap, Dearth, Source, Road, Sea, House, League }
+enum Line { Dear, Cheap, Dearth, Source, Road, Sea, House, League, Lot }
 
 /// What a chronicle entry is of the markets' lines, if it is one.
 fn line(kind: &str, text: &str) -> Option<Line> {
@@ -24,7 +25,9 @@ fn line(kind: &str, text: &str) -> Option<Line> {
         "trade" if text.starts_with("**") && text.contains(" in price in ") => Some(Line::Dear),
         "trade" if text.contains(" cheap in ") || text.contains(" for little in ") => Some(Line::Cheap),
         "trade" if text.starts_with("No ") && text.contains(" the court of ") => Some(Line::Dearth),
-        "trade" if text.contains(" to the markets of ") || text.contains(" as far away as ") || text.starts_with("Merchants carry ") => Some(Line::Source),
+        "trade" if text.contains(" to the markets of ") || text.contains(" as far away as ") => Some(Line::Source),
+        // a legendary item bought abroad (`cry_item_abroad`), in any of its three forms
+        "trade" if text.starts_with("Merchants carry ") || text.contains(", forged in ") => Some(Line::Lot),
         "trade" if text.starts_with("**") && ["grows great on", "grows rich on", "is master of the"].iter().any(|w| text.contains(w)) => Some(Line::House),
         "trade" if text.starts_with("**") && [" bind themselves into ", " swear ", " is sworn at ", " shuts the harbours of ", " breaks apart:"].iter().any(|w| text.contains(w)) => Some(Line::League),
         "trade" => panic!("a line of the markets of no kind the test knows: {text}"),
@@ -72,11 +75,11 @@ fn the_markets_tell_their_news_with_its_causes_and_no_more() {
                 }
                 told.push((town, *y));
             }
-            let class = match l { Line::Dear | Line::Cheap => 0, Line::Dearth => 1, Line::Source => 2, Line::House => 4, _ => 3 };
+            let class = match l { Line::Dear | Line::Cheap => 0, Line::Dearth => 1, Line::Source => 2, Line::House => 4, Line::Lot => 5, _ => 3 };
             *per_year.entry((*y, class)).or_default() += 1;
         }
         for (&(y, class), &n) in &per_year {
-            let most = match class { 0 => PRICES_A_YEAR, 1 => DEARTHS_A_YEAR, 2 => NEW_A_YEAR, 4 => 1, _ => usize::MAX };
+            let most = match class { 0 => PRICES_A_YEAR, 1 => DEARTHS_A_YEAR, 2 => NEW_A_YEAR, 4 | 5 => 1, _ => usize::MAX };
             assert!(n <= most, "seed {seed}, year {y}: {n} lines of class {class}, over {most}");
         }
         // the markets' memory is bounded by the living towns and the years
