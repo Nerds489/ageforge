@@ -87,7 +87,10 @@ rain shadow.
 
 Famines come out of all of that, not from a dice roll.
 
-**Plague.** Great pestilences sweep the world and return in waves to those they missed, a generation apart.
+**Plague.** Great pestilences sweep the world and return in waves to those they missed, a generation apart. A
+sickness goes where people and goods go: between neighbours on a road, along the roads the year's trade used and by
+ship along the sea lanes it sailed, so ports catch it first, busy market towns catch it most often, and a town whose
+roads and harbour are shut is spared.
 
 **Art, books, heirlooms and monuments.** Only the gifted make them: the artistic trait comes in about one birth in
 seventy and runs in families.

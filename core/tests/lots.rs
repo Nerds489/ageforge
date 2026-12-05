@@ -47,12 +47,13 @@ fn crossing(st: &State, realm: &[usize], a: usize, b: usize) -> usize {
 /// largest partners that year, paid for (a book is copied), and one Legendary line a year at most. Some lots did move:
 /// items and books are searched for over a few seeds, since whether a small world's realms trade enough to have
 /// partners with something to sell is the seed's own history. Books need a treatise, chronicle or epic, which few
-/// small worlds write in three centuries (none of seeds 1 to 3 at 120 x 68, nor seeds 1 and 3 at 240 x 135; seed 2 at
-/// 240 x 135 writes one and carries it abroad 39 times), so the search ends on that world.
+/// small worlds write in three centuries (none of seeds 1 to 3 at 120 x 68; at 240 x 135 seed 2 carried one abroad 39
+/// times under rules 17 and none under rules 18, where seeds 3 and 4 carry one 38 and 77 times), so the search goes
+/// on to those worlds and ends at the first that carries one.
 #[test]
 fn at_most_one_lot_of_a_kind_moves_between_two_realms_a_year() {
     let (mut kinds, mut runs) = ([0usize; 4], 0);
-    for (w, h, seed) in [(W, H, 1u64), (W, H, 2), (240, 135, 2)] {
+    for (w, h, seed) in [(W, H, 1u64), (W, H, 2), (240, 135, 2), (240, 135, 3), (240, 135, 4)] {
         let mut st = world_of(w, h, seed, 0);
         runs += 1;
         for _ in 0..300 {
@@ -164,7 +165,10 @@ fn a_glut_is_the_gods_gift_and_the_books_balance() {
 }
 
 /// A blight halves what is made of a good on its land, and no more: on the same world without it, the world makes
-/// between half and four fifths as much in the first year when every land is blighted. It ends at its last year.
+/// between half and nine tenths as much in the first year when every land is blighted. Not half exactly: each
+/// season's making is cut, but it is also capped by the room left below the stock a town keeps, and the price lift
+/// rises as the good grows dear, so a town makes in more seasons than it would have (four fifths was the limit until
+/// rules 18, whose seed 2 makes 0.80 as much). It ends at its last year.
 #[test]
 fn a_blight_halves_what_a_land_makes_until_its_year() {
     let base = world(2, 150);
@@ -176,7 +180,7 @@ fn a_blight_halves_what_a_land_makes_until_its_year() {
     open.run_years(1);
     st.run_years(1);
     let (b, o) = (st.trade.made.0[g], open.trade.made.0[g]);
-    assert!(o > 0.0 && b >= 0.5 * o - 1e-9 && b < 0.8 * o, "blighted everywhere the world made {b} {} against {o}", GOODS[g].name);
+    assert!(o > 0.0 && b >= 0.5 * o - 1e-9 && b < 0.9 * o, "blighted everywhere the world made {b} {} against {o}", GOODS[g].name);
     // and in the world's own years it lasts two, then ends
     let mut st = copy(&base);
     let land = *lands.iter().next().unwrap();

@@ -1,4 +1,4 @@
-//! The common people (populace.py): the estates' moods, risings, and plague along the roads and sea lanes.
+//! The common people (populace.py): the estates' moods, risings, and plague along the roads and sea lanes trade used.
 
 use crate::economy::thousands;
 use crate::people::*;
@@ -25,6 +25,17 @@ pub const WARES_MOOD: f64 = 4.0;
 /// who die of it, and how far going without them raises it (rules 15). Who catches it, and where it spreads, is not
 /// theirs to change.
 pub const HERBS_CURE: f64 = 0.2;
+/// A sickness goes where people and goods go (rules 17): along the roads the markets used and the sea legs their
+/// ships sailed that year, as well as between near neighbours on a road (`trade::Ways`). A way's busyness is
+/// `loads / (loads + half)`, a half at `ROAD_HALF` loads of bulk 1 a year on a road (about the median of the roads
+/// trade uses) and at `SEA_HALF` on a sea leg (a ship's hold, where the median leg carries well under one). At its
+/// busiest a road carries a sickness `BY_ROAD` times as readily as the meeting of neighbours does, and a sea leg
+/// `BY_SEA` times: a galley fleet took the Black Death from Caffa to Messina in 1347, and it went up the Italian and
+/// Hanseatic routes from the ports it landed at, while a town whose roads and harbour were shut was spared longer.
+pub const ROAD_HALF: f64 = 8.0;
+pub const SEA_HALF: f64 = 1.0;
+pub const BY_ROAD: f64 = 3.0;
+pub const BY_SEA: f64 = 4.0;
 
 impl State {
     pub fn moods_year(&mut self) {
@@ -149,6 +160,9 @@ impl State {
         // herbs: the share of each town that sickens, against the mean town, by people
         let mut cure = vec![1.0; self.towns.len()];
         for (&t, h) in towns.iter().zip(self.above_mean(&towns, Reads::Herbs, true)) { cure[t] = 1.0 - HERBS_CURE * h; }
+        // the year's ways between the towns, drawn by the markets (or, while they sleep, the roads between neighbours)
+        let ways = if self.scratch.ways.year == y { std::mem::take(&mut self.scratch.ways) } else { self.ways_now() };
+        let busy = |loads: f64, half: f64| loads / (loads + half);
         for e in live {
             let front = std::mem::take(&mut self.epidemics[e].front);
             let (fat, spread) = (self.epidemics[e].fatality, self.epidemics[e].spread);
@@ -156,6 +170,15 @@ impl State {
             // died wherever the Black Death reached)
             let carry = if self.epidemics[e].great || self.epidemics[e].wave > 0 { 1.0 } else { 0.8 };
             let mut new: Vec<(usize, f64)> = vec![];
+            // a great pestilence in its first coming is told when a ship first brings it to a land it had not reached
+            let told = self.epidemics[e].great && self.epidemics[e].wave == 0;
+            let mut lands: Vec<i32> = vec![];
+            if told {
+                lands = self.epidemics[e].towns.iter().chain(front.iter().map(|f| &f.0)).map(|&t| self.towns[t].landmass).collect();
+                lands.sort_unstable();
+                lands.dedup();
+            }
+            let mut ashore: Vec<(usize, usize)> = vec![];
             for (tid, load) in front {
                 if !self.towns[tid].alive { continue; }
                 let s = &self.towns[tid];
@@ -163,7 +186,7 @@ impl State {
                 let sick = attack * cure[tid];
                 let mend = (20.0 * s.arcane).min(0.3);
                 let dead = s.pop * sick * fat * (1.0 - (heal[s.realm] + mend + 0.05 * learning[tid][0]).min(0.7));
-                let (pos, port, realm) = (s.pos, s.port, s.realm);
+                let realm = s.realm;
                 if !self.epidemics[e].towns.contains(&tid) { self.epidemics[e].at_risk += self.towns[tid].pop; }
                 let s = &mut self.towns[tid];
                 s.pop -= dead;
@@ -172,15 +195,17 @@ impl State {
                 self.epidemics[e].deaths += dead;
                 self.epidemics[e].towns.insert(tid);
                 if attack < 0.02 { continue; }
-                for &o in &towns {
-                    let op = self.towns[o].pos;
-                    let d = (op.0 as f64 - pos.0 as f64).hypot(op.1 as f64 - pos.1 as f64);
-                    let road = d < 12.0 && d > 0.0;
-                    let sea = self.towns[o].port && d < 45.0 && port;
-                    if !(road || sea) { continue; }
-                    if self.rng.random() < spread * attack * if sea { 1.6 } else { 1.0 }
+                for c in ways.of(tid) {
+                    let o = ways.towns[c.to as usize];
+                    if !self.towns[o].alive { continue; }
+                    let way = if c.by_sea { BY_SEA * busy(c.loads, SEA_HALF) } else { c.near + BY_ROAD * busy(c.loads, ROAD_HALF) };
+                    if self.rng.random() < spread * attack * way
                         && (!self.epidemics[e].towns.contains(&o) || self.rng.random() < 0.1) {
                         match new.iter_mut().find(|x| x.0 == o) { Some(x) => x.1 = x.1.max(load * carry), None => new.push((o, load * carry)) }
+                        if told && c.by_sea {
+                            let land = self.towns[o].landmass;
+                            if let Err(at) = lands.binary_search(&land) { lands.insert(at, land); ashore.push((o, tid)); }
+                        }
                     }
                 }
                 if dead > 50.0 && self.rng.random() < 0.3 {
@@ -188,6 +213,12 @@ impl State {
                     let name = self.epidemics[e].name.clone();
                     for c in here { if self.rng.random() < attack * fat * 0.4 { self.kill(c, format!("died of {name}")); } }
                 }
+            }
+            for (o, from) in ashore {
+                let land = self.towns[o].landmass;
+                let ln = if land >= 0 { self.map.lands[land as usize].name.clone() } else { "the open sea".into() };
+                let text = format!("{} comes ashore at {} on {ln}, carried by ship from {}.", cap(&self.epidemics[e].name), self.towns[o].name, self.towns[from].name);
+                self.say("people", text, false);
             }
             let ended = new.is_empty();
             self.epidemics[e].front = new;
@@ -205,5 +236,6 @@ impl State {
                 }
             }
         }
+        self.scratch.ways = ways;
     }
 }
