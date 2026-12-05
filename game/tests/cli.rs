@@ -202,3 +202,65 @@ fn a_run_that_is_done_exits_0() {
     assert_eq!((meta(&dir)["seed"].as_u64(), meta(&dir)["year"].as_i64()), (Some(9), Some(2)));
     assert_eq!(fs::read(dir.join("notes.md")).unwrap(), b"mine", "a fresh start removed a file the player put there");
 }
+
+/// A world founded under a nudge (`--nudge N`) keeps the nudge in its record and applies it again on every replay:
+/// `ageforge verify` replays the record from the seed and must arrive at the very world the run grew and saved. The
+/// nudge changed that world (it is not the plain one), a run resumed without `--nudge` keeps it, a world resumed in
+/// two runs tells the same years as one run, and the snapshot is bound to the nudge its record names.
+#[test]
+fn a_nudged_world_is_kept_in_its_record_and_verifies() {
+    let s = Scratch::new("nudge");
+    let (plain, nudged, twice) = (s.world("plain"), s.world("nudged"), s.world("twice"));
+    done(&run(&plain, 3, 30, (96, 54), &[]));
+    done(&run(&nudged, 3, 30, (96, 54), &["--nudge", "1"]));
+    assert_eq!(meta(&nudged)["nudge"], 1);
+    assert!(meta(&plain).get("nudge").is_none(), "a plain world's record names a nudge");
+    let metrics = |d: &Path| -> serde_json::Value { serde_json::from_str(&fs::read_to_string(d.join("metrics.json")).unwrap()).unwrap() };
+    assert_eq!((metrics(&plain)["nudge"].as_u64(), metrics(&nudged)["nudge"].as_u64()), (Some(0), Some(1)));
+    assert_ne!(fs::read(plain.join("world.snap")).unwrap(), fs::read(nudged.join("world.snap")).unwrap(), "nudge 1 left the world as it was");
+    let v = ageforge(&["verify", "--dir", nudged.to_str().unwrap()]);
+    done(&v);
+    assert!(out(&v).contains("year 30: the snapshot and the record are the same world"), "{}", out(&v));
+    // resumed: the second run names no nudge and keeps the world's own; the books are those of the single run
+    done(&run(&twice, 3, 12, (96, 54), &["--nudge", "1"]));
+    done(&run(&twice, 3, 18, (96, 54), &[]));
+    assert_eq!(meta(&twice)["nudge"], 1);
+    let differ: Vec<&str> = texts(&nudged).into_iter().zip(texts(&twice)).filter(|(a, b)| a.1 != b.1).map(|(a, _)| a.0).collect();
+    assert!(differ.is_empty(), "a nudged world resumed at year 12 is told differently from a single run in {differ:?}");
+    done(&ageforge(&["verify", "--dir", twice.to_str().unwrap()]));
+    // nudge 2 is another world again
+    let other = s.world("other");
+    done(&run(&other, 3, 30, (96, 54), &["--nudge", "2"]));
+    assert_ne!(fs::read(other.join("world.snap")).unwrap(), fs::read(nudged.join("world.snap")).unwrap(), "nudges 1 and 2 grew the same world");
+    // a record stripped of its nudge no longer owns the snapshot: verify says so rather than passing
+    let mut m = meta(&nudged);
+    m.as_object_mut().unwrap().remove("nudge");
+    fs::write(nudged.join("meta.json"), serde_json::to_string_pretty(&m).unwrap()).unwrap();
+    let bad = ageforge(&["verify", "--dir", nudged.to_str().unwrap()]);
+    assert_eq!(bad.status.code(), Some(1), "verify passed a snapshot whose record lost its nudge: {}", out(&bad));
+    assert!(err(&bad).contains("it is of another world"), "{}", err(&bad));
+}
+
+/// A nudge is given when a world is founded and at no other time; one that names a town the world does not have is
+/// refused before a folder is made.
+#[test]
+fn a_nudge_is_refused_where_it_cannot_apply() {
+    let s = Scratch::new("nudge-refuse");
+    let none = s.world("none");
+    refused(&run(&none, 3, 1, (64, 36), &["--nudge", "100000"]), "nudge 100000 names town 99999");
+    assert!(!none.exists(), "a refused nudge left a folder behind");
+    refused(&run(&none, 3, 1, (64, 36), &["--nudge", "x"]), "--nudge x: that is not a whole number");
+    let dir = s.world("a");
+    done(&run(&dir, 3, 2, (64, 36), &[]));
+    let before = snapshot(&dir);
+    refused(&run(&dir, 3, 2, (64, 36), &["--nudge", "1"]), "founded under nudge 0");
+    assert_eq!(snapshot(&dir), before, "a refused nudge changed the folder");
+    // the same nudge as the world's own is no change, and --fresh starts it again under a new one
+    done(&run(&dir, 3, 1, (64, 36), &["--nudge", "0"]));
+    done(&run(&dir, 3, 2, (64, 36), &["--fresh", "--nudge", "2"]));
+    assert_eq!((meta(&dir)["nudge"].as_u64(), meta(&dir)["year"].as_i64()), (Some(2), Some(2)));
+    // --fresh founds the new world before it clears the old: one that cannot be founded leaves the old where it was
+    let before = snapshot(&dir);
+    refused(&run(&dir, 3, 2, (64, 36), &["--fresh", "--nudge", "100000"]), "left as it was");
+    assert_eq!(snapshot(&dir), before, "--fresh with a nudge that cannot apply cleared the world");
+}

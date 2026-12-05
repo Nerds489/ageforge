@@ -340,6 +340,7 @@ target/release/ageforge run --years 1000 --seed 7 --dir my-world
 | `--width W`, `--height H` | 480 x 270 | map size, 16 to 4096 each way |
 | `--dir D` | `realm_run` | the world's folder |
 | `--fresh` | off | start the world in `D` again |
+| `--nudge N` | 0 | found the world with one town a part in a billion larger or smaller (see below) |
 
 - **Resuming:** run again on the same `--dir` and the world picks up where it left off.
 - **`--fresh`:** clears only a folder that holds a world, and then only the world's own files. A folder that holds
@@ -350,16 +351,83 @@ target/release/ageforge run --years 1000 --seed 7 --dir my-world
 Two more commands:
 
 ```sh
-ageforge stats A B        # compare two folders of worlds, paired by seed (B against A)
-ageforge verify --dir D   # open a world from its snapshot and by replaying its record, and compare every byte
+ageforge stats A B                 # compare two folders of worlds, paired by seed (B against A)
+ageforge stats --spread BASE CAND  # judge a change against the drift of the baseline's nudged worlds
+ageforge verify --dir D            # open a world from its snapshot and by replaying its record, and compare every byte
 ```
 
-`stats` prints for each measure:
-- the geometric-mean ratio and its range;
-- the totals;
-- how many seeds went up, went down or stayed the same.
+### Judging a change to the rules
 
-It is the tool for judging a change to the rules: grow the same seeds before and after, then compare.
+Every world writes `metrics.json` beside its books: its key numbers, its calibration bands (growth, food per head,
+clergy, people in large towns, the demographic rates and the rest of `calibration.md`, by short key), its counts of
+chronicle events, and what identifies it (seed, size, year, nudge).
+
+**Nudges.** A world drifts by chance alone: found the same seed with one town a part in a billion larger and after a
+few decades it is another world. `--nudge N` founds the world that way, straight after it is made: nudge 1 gives
+the first town one part in a billion more people, nudge 2 the second town one part in a billion fewer (nudge N
+names town N - 1, up for odd N, down for even). It draws nothing. The nudge is kept in `meta.json` and applied again
+on every replay, so `ageforge verify` passes on a nudged world. It is given when a world is founded and at no other
+time: resuming a world with another nudge is refused, and `--fresh` starts it again under the new one.
+
+A nudge acts on a continuous number, and until that difference reaches a draw the nudged world tells exactly the
+plain world's events. That can take a long time on a small or short world: at 240 x 135 over 100 years, nudge 1
+parted from the plain world in none of four seeds and nudge 2 in three. A world that has not parted adds nothing to
+the spread, so the spread report counts, for each nudge, the worlds that told other events than their plain twin,
+and warns when some have not.
+
+**The usual measurement:** twelve seeds at 480 x 270 for 300 years, plain and under nudges 1 and 2, for the
+baseline build and for the candidate. Run at most two worlds at a time on a shared machine:
+
+```sh
+for n in 0 1 2; do for s in $(seq 1 12); do
+  echo "$s $n"
+done; done | xargs -P 2 -L 1 sh -c \
+  'timeout 3600 ageforge run --years 300 --seed $0 --nudge $1 --dir base/n$1/s$0 > /dev/null'
+# the same with the candidate's build into cand/
+ageforge stats --spread base cand
+```
+
+A set is every `metrics.json` in the folder, one or two levels down, so any layout will do; the nudge is read from
+each file. Worlds of other sizes or years in the same folders (seeds 1 and 2 at 1,000 years, say) are reported in a
+section of their own.
+
+`stats --spread` prints, for each measure and each size and year:
+- the median of each baseline nudge (`base n0`, `base n1`, `base n2`), and the spread they make, from the lowest to
+  the highest;
+- the median of each candidate nudge;
+- **seeds**: how many seeds those medians are over. Only seeds that every nudge of both sets holds, with this
+  measure, are counted. Seeds differ far more than nudges do, so a median over a seed one column lacks would read
+  as a move. The report names any seed left out;
+- **moved**: `above` when every candidate median lies above the spread, `below` when every one lies below it;
+- each candidate world against its baseline twin (same seed, size, year and nudge): the mean change (**on**, below),
+  its 95% interval and "higher in n of N";
+- last, `no measure moved`, or the measures that did.
+
+Chance alone flags some measures. With three baseline and three candidate medians of the same rules, the candidate's
+all land on one side of the baseline's for 1 measure in 10, so among a hundred measures about ten are flagged with
+nothing changed. The report prints that rate for each size and year. Read a flag together with its paired interval,
+or grow more nudges a side: four and four make it 1 in 35, five and five 1 in 126.
+
+`stats A B` pairs every world in A with its twin in B and prints for each measure:
+- the mean change, its 95% interval and its range, and `up` or `down` when the whole interval lies above or below
+  no change;
+- the totals;
+- in how many worlds B is higher, lower or the same.
+
+**What is compared (on).** The mean change can be one of three things:
+- `x`: the geometric mean of B over A, where every world has a number above nought;
+- `x+1`: the same of one more than each, where some world has none of the measure. A count that fell to nought has
+  fallen, and leaving that pair out would hide it;
+- `b-a`: the mean of B less A, where a measure can fall below nought (growth), so a ratio would say nothing.
+
+A kind of event a world never told counts as nought of it. Any other measure a world lacks, such as a band with no
+value yet or a number newer than its rules, leaves that pair out.
+
+**How the interval is drawn.** The interval is a bootstrap that resamples seeds: a seed's plain and nudged worlds
+are drawn together, 4,000 times, and the 2.5% and 97.5% points of the resampled means are taken. A nudged world is
+not another seed, and a nudge that never parted is the same world again. Counting it as one would narrow the
+interval. It draws from a generator of its own with a fixed seed, never from a world's, so the same folders always
+give the same report. With fewer than eight seeds it is too narrow, and the report says so.
 
 ---
 
@@ -413,7 +481,7 @@ The tests check that:
 **Changing the rules.** A change to what the world does raises `RULES_VERSION` in `core/src/lib.rs`, then re-stores
 the golden fingerprint in `core/tests/world.rs` and the books in `game/tests/cli.rs`. Each failing test prints the
 value to store. Read the changed books before storing them. Judge the change on at least twelve paired seeds with
-`ageforge stats`.
+`ageforge stats --spread`.
 
 ### CI
 

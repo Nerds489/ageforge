@@ -225,18 +225,46 @@ pub fn list_worlds() -> Vec<(PathBuf, Value)> {
 /// stray digit, 9223372036854775807) would otherwise replay for ever with no word to the player.
 pub const MAX_RECORD_YEARS: i64 = 1_000_000;
 
+/// The nudge a record was founded under (`apply_nudge`): 0, the plain world, when the record names none.
+pub fn nudge_of(meta: &Value) -> Result<u64, String> {
+    match &meta["nudge"] {
+        Value::Null => Ok(0),
+        v => v.as_u64().ok_or_else(|| format!("its meta.json has no readable nudge ({v}); nothing was changed")),
+    }
+}
+
+/// A harmless nudge to a world just founded, for measuring how far a world's numbers wander by chance alone: town
+/// `n - 1` is given one part in a billion more people when `n` is odd, one part in a billion fewer when it is even
+/// (nudge 1 is the first town up, nudge 2 the second town down). It draws nothing; the world grows from there by its
+/// own rules, and drifts as any world does from so small a difference. Nudge 0 is the plain world, untouched.
+pub fn apply_nudge(st: &mut State, n: u64) -> Result<(), String> {
+    if n == 0 { return Ok(()); }
+    let towns = st.towns.len();
+    let Some(t) = usize::try_from(n - 1).ok().and_then(|i| st.towns.get_mut(i)) else {
+        return Err(format!("nudge {n} names town {}, and this world is founded with {towns} town{}", n - 1, if towns == 1 { "" } else { "s" }));
+    };
+    t.pop *= if n % 2 == 1 { 1.0 + 1e-9 } else { 1.0 - 1e-9 };
+    Ok(())
+}
+
 fn found(meta: &Value) -> Result<State, String> {
     // The seed and the size are the world: with any of them unreadable there is no telling which world this was, and
     // guessing (seed 1, 480 x 270) would open a different one and write its chronicle and books over the real ones.
     let whole = |k: &str| meta[k].as_u64().ok_or_else(|| format!("its meta.json has no readable {k} ({}); nothing was changed", meta[k]));
     let (seed, w, h) = (whole("seed")?, whole("width")?, whole("height")?);
+    let nudge = nudge_of(meta)?;
     if !(16..=4096).contains(&w) || !(16..=4096).contains(&h) { return Err(format!("its size, {w} x {h}, is outside 16 to 4096 a side")); }
     let (s, i) = world::engine::seed_state(seed);
-    let st = State::new_world(w as usize, h as usize, s, i);
+    let mut st = State::new_world(w as usize, h as usize, s, i);
     // On the smallest maps a seed can leave no land where any people could settle; such a world cannot run a year.
     if st.realms.is_empty() { return Err(format!("seed {seed} at {w} x {h} leaves no land for any people to settle; choose a larger world or another seed")); }
+    // the nudge, if the record has one, at the point it was first applied: before the first year
+    apply_nudge(&mut st, nudge)?;
     Ok(st)
 }
+
+/// True when a snapshot's tag names the same nudge as the record (a tag with none is of a plain world).
+fn same_nudge(tag: &Value, meta: &Value) -> bool { tag["nudge"].as_u64().unwrap_or(0) == nudge_of(meta).unwrap_or(u64::MAX) }
 
 /// The world a record starts from: the founding, or, for a world that has changed rules, the image its last rules left.
 fn base(dir: &Path, meta: &Value) -> Result<State, String> {
@@ -246,7 +274,7 @@ fn base(dir: &Path, meta: &Value) -> Result<State, String> {
     let bytes = fs::read(dir.join(name)).map_err(|e| lost(format!("it cannot be read ({e})")))?;
     let (st, head) = State::from_snapshot(&bytes).map_err(lost)?;
     let tag: Value = serde_json::from_str(&head.tag).unwrap_or(Value::Null);
-    if ["seed", "width", "height"].iter().any(|k| tag[k].is_null() || tag[k] != meta[k]) { return Err(lost("it is of another world".into())); }
+    if ["seed", "width", "height"].iter().any(|k| tag[k].is_null() || tag[k] != meta[k]) || !same_nudge(&tag, meta) { return Err(lost("it is of another world".into())); }
     Ok(st)
 }
 
@@ -265,8 +293,11 @@ fn snap_tag(meta: &Value) -> String {
     let none = vec![];
     let ops = meta["ops"].as_array().unwrap_or(&none);
     let (n, k) = match ops.last() { Some(op) if op[0] == "step" => (ops.len() - 1, op[1].as_i64().unwrap_or(0)), _ => (ops.len(), 0) };
-    json!({"seed": meta["seed"], "width": meta["width"], "height": meta["height"], "epochs": epochs_of(meta), "ops": n, "step": k,
-           "record": record_hash(&ops[..n], k)}).to_string()
+    let mut tag = json!({"seed": meta["seed"], "width": meta["width"], "height": meta["height"], "epochs": epochs_of(meta), "ops": n, "step": k,
+                         "record": record_hash(&ops[..n], k)});
+    // a nudged world says so; a plain world's tag stays as it always was
+    if let Some(nudge) = nudge_of(meta).ok().filter(|&n| n > 0) { tag["nudge"] = json!(nudge); }
+    tag.to_string()
 }
 
 /// The world in a snapshot file, and the entries of the record that come after it. Refused, with the reason, unless
@@ -275,7 +306,7 @@ fn read_snapshot(path: &Path, meta: &Value, ops: &[Value]) -> Result<(State, Vec
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let (st, head) = State::from_snapshot(&bytes)?;
     let tag: Value = serde_json::from_str(&head.tag).map_err(|_| "it does not say which world it is".to_string())?;
-    if ["seed", "width", "height"].iter().any(|k| tag[k].is_null() || tag[k] != meta[k]) { return Err("it is of another world".into()); }
+    if ["seed", "width", "height"].iter().any(|k| tag[k].is_null() || tag[k] != meta[k]) || !same_nudge(&tag, meta) { return Err("it is of another world".into()); }
     if tag["epochs"].as_u64() != Some(epochs_of(meta) as u64) { return Err("it is from before this world last changed rules".into()); }
     let (Some(n), Some(k)) = (tag["ops"].as_u64().map(|n| n as usize), tag["step"].as_i64()) else { return Err("it does not say where in the record it stands".into()) };
     if n > ops.len() || k < 0 { return Err("the record is shorter than it".into()); }
@@ -388,10 +419,32 @@ impl Session {
 
     /// A new world in a folder of your choosing.
     pub fn create(dir: &Path, name: &str, seed: u64, width: usize, height: usize) -> std::io::Result<Arc<Session>> {
-        let meta = json!({"name": name, "seed": seed, "width": width, "height": height, "created": now_text(), "year": 0, "ended": false,
-                          "advances": [], "ops": [], "engine": "rust", "rules": RULES_VERSION, "tracked": []});
+        Self::create_nudged(dir, name, seed, width, height, 0)
+    }
+
+    /// The same, founded under a nudge (`apply_nudge`; 0 is the plain world). The nudge is kept in the record, so
+    /// every replay of it applies the nudge at the same point and grows the same world.
+    pub fn create_nudged(dir: &Path, name: &str, seed: u64, width: usize, height: usize, nudge: u64) -> std::io::Result<Arc<Session>> {
         // founded before anything is written, so a world that cannot be founded leaves no half-made folder behind
-        let st = found(&meta).map_err(std::io::Error::other)?;
+        let (meta, st) = Self::founding(name, seed, width, height, nudge).map_err(std::io::Error::other)?;
+        Self::create_from(dir, meta, st)
+    }
+
+    /// A new world's record and its founding, with nothing written: refused when the seed leaves no land at that size,
+    /// or the nudge names a town the world is not founded with. `--fresh` founds first and clears the old world after,
+    /// so a world that cannot be founded leaves the old one where it was.
+    pub fn founding(name: &str, seed: u64, width: usize, height: usize, nudge: u64) -> Result<(Value, State), String> {
+        let mut meta = json!({"name": name, "seed": seed, "width": width, "height": height, "created": now_text(), "year": 0, "ended": false,
+                              "advances": [], "ops": [], "engine": "rust", "rules": RULES_VERSION, "tracked": []});
+        // a plain world's record carries no nudge at all, as before there were nudges
+        if nudge > 0 { meta["nudge"] = json!(nudge); }
+        let st = found(&meta)?;
+        Ok((meta, st))
+    }
+
+    /// Write a world just founded (`founding`) into `dir` and open it.
+    pub fn create_from(dir: &Path, meta: Value, st: State) -> std::io::Result<Arc<Session>> {
+        let (name, seed) = (meta["name"].as_str().unwrap_or("world").to_string(), meta["seed"].as_u64().unwrap_or(0));
         fs::create_dir_all(dir.join("maps"))?;
         fs::write(dir.join("chronicle.md"), format!("# The Chronicle of {name} (seed {seed})\n\n"))?;
         fs::write(dir.join("details.md"), "")?;
@@ -491,6 +544,8 @@ impl Session {
 
     pub fn name(&self) -> String { lk(&self.meta)["name"].as_str().unwrap_or("").to_string() }
     pub fn seed(&self) -> u64 { lk(&self.meta)["seed"].as_u64().unwrap_or(0) }
+    /// The nudge the world was founded under: 0 for a plain world.
+    pub fn nudge(&self) -> u64 { nudge_of(&lk(&self.meta)).unwrap_or(0) }
     pub fn ended(&self) -> bool { lk(&self.meta)["ended"].as_bool().unwrap_or(false) }
 
     pub fn save(&self) {
@@ -701,7 +756,7 @@ impl Session {
         let st = lk(&self.world);
         let _ = crate::map::write_png(&st, &self.dir.join("maps").join("latest.png"), self.seed());
         let _ = crate::books::write_all(&st, &self.dir, self.seed());
-        let _ = crate::stats::write_metrics(&st, &self.dir, self.seed());
+        let _ = crate::stats::write_metrics(&st, &self.dir, self.seed(), self.nudge());
         let _ = self.write_tracked(&st);
         self.books_stale.store(false, Ordering::SeqCst);
     }

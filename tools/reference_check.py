@@ -12,8 +12,10 @@ For every seed it:
      so the same command gives the same Python world every time (the Python rules iterate sets of strings);
   2. runs the Rust game without its interface (`ageforge run --years N --seed S --dir D`) into a folder that does
      not exist yet (the game deletes a `--dir` that has no meta.json, so this tool never hands it an existing one);
-  3. reads the Rust numbers from the books the game writes (calibration.md, summary.md, chronicle.md, details.md,
-     meta.json) and the Python numbers from the world object (the old `output.write_calibration` formulas);
+  3. reads the Rust numbers from the world's metrics.json where it has them (the counts, the population and the
+     calibration bands, read straight off the world), from the books for the rest (summary.md, calibration.md, the
+     chronicle; see RUST_FROM_METRICS and run_rust for which and why), and the Python numbers from the world object
+     (the old `output.write_calibration` formulas);
   4. counts chronicle events on both sides with one set of phrases and one classifier (`realm_of_ages.events`).
 
 Needs Python 3.10+, NumPy and SciPy (requirements.txt) and a built game (`cargo build --release -p ageforge`).
@@ -79,9 +81,10 @@ ROWS = [
     ("cal_cohort", "Humans in the calibration cohort", "int", ""),
     ("cal_infant_pct", "Infant deaths, first year (%)", "f0", ""),
     ("cal_child_pct", "Deaths before 15 (%)", "f0", ""),
-    ("cal_age_at_death", "Mean age at death, reaching 15", "f0", ""),
+    ("cal_age_at_death", "Mean age at death, reaching 15", "f0", "X1"),
+    ("cal_age_at_death_20!", "Mean age at death, reaching 20", "f0", "R3"),
     ("cal_children", "Children per married woman", "f1", ""),
-    ("cal_childbed", "Deaths in childbirth", "int", ""),
+    ("cal_childbed", "Deaths in childbirth", "int", "R4"),
     ("great_pandemics", "Great pandemics", "int", ""),
     ("small_epidemics", "Small epidemics", "int", ""),
     ("famines", "Famines killing over 1,000", "int", "D2"),
@@ -94,7 +97,7 @@ ROWS = [
     ("cal_middle_pct", "Middle class (%)", "f0", ""),
     ("cal_upper_pct", "Upper class (%)", "f0", ""),
     ("cal_upper_wealth_pct", "Wealth held by the upper class (%)", "f0", ""),
-    ("cal_food_per_head!", "Food eaten per head", "f2", "R1"),
+    ("cal_food_per_head!", "Food grown per head (after seed, beasts and losses)", "f2", "R1"),
     ("cal_overcrowded_pct!", "Townsfolk in overcrowded housing (%)", "f0", "R1"),
     ("works!", "Works of art, books, heirlooms, monuments", "int", "R2"),
     ("tier_rarity?", "Tier rarity, dragon kills, guild seals", "int", "N1"),
@@ -113,6 +116,11 @@ NOTES = {
           "eats",
     "R1": "cannot be compared: Rust only (housing and food strain, economy.rs); the Python engine has no such state",
     "R2": "cannot be compared: Rust only (works.rs); the Python engine makes no works",
+    "R3": "Rust only: the Rust band counts the notables who reached 20 (books.rs `calibration_bands`), where the Python "
+          "formula counts those who reached 15",
+    "R4": "not the same count: the Python formula counts the calibration cohort's childbirth deaths, the Rust band every "
+          "human death in childbirth after year 50, set against the births after it (books.rs `calibration_bands`)",
+    "X1": "Python only: the Rust engine no longer measures from 15 (see the next row); the Rust column is empty",
     "N1": "not compared: PORT.md names them, but the Rust side prints no total for them in a book and the Python "
           "book writers that defined them (output.py) are gone",
     "T1": "Rust: not separable from its books; founding is inside the wall clock row",
@@ -332,6 +340,47 @@ def run_python(args, seed):
 
 
 # ---------------------------------------------------------------- the Rust side
+# What the Rust side reads from metrics.json (`ageforge run` writes it beside the books): this tool's key, the
+# section and the name there. The counts include what the world has let pass out of its memory, as the Python
+# world's lists do (it forgets nothing); the bands are unrounded.
+RUST_FROM_METRICS = [
+    ("year", "", "year"),
+    ("rules", "", "rules"),
+    ("population", "numbers", "population"),
+    ("towns", "numbers", "towns"),
+    ("highest_tier", "numbers", "world_tier"),
+    ("battles", "numbers", "battles"),
+    ("sieges", "numbers", "sieges_won"),
+    ("naval_battles", "numbers", "naval_battles"),
+    ("famines", "numbers", "famines"),
+    ("risings", "numbers", "risings"),
+    ("bankruptcies", "numbers", "bankruptcies"),
+    ("works", "numbers", "works"),
+    ("cal_infant_pct", "bands", "infant_deaths_pct"),
+    ("cal_child_pct", "bands", "deaths_before_15_pct"),
+    ("cal_age_at_death_20", "bands", "age_at_death_from_20"),
+    ("cal_children", "bands", "children_per_mother"),
+    ("cal_farm_pct", "bands", "land_workers_pct"),
+    ("cal_food_per_head", "bands", "food_per_head"),
+]
+
+
+def from_metrics(path):
+    """The Rust numbers metrics.json holds ({} when there is no metrics.json: a folder from an older build). A band
+    with no value (too young a world) is None, as a row the book leaves out was."""
+    if not path.exists():
+        return {}
+    j = json.loads(path.read_text(encoding="utf-8"))
+    m = {key: (j.get(name) if not section else j.get(section, {}).get(name)) for key, section, name in RUST_FROM_METRICS}
+    samples = j.get("band_samples", {})
+    if "infant_deaths_pct" in samples:
+        m["cal_cohort"] = samples["infant_deaths_pct"]                  # the cohort is the infant band's sample
+    births, share = samples.get("childbed_deaths_pct"), j.get("bands", {}).get("childbed_deaths_pct")
+    if births is not None:                                               # the band is a share of births: back to a count
+        m["cal_childbed"] = round(share * births / 100) if share is not None else (0 if births == 0 else None)
+    return m
+
+
 def _num(text):
     return float(text.replace(",", ""))
 
@@ -372,7 +421,7 @@ def parse_calibration(text):
     take("bankruptcies", "Bankrupt crowns", r"(\d+)")
     take("forced_loans", "Forced loans (seizing merchants' gold)", r"(\d+)")
     take("cal_farm_pct", ("Share of workers on the land", "Share of workers on the land, %"), r"(\d+)%?")
-    take("cal_food_per_head", "Food eaten per head (after seed, beasts and losses)", r"([\d.]+)")
+    take("cal_food_per_head", "Food grown per head (after seed, beasts and losses), in years of need", r"([\d.]+)")
     take("cal_overcrowded_pct", "Townsfolk in overcrowded housing", r"(\d+)%")
     take("cal_poor_pct", "Poor (below subsistence)", r"(\d+)%")
     for i, c in enumerate(("lower", "middle", "upper"), 1):
@@ -380,7 +429,11 @@ def parse_calibration(text):
     take("cal_upper_wealth_pct", "Wealth held by the upper class", r"(\d+)%")
     if m["cal_cohort"] is None:                                          # no cohort yet: the game leaves those rows out
         m["cal_cohort"] = 0.0
+    # metrics.json has no count of migrants, so it is read from the book's sentence (older and newer wordings)
     hit = re.search(r"Population now: ([\d,]+) in ([\d,]+) towns; ([\d,]+) have migrated", text)
+    if hit:
+        m["population"], m["towns"], m["migrants"] = (_num(g) for g in hit.groups())
+    hit = re.search(r"Population now: ([\d,]+) in ([\d,]+) towns, .*?moved from town to town ([\d,]+) times", text)
     if hit:
         m["population"], m["towns"], m["migrants"] = (_num(g) for g in hit.groups())
     return m
@@ -420,11 +473,21 @@ def run_rust(args, seed):
         return {"error": f"{folder} holds a different world; pass a new --out"}
     m = {"year": meta["year"], "rules": meta.get("rules"), "t_step": sum(a["seconds"] for a in meta["advances"]),
          "error": None, **json.loads(note.read_text())}
+    # The books first, then metrics.json over them wherever it has the number. What only the books give, and why:
+    # - migrants (calibration.md) and realms with a ruler and breakaways (summary.md): metrics.json has no such count;
+    # - great pandemics and small epidemics: metrics.json counts epidemics of both kinds together;
+    # - forced loans: metrics.json has no count of them;
+    # - the poor, the classes, the upper class's wealth and overcrowding: the calibration book works them out in its
+    #   own text, and they are not calibration bands, so metrics.json does not carry them;
+    # - wars declared, wars joined and tyranny risings: counted from the chronicle on both sides with one set of
+    #   phrases, by design (and metrics.json's wars_declared counts the wars that have ended, not those declared).
     m.update(parse_calibration((folder / "calibration.md").read_text(encoding="utf-8")))
     m.update(parse_summary((folder / "summary.md").read_text(encoding="utf-8")))
     works = folder / "works.md"
     hit = re.search(r"^([\d,]+) works remembered", works.read_text(encoding="utf-8"), re.M) if works.exists() else None
     m["works"] = _num(hit.group(1)) if hit else None
+    m["cal_age_at_death"] = None                                         # the Rust band is from 20 (row R3), not 15
+    m.update(from_metrics(folder / "metrics.json"))
     events, bad = read_events(folder)
     phrases, kinds, n = count_events(events)
     for k, v in phrases.items():
@@ -454,7 +517,9 @@ def self_checks(seed, py, rust):
             bad.append(f"seed {seed}, Python: {py['unread_lines']} chronicle lines not read")
     if rust and not rust.get("error"):
         p = rust["phrases"]
-        for k in ("famines", "risings", "bankruptcies", "great_pandemics", "forced_loans"):
+        for k in ("battles", "sieges", "naval_battles", "famines", "risings", "bankruptcies"):
+            same("Rust", f"metrics.json {k}", rust.get(k), p[k])
+        for k in ("great_pandemics", "forced_loans"):
             same("Rust", f"calibration.md {k}", rust.get(k), p[k])
         same("Rust", "summary.md towns", rust.get("summary_towns"), rust.get("towns"))
         if rust["unread_lines"]:
@@ -554,10 +619,11 @@ def spread_table(args, results):
         a = [val(results[s][0], k) for s in good]
         b = [val(results[s][1], k) for s in good]
         if any(v is None for v in a + b):
-            L.append(f"| {label} | - | - | - | n/c: missing on a seed |")
+            L.append(f"| {label} | - | - | - | n/c: missing on a seed{' (' + note + ')' if note else ''} |")
             continue
-        if k.startswith("cal_") and how != "int":                        # the Rust book prints these rounded: judge the
-            a = [round(v, int(how[1])) for v in a]                       # Python side at the same resolution
+        if k.startswith("cal_") and how != "int":                        # judged at the precision the table prints, the
+            a = [round(v, int(how[1])) for v in a]                       # same on both sides (metrics.json's bands are
+            b = [round(v, int(how[1])) for v in b]                       # unrounded; the book printed them rounded)
         ma, mb = statistics.fmean(a), statistics.fmean(b)
         if k.startswith("t_"):
             verdict = "run time, not judged"
