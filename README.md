@@ -230,7 +230,10 @@ God mode has every act as a button, with the realms, continents and peoples to p
 - calamities, monsters, plague, famine and plenty;
 - gold, war and peace;
 - governments, eras and golden ages;
-- breaking realms, curses and smiting.
+- breaking realms, curses and smiting;
+- the markets: an embargo between two realms, a town's roads shut, a glut of a good in a town's market, and a
+  blight that halves what a continent or the shores of a sea make of a good. Pick the town, the good and the sea
+  from their lists; the amount box gives the years (or, for a glut, the loads).
 
 **Make a person** creates anyone. You can set their:
 - name, people, sex, age, realm and class;
@@ -303,7 +306,7 @@ Every world writes nineteen books:
 | `dungeons.md` | the dungeons and their bosses |
 | `seas.md` | fleets, colonies and the sea |
 | `pirates.md` | the pirates and their careers |
-| `trade.md` | the goods and their prices through the ages, the busiest lanes, the great markets and each realm's trade |
+| `trade.md` | the goods and their prices through the ages, the busiest lanes, the great markets, the leagues and merchant houses, the year's lots (items, soulstones, monster parts and books sold or copied between realms), the gods' hand on the markets, and each realm's trade |
 | `minds.md` | the minds in plain words: what each sees, leans towards and has learnt |
 | `calibration.md` | the world's numbers beside the historical record |
 

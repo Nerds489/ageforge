@@ -95,6 +95,43 @@ pub struct Heard {
     pub makes: Vec<u32>,
 }
 
+/// The kinds of lot (`Lot.kind`): singular things that change hands between trading partners, at most one of each
+/// kind between two realms in a year.
+pub const LOT_ITEM: u8 = 0;
+pub const LOT_STONE: u8 = 1;
+pub const LOT_PART: u8 = 2;
+pub const LOT_BOOK: u8 = 3;
+pub const LOT_KINDS: [&str; 4] = ["item", "soulstone", "monster parts", "book"];
+/// A realm's lots come from this many of its trading partners, the largest by what crossed between them this year.
+pub const LOT_PARTNERS: usize = 3;
+/// Of the items sold abroad, those of this rarity and above (Legendary) are told in the chronicle, this many a year
+/// at most in the world.
+pub const LOT_TOLD_RARITY: usize = 4;
+pub const LOT_LINES_A_YEAR: usize = 1;
+
+/// A singular thing that changed hands between two realms this year (`Trade.lots`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lot {
+    /// `LOT_ITEM`, `LOT_STONE`, `LOT_PART` or `LOT_BOOK`.
+    pub kind: u8,
+    /// The realm it came from and the realm it went to.
+    pub from: usize,
+    pub to: usize,
+    /// The item, the soulstone's tier, the part (hide, ash, horn, scale) or the work.
+    pub what: usize,
+    /// Gold paid for it (nought for a book, which is copied).
+    pub gold: f64,
+    /// Told in the chronicle.
+    pub told: bool,
+}
+
+/// A blight of the gods (`godmode.rs` `blight`): the making of a good halved on a landmass or by a sea until a year.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Blight { pub good: u8, pub land: i32, pub sea: i32, pub until: i64 }
+
+/// How much the gods' blight leaves of a good's making.
+pub const BLIGHTED: f64 = 0.5;
+
 /// A port's sea freight is smoothed over about this many years (`Market.busy`).
 const BUSY_YEARS: f64 = 10.0;
 /// A league rises from its sea's busiest ports, this many of them, that have been among them this many years; it has
@@ -239,6 +276,9 @@ pub struct RealmTrade {
     pub supplied: u32,
     /// The realms its towns sold to or bought from this year.
     pub partners: u32,
+    /// Its largest trading partners this year, by the worth of what crossed between them, largest first (`NONE` where
+    /// it has fewer): the realms its lots may come from.
+    pub top: [usize; LOT_PARTNERS],
 }
 
 /// Everything the markets keep. It is bounded by the living towns: a fallen town's market is dropped, the history is
@@ -269,8 +309,17 @@ pub struct Trade {
     /// Roads, harbours, sea lanes, and how many of them all are shut by war, siege, blockade or the gods (a quay no
     /// ship calls at is not counted shut).
     pub links: [u32; 4],
-    /// Towns whose roads and quays are shut until a year (an act of the gods; none is offered yet).
+    /// Towns whose roads and quays are shut until a year (`godmode.rs` `close_road`).
     pub closed: Vec<(usize, i64)>,
+    /// The gods' blights in force (`godmode.rs` `blight`).
+    pub blights: Vec<Blight>,
+    /// The year's lots: what singular things changed hands between realms (`Lot`), at most one of a kind between two
+    /// realms. Cleared when the markets' year begins; the lots themselves move later in the year.
+    pub lots: Vec<Lot>,
+    /// Loads the gods put into markets since the markets' last year (`godmode.rs` `glut`), and those booked in this
+    /// year's books: made + gift = used + spoiled + lost + dropped + the change in what is held.
+    pub given: Goods,
+    pub gift: Goods,
     /// The merchant families holding a busy market (`crafts.rs` `merchant_houses`, which alone writes it): the house,
     /// or NONE for a merchant who has none; the merchant who holds it for them; the market's town; and the year they
     /// began to hold one, unbroken since (or the year the crown last robbed them). A family that holds none is dropped,
@@ -516,6 +565,8 @@ fn routes_on(st: &State, chart: &Chart, lie: &Lie) -> Routes {
         for &t in &l.members { if let Ok(i) = towns.binary_search(&t) { fellow[i] = li as u32; } }
         if l.grudge != NONE && l.grudge_until >= y { shut_out.push((l.grudge, l.sea)); }
     }
+    // the realms the gods forbid to trade with each other: the roads between them are shut
+    let banned = st.embargoes();
     let shock: Vec<bool> = st.realms.iter().map(|k| k.trade_shock > y).collect();
     let tariff: Vec<f64> = st.realms.iter().map(|k| if k.trade_protectionist { 0.10 } else { 0.03 }).collect();
     let safe: Vec<f64> = towns.iter().map(|&t| 1.0 - (0.25 * st.towns[t].threat).min(0.4)).collect();
@@ -526,7 +577,7 @@ fn routes_on(st: &State, chart: &Chart, lie: &Lie) -> Routes {
         let (ta, tb) = (&st.towns[towns[i]], &st.towns[towns[j]]);
         let (ra, rb) = (ta.realm, tb.realm);
         let abroad = ra != rb;
-        let war = abroad && st.war[ra][rb];
+        let war = abroad && (st.war[ra][rb] || (!banned.is_empty() && banned.binary_search(&(ra.min(rb), ra.max(rb))).is_ok()));
         let cold = abroad && !war && st.relation[ra][rb] < -60.0;
         let bound = abroad && (st.realms[ra].overlord == rb || st.realms[rb].overlord == ra);
         // members of one league take no toll of each other
@@ -696,6 +747,7 @@ impl State {
         if self.trade.chart.is_none() { self.trade.chart = Some(sea_chart(self)); }
         let y = self.year;
         self.trade.closed.retain(|c| c.1 >= y);
+        self.trade.blights.retain(|b| b.until >= y);
         if !self.trade.lie.towns.iter().copied().eq((0..self.towns.len()).filter(|&t| self.towns[t].alive)) {
             self.trade.lie = lie(self, self.trade.chart.as_ref().unwrap());
         }
@@ -716,6 +768,9 @@ impl State {
             }
         }
         debug_assert!(tr.markets.len() == nt);
+        // the gods' gifts since last year are already in the markets' stocks: they are this year's to book
+        tr.gift = std::mem::take(&mut tr.given);
+        tr.lots.clear();
         let mut w = std::mem::take(&mut tr.work);
         for v in [&mut w.stock, &mut w.want, &mut w.make, &mut w.asked, &mut w.target, &mut w.rate, &mut w.bought, &mut w.used, &mut w.kept] { v.clear(); v.resize(G * nt, 0.0); }
         w.cost.clear(); w.cost.resize(G * n, f64::INFINITY);
@@ -726,6 +781,24 @@ impl State {
 
         // 2. want and make
         self.wants_and_makes(&rt.towns, &tr.markets, res, &mut w.want, &mut w.make);
+        // the gods' blights halve what is made of a good on a landmass or by a sea: a share of each season's making, so
+        // what a town would hold and the price it asks are as before (halving `make` itself would halve the stock a
+        // town keeps too, and a town already holding that much would make nothing at all)
+        let mut blighted: Vec<f64> = vec![];
+        for b in &tr.blights {
+            if blighted.is_empty() { blighted = vec![1.0; G * nt]; }
+            let g = b.good as usize;
+            if g >= G { continue; }
+            let sea = tr.chart.as_ref().and_then(|c| c.seas.binary_search(&b.sea).ok()).map_or(NO, |x| x as u32);
+            for i in 0..nt {
+                let on_land = b.land >= 0 && self.towns[rt.towns[i]].landmass == b.land;
+                let on_sea = sea != NO && tr.lie.sea.get(i) == Some(&sea);
+                if on_land || on_sea { blighted[g * nt + i] *= BLIGHTED; }
+            }
+        }
+        // the realms the gods forbid to trade with each other: no load is sold from a town of one to a town of the other
+        let banned = self.embargoes();
+        let realm_at: Vec<usize> = if banned.is_empty() { vec![] } else { rt.towns.iter().map(|&t| self.towns[t].realm).collect() };
         for (i, m) in tr.markets.iter().enumerate() { for g in 0..G { w.stock[g * nt + i] = m.stock.0[g]; } }
 
         // the open links, as plain columns
@@ -794,6 +867,7 @@ impl State {
                     cur = other;
                 }
                 if !ok || cur >= nt || len == 0 || keep <= 0.0 { continue; }
+                if !banned.is_empty() { let (a, b) = (realm_at[i], realm_at[cur]); if banned.binary_search(&(a.min(b), a.max(b))).is_ok() { continue; } }
                 w.seller[at] = cur as u32;
                 w.len[at] = len as u8;
                 w.kept[at] = keep;
@@ -814,7 +888,8 @@ impl State {
                     let p = tr.markets[i].price.0[g];
                     let lift = if lifted && p > 0.0 { (p / GOODS[g].base).clamp(0.5, 2.0) } else { 1.0 };
                     let most = (3.0 * w.want[at]).max(2.0 * w.make[at]);
-                    let m = (w.make[at] * lift * season).min((most - w.stock[at]).max(0.0));
+                    let cut = if blighted.is_empty() { 1.0 } else { blighted[at] };
+                    let m = (w.make[at] * lift * season * cut).min((most - w.stock[at]).max(0.0));
                     w.stock[at] += m;
                     made[g] += m;
                 }
@@ -866,13 +941,13 @@ impl State {
             let k = self.towns[t].realm;
             if slot[k] == NO { slot[k] = 0; }
         }
-        for k in 0..nk { if slot[k] != NO { slot[k] = tr.realms.len() as u32; tr.realms.push(RealmTrade { realm: k, ..Default::default() }); } }
+        for k in 0..nk { if slot[k] != NO { slot[k] = tr.realms.len() as u32; tr.realms.push(RealmTrade { realm: k, top: [NONE; LOT_PARTNERS], ..Default::default() }); } }
         for m in tr.markets.iter_mut() {
             (m.through, m.sales, m.purchases, m.shipped) = (0.0, 0.0, 0.0, 0.0);
             m.sold = Goods::default(); m.bought = Goods::default(); m.from.clear(); m.from.resize(G, NONE);
         }
         let mut sales: Vec<(f64, u32, u8)> = vec![];
-        let mut pairs: Vec<(u32, u32)> = vec![];
+        let mut pairs: Vec<(u32, u32, f64)> = vec![];
         let mut heard = Heard { supplied, siege: rt.siege.clone(), ..Default::default() };
         let mut value = 0.0;
         let node_realm = |i: usize| self.towns[rt.towns[i]].realm;
@@ -900,7 +975,7 @@ impl State {
                     tr.realms[sells].exports += worth;
                     tr.realms[buys].bought.0[g] += x * w.kept[at];
                     tr.realms[buys].imports += worth;
-                    pairs.push((sells.min(buys) as u32, sells.max(buys) as u32));
+                    pairs.push((sells.min(buys) as u32, sells.max(buys) as u32, worth));
                 }
                 // the way back from the buyer: at each link the load entered `cur`. What a ship earns on a quay goes
                 // to that port, and what it earns at sea to the port it lands at (the last town passed on the way back)
@@ -933,10 +1008,20 @@ impl State {
             }
         }
         heard.makes = (0..nt).map(|i| (0..G).filter(|&g| w.make[g * nt + i] > 0.0).fold(0u32, |b, g| b | 1 << g)).collect();
-        // each realm's partners: the other realms its towns sold to or bought from
-        pairs.sort_unstable();
-        pairs.dedup();
-        for &(a, b) in &pairs { tr.realms[a as usize].partners += 1; tr.realms[b as usize].partners += 1; }
+        // each realm's partners: the other realms its towns sold to or bought from, and the largest of them by worth
+        pairs.sort_by_key(|a| (a.0, a.1));
+        let mut merged: Vec<(u32, u32, f64)> = vec![];
+        for p in pairs { match merged.last_mut() { Some(m) if (m.0, m.1) == (p.0, p.1) => m.2 += p.2, _ => merged.push(p) } }
+        let mut by: Vec<Vec<(f64, usize)>> = vec![vec![]; tr.realms.len()];
+        for &(a, b, v) in &merged {
+            let (a, b) = (a as usize, b as usize);
+            tr.realms[a].partners += 1; tr.realms[b].partners += 1;
+            by[a].push((v, tr.realms[b].realm)); by[b].push((v, tr.realms[a].realm));
+        }
+        for (r, list) in tr.realms.iter_mut().zip(by.iter_mut()) {
+            list.sort_by(|x, z| z.0.total_cmp(&x.0).then(x.1.cmp(&z.1)));
+            for (j, &(_, k)) in list.iter().take(LOT_PARTNERS).enumerate() { r.top[j] = k; }
+        }
         // the busiest lanes of the year
         let busiest = |a: &(f64, u32, u8), b: &(f64, u32, u8)| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1));
         if sales.len() > LANES { sales.select_nth_unstable_by(LANES, busiest); sales.truncate(LANES); }
@@ -1214,5 +1299,42 @@ impl State {
     /// A realm's books of the year, if it holds a town.
     pub fn realm_trade(&self, k: usize) -> Option<&RealmTrade> {
         self.trade.realms.binary_search_by(|r| r.realm.cmp(&k)).ok().map(|i| &self.trade.realms[i])
+    }
+
+    /// The pairs of realms the gods forbid to trade with each other this year (`godmode.rs` `embargo`, a `Realm.mods`
+    /// entry naming the other realm), each as (lesser, greater), sorted.
+    pub fn embargoes(&self) -> Vec<(usize, usize)> {
+        let y = self.year;
+        let mut v: Vec<(usize, usize)> = vec![];
+        for (k, r) in self.realms.iter().enumerate() {
+            for m in r.mods.iter().filter(|m| m.0 == "embargo" && m.2 >= y) {
+                let on = m.1 as usize;
+                if on < self.realms.len() && on != k { v.push((k.min(on), k.max(on))); }
+            }
+        }
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    /// The realms a realm may take a lot of a kind from now: its largest trading partners this year that still stand,
+    /// are not under the gods' embargo with it, and have not yet traded a lot of that kind with it this year (either
+    /// way). Largest first; none while the markets sleep.
+    pub fn lot_sellers(&self, k: usize, kind: u8) -> Vec<usize> {
+        if self.trade.asleep { return vec![]; }
+        let Some(r) = self.realm_trade(k) else { return vec![] };
+        let banned = self.embargoes();
+        r.top.iter().copied().filter(|&p| {
+            p != NONE && p != k && p < self.realms.len() && !self.realms[p].extinct && banned.binary_search(&(k.min(p), k.max(p))).is_err()
+                && !self.trade.lots.iter().any(|l| l.kind == kind && ((l.from == p && l.to == k) || (l.from == k && l.to == p)))
+        }).collect()
+    }
+
+    /// The tariff a realm's crown takes on what enters it, as the roads toll it (`routes`): a tenth for a crown that
+    /// protects its own, three in the hundred otherwise, and nothing for a people that has no coin.
+    pub fn tariff_of(&self, k: usize) -> f64 {
+        let r = &self.realms[k];
+        if !self.cultures.get(r.people).is_some_and(|c| c.innovations.contains("Coinage")) { return 0.0; }
+        if r.trade_protectionist { 0.10 } else { 0.03 }
     }
 }

@@ -1,6 +1,7 @@
 //! The criers: what the markets give the chronicle. A price far from what a town is used to, a seat that goes without
 //! a good it had, a good first sold far from where it is made, and the busy roads a war or a blockade cuts (told in
-//! the war's or the battle's own entry, never on a line of its own).
+//! the war's or the battle's own entry, never on a line of its own). A Legendary piece sold from one realm to another
+//! (a lot, `trade.rs` `Lot`) is told too, one a year at most.
 //!
 //! **Words only.** Nothing here draws from either generator or changes a price, a stock or a purse. It reads the
 //! year's markets and writes the chronicle and the markets' memory of what they have told and of the way each town
@@ -10,9 +11,11 @@
 //! **No price is told without its cause,** found in a fixed order, the first that holds: the town is besieged; the
 //! ports its goods came through are blockaded; the road it bought by is shut by a war (the realm is named); pirates or
 //! a sea beast take more than a fifth at a harbour on the way; a calamity or raiders have stopped the caravans; the
-//! seller has little to spare; the seller has fallen. A cheap price is told when a new seller sends the good, when the
-//! town has come to make its own, or when its seller has more than it can sell. A price with none of these is not
-//! news. (An embargo, which the design places fourth, is an act no one can yet lay.)
+//! the gods forbid its realm to trade with the seller's, or have shut the roads of the seller or of the town it bought
+//! through; pirates or a sea beast take more than a fifth at a harbour on the way; a calamity or raiders have stopped the
+//! caravans; the seller has little to spare; the seller has fallen. A cheap price is told when a new seller sends the
+//! good, when the town has come to make its own, or when its seller has more than it can sell. A price with none of
+//! these is not news.
 
 use crate::goods::*;
 use crate::people::NONE;
@@ -65,6 +68,13 @@ fn trade_word(g: usize) -> &'static str {
     if !many(g) || g == ARMS || g == WARES { n } else { &n[..n.len() - 1] }
 }
 
+/// A phrase as it reads inside a sentence: "A fine steel mace" becomes "a fine steel mace", and a name ("The Edge of
+/// Dawn") becomes "the Edge of Dawn".
+fn lower_first(s: &str) -> String {
+    for (big, small) in [("A ", "a "), ("An ", "an "), ("The ", "the ")] { if let Some(r) = s.strip_prefix(big) { return format!("{small}{r}"); } }
+    s.to_string()
+}
+
 /// "two years", "a year", or nothing for a war begun this year.
 fn shut_for(years: i64) -> String {
     match years { i64::MIN..=0 => "is shut".into(), 1 => "has been shut a year".into(), n => format!("has been shut {}", count_words(n, "year")) }
@@ -82,12 +92,12 @@ fn compass(from: (usize, usize), to: (usize, usize)) -> &'static str {
 }
 
 impl State {
-    pub(crate) fn sea_named(&self, sea: i32) -> String {
+    pub fn sea_named(&self, sea: i32) -> String {
         self.map.sea_names.iter().find(|x| x.0 as i32 == sea).map(|x| x.1.clone()).unwrap_or_else(|| "the open sea".into())
     }
 
     /// The sea a living town's quay stands on (`Map.sea_of`), if it has one.
-    pub(crate) fn sea_of_town(&self, town: usize) -> Option<i32> {
+    pub fn sea_of_town(&self, town: usize) -> Option<i32> {
         let lie = &self.trade.lie;
         let i = lie.towns.binary_search(&town).ok()?;
         let ix = *lie.sea.get(i)?;
@@ -141,6 +151,17 @@ impl State {
                 if r != k && self.war[k][r] {
                     return Some(format!("The road from {} {} by the war with {}.", self.towns[x].name, shut_for(y - self.war_since[k][r]), self.realms[r].name));
                 }
+            }
+        }
+        if lost {
+            // the gods' hand: an embargo between the town's realm and its seller's, or the roads of the seller or of the
+            // town it bought through shut
+            let r = seller.realm;
+            if r != k && seller.alive && self.embargoes().binary_search(&(k.min(r), k.max(r))).is_ok() {
+                return Some(format!("The gods forbid all trade between {} and {}.", self.realms[k].name, self.realms[r].name));
+            }
+            for x in [s, via] {
+                if x != NONE && self.trade.closed.iter().any(|c| c.0 == x && c.1 >= y) { return Some(format!("The gods have shut the roads of {}.", self.towns[x].name)); }
             }
         }
         if sea { for p in [m.town, s] { if let Some(t) = self.harbour_robbed(p) { return Some(t); } } }
@@ -336,6 +357,51 @@ impl State {
         for (text, minor) in lines { self.say("trade", text, minor); }
     }
 
+    /// A Legendary piece (or better) bought by `buyer` from the market of realm `from` (a lot, `crafts.rs` `buy_abroad`),
+    /// told if no other such sale was told this year: whether it was.
+    pub fn cry_item_abroad(&mut self, it: usize, buyer: usize, from: usize) -> bool {
+        if self.trade.quiet || self.trade.lots.iter().filter(|l| l.told).count() >= crate::trade::LOT_LINES_A_YEAR { return false; }
+        let y = self.year;
+        let x = &self.items[it];
+        let maker = x.maker;
+        // a town of the realm it is in: the maker's or the buyer's home if it lies there, else the seat, else the realm
+        let place = |t: usize, k: usize| -> String {
+            if t != NONE && self.towns[t].alive && self.towns[t].realm == k { return self.towns[t].name.clone(); }
+            let seat = self.capital_of(k);
+            if seat != NONE { self.towns[seat].name.clone() } else { self.realms[k].name.clone() }
+        };
+        let k = self.chars[buyer].realm;
+        let forge = place(if maker != NONE { self.chars[maker].home } else { NONE }, from);
+        let to = place(self.chars[buyer].home, k);
+        let (forge, to) = if forge == to { (self.realms[from].name.clone(), self.realms[k].name.clone()) } else { (forge, to) };
+        // a named piece by its name and what it is, another by what it is; armour but a shield is a suit of it; and the
+        // enchantments that make it what it is
+        let base = x.desc.as_deref().unwrap_or(&x.name).to_lowercase();
+        let what = if x.kind == "armor" && !base.ends_with("shield") { format!("a suit of {base}") } else { crate::prose::a(&base) };
+        // (as the enchanter's own line names them: "a Grand Flame enchantment"; the same one twice is "two")
+        let mut spells: Vec<(String, i64)> = vec![];
+        for (e, t) in &x.enchants {
+            let s = format!("{t} {e}");
+            match spells.iter_mut().find(|x| x.0 == s) { Some(x) => x.1 += 1, None => spells.push((s, 1)) }
+        }
+        let what = match spells.as_slice() {
+            [] => what,
+            [(s, 1)] => format!("{what} bearing a {s} enchantment"),
+            [(s, n)] => format!("{what} bearing {} {s} enchantments", match n { 2 => "two", 3 => "three", _ => "several" }),
+            more => format!("{what} bearing {} enchantments", list(&more.iter().map(|x| x.0.clone()).collect::<Vec<_>>())),
+        };
+        let thing = match &x.desc { Some(_) => format!("{}, {what}", cap(&x.name)), None => cap(&what) };
+        let gold = crate::economy::thousands(x.value);
+        let who = self.who(buyer);
+        let line = match pick(y, it, buyer, 3) {
+            0 => format!("{thing}, forged in {forge}, is sold in {to}."),
+            1 => format!("Merchants carry {} from the forges of {forge} to {to}, where {who} buys it for {gold} gold.", lower_first(&thing)),
+            _ => format!("{who} of {to} buys {}, forged in {forge}, for {gold} gold.", lower_first(&thing)),
+        };
+        self.say("trade", line, x.rarity < 5);
+        true
+    }
+
     /// A merchant house rises (`crafts.rs` `merchant_houses`): once a house, in its own line. It names the good that
     /// passes through its market for the most gold, and the sea where that market is a port that ships, and where else
     /// the house trades.
@@ -424,7 +490,7 @@ impl State {
         self.lanes_cut(&cut, true)
     }
 
-    fn lanes_cut(&self, cut: &dyn Fn(usize, usize) -> bool, by_sea: bool) -> String {
+    pub(crate) fn lanes_cut(&self, cut: &dyn Fn(usize, usize) -> bool, by_sea: bool) -> String {
         let alive = |t: usize| self.towns.get(t).is_some_and(|t| t.alive);
         let hit: Vec<&crate::trade::Lane> = self.trade.lanes.iter().filter(|l| alive(l.from) && alive(l.to) && l.way.windows(2).any(|w| cut(w[0], w[1]))).collect();
         let Some(l) = hit.first() else { return String::new() };

@@ -447,6 +447,15 @@ fn market(pen: &mut Pen, tn: usize) {
     if m.through > 0.0 {
         pen.text(format!("Goods worth {:.1} gold entered it this year; {} of the world's {} markets saw more.", m.through * 10.0, busier, st.trade.markets.len()));
     } else { pen.text("Nothing was bought here this year."); }
+    // the gods' hand on it: its roads shut, a blight on what it makes
+    let x = &st.towns[tn];
+    if let Some(&(_, until)) = st.trade.closed.iter().find(|c| c.0 == tn && c.1 >= st.year) {
+        pen.text(format!("The gods have shut its roads{} until year {until}.", if x.port { " and its harbour" } else { "" }));
+    }
+    let sea = st.sea_of_town(tn);
+    for b in st.trade.blights.iter().filter(|b| b.until >= st.year && ((b.land >= 0 && b.land == x.landmass) || (b.sea >= 0 && Some(b.sea) == sea))) {
+        pen.text(format!("A blight of the gods halves the {} it makes until year {}.", GOODS.get(b.good as usize).map_or("goods", |d| d.name), b.until));
+    }
     let mut sells: Vec<usize> = (0..G).filter(|&g| m.sold.0[g] > 0.0).collect();
     sells.sort_by(|&a, &b| (m.sold.0[b] * m.price.0[b]).total_cmp(&(m.sold.0[a] * m.price.0[a])).then(a.cmp(&b)));
     for &g in sells.iter().take(4) {
@@ -536,6 +545,15 @@ fn trade(pen: &mut Pen, k: usize) {
     if st.realms[k].blockaded > st.year { terms.push(dim("; its harbours are blockaded")); }
     for l in st.trade.leagues.iter().filter(|l| l.ended == 0 && l.grudge == k && l.grudge_until >= st.year) {
         terms.push(dim(format!("; {} has shut its harbours on {} until year {}", l.name, sea_name(st, l.sea), l.grudge_until)));
+    }
+    // the gods' embargoes, laid by it or on it
+    for (r, realm) in st.realms.iter().enumerate() {
+        for m in realm.mods.iter().filter(|m| m.0 == "embargo" && m.2 >= st.year) {
+            let on = m.1 as usize;
+            let other = if r == k { on } else if on == k { r } else { continue };
+            if other >= st.realms.len() { continue; }
+            terms.extend([dim("; the gods forbid its trade with "), P::D(Ref::Realm(other)), dim(format!(" until year {}", m.2))]);
+        }
     }
     pen.field("Tariff", terms);
     let lanes: Vec<&world::trade::Lane> = st.trade.lanes.iter().filter(|l| [l.from, l.to].iter().any(|&x| st.towns.get(x).is_some_and(|s| s.realm == k))).take(5).collect();

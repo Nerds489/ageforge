@@ -286,6 +286,45 @@ pub fn trade_rows(st: &State) -> Vec<Vec<String>> {
     }).collect()
 }
 
+/// The year's lots counted by kind, in words: "3 items, 1 soulstone and 5 books".
+pub fn lot_counts(st: &State) -> String {
+    let words = [("item", "items"), ("soulstone", "soulstones"), ("measure of monster parts", "measures of monster parts"), ("book", "books")];
+    let parts: Vec<String> = (0..4u8).filter_map(|k| {
+        let n = st.trade.lots.iter().filter(|l| l.kind == k).count();
+        (n > 0).then(|| format!("{n} {}", if n == 1 { words[k as usize].0 } else { words[k as usize].1 }))
+    }).collect();
+    match parts.len() { 0 => "none".into(), 1 => parts[0].clone(), n => format!("{} and {}", parts[..n - 1].join(", "), parts[n - 1]) }
+}
+
+/// What a lot was, in words: the item, the soulstone's tier, the part, the book.
+pub fn lot_what(st: &State, l: &world::trade::Lot) -> String {
+    match l.kind {
+        world::trade::LOT_ITEM => st.items.get(l.what).map_or_else(|| "an item".into(), |x| x.label()),
+        world::trade::LOT_STONE => format!("a soulstone of the {} tier", ENCHANT_TIERS.get(l.what).map_or("?", |t| t.0)),
+        world::trade::LOT_PART => format!("a measure of {}", world::monsters::PART_NAMES.get(l.what).copied().unwrap_or("monster parts")),
+        _ => st.works.get(l.what).map_or_else(|| "a book".into(), |w| format!("{} ({})", w.title, w.kind)),
+    }
+}
+
+/// The gods' hand on the markets as it stands: towns whose roads are shut, embargoes, blights, and what the gods gave
+/// the markets this year. Each a line; none when the gods have left the markets alone.
+pub fn gods_hand(st: &State) -> Vec<String> {
+    let (y, t) = (st.year, &st.trade);
+    let mut out = vec![];
+    for &(town, until) in t.closed.iter().filter(|c| c.1 >= y && c.0 < st.towns.len()) { out.push(format!("The roads of {} are shut until year {until}.", st.towns[town].name)); }
+    for (r, realm) in st.realms.iter().enumerate() {
+        for m in realm.mods.iter().filter(|m| m.0 == "embargo" && m.2 >= y) {
+            if let Some(on) = st.realms.get(m.1 as usize) { out.push(format!("{} and {} may not trade until year {}.", st.realms[r].name, on.name, m.2)); }
+        }
+    }
+    for b in t.blights.iter().filter(|b| b.until >= y) {
+        let place = if b.land >= 0 { st.land_name(b.land) } else { format!("the shores of {}", st.sea_named(b.sea)) };
+        out.push(format!("A blight halves the {} of {place} until year {}.", GOODS.get(b.good as usize).map_or("goods", |d| d.name), b.until));
+    }
+    for g in (0..G).filter(|&g| t.gift.0[g] > 0.0) { out.push(format!("The gods gave the markets {} loads of {} this year.", commas(t.gift.0[g], 0), GOODS[g].name)); }
+    out
+}
+
 /// The classes and assets table: three rows for each of the twelve largest economies.
 pub fn class_rows(st: &State) -> Vec<Vec<String>> {
     let mut rows = vec![];

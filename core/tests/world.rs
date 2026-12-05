@@ -44,7 +44,7 @@ fn a_seed_grows_one_world() {
 /// alters how worlds grow without raising `RULES_VERSION` fails here instead of silently rewriting players' saved
 /// worlds. When the rules change on purpose: raise `RULES_VERSION` and put the new fingerprint (printed on failure)
 /// here with it.
-const GOLDEN: (i64, [u64; 6]) = (16, [40, 543, 74, 14, 847, 1274178279166817351]);
+const GOLDEN: (i64, [u64; 6]) = (17, [40, 543, 74, 14, 847, 18439249717705392138]);
 
 #[test]
 fn the_rules_version_names_the_world_it_grows() {
@@ -78,27 +78,29 @@ fn houses_grow_minds_and_the_policy_stays_in_range() {
     for m in &st.ambition_minds { assert!(m.chosen.iter().sum::<u32>() > 0, "no ambition was ever chosen"); }
 }
 
-const ACTS: [&str; 29] = ["create_character", "set_stat", "set_trait", "set_class", "make_hero", "crown_character", "marry", "make_love",
+const ACTS: [&str; 33] = ["create_character", "set_stat", "set_trait", "set_class", "make_hero", "crown_character", "marry", "make_love",
     "give_item", "make_immortal", "make_custom", "strike_down", "raise_dead", "wake_calamity", "loose_monster", "smite_town", "send_plague",
     "set_harvest", "grant_gold", "declare_war", "impose_peace", "change_government", "raise_era", "golden_age", "break_realm", "curse_house",
-    "name_concord", "god_note", "track"];
-const KEYS: [&str; 20] = ["c", "a", "b", "kid", "realm", "hid", "town", "home", "people", "culture", "key", "value", "trait", "cls", "level",
-    "amount", "mult", "years", "gov", "kind"];
+    "name_concord", "god_note", "track", "embargo", "close_road", "glut", "blight"];
+const KEYS: [&str; 25] = ["c", "a", "b", "kid", "realm", "hid", "town", "home", "people", "culture", "key", "value", "trait", "cls", "level",
+    "amount", "mult", "years", "gov", "kind", "on", "good", "loads", "lid", "sea"];
 
 /// Acts with wrong, missing and out-of-range arguments are refused or done; none may panic, and the world must still run.
+/// (A good is named by its text, so "salt" is among the values for the market acts to find one.)
 #[test]
 fn no_god_act_brings_a_world_down() {
     let mut st = world(9, 10);
     let mut r = Pcg64::from_state(0x5eed, 0xDA3E_39CB_94B9_5BDB);
     let n = st.chars.len().max(st.realms.len()) as i64;
     let vals = |r: &mut Pcg64| -> Value {
-        match r.integers(0, 7) {
+        match r.integers(0, 8) {
             0 => json!(-1),
             1 => json!(r.integers(0, n.max(1))),
             2 => json!(n * 1000),
             3 => json!("nonsense"),
             4 => json!(f64::MAX),
             5 => json!(null),
+            6 => json!("salt"),
             _ => json!(r.integers(0, 6)),
         }
     };
@@ -198,6 +200,8 @@ fn numbers_no_world_can_hold_are_refused() {
     let before = fingerprint(&st);
     let k = (0..st.realms.len()).find(|&k| !st.realms[k].extinct).unwrap();
     let c = st.realms[k].ruler;
+    let k2 = (0..st.realms.len()).find(|&x| x != k && !st.realms[x].extinct).unwrap();
+    let town = st.trade.markets[0].town;
     let person = |extra: Value| { let mut p = json!({"name": "Mira", "people": 0, "female": true, "age": 20, "realm": k}); p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone()); p };
     let bad: Vec<(&str, Value)> = vec![
         ("set_harvest", json!({"kid": k, "mult": 1.7976931348623157e308})), ("set_harvest", json!({"kid": k, "mult": -1.0})),
@@ -209,6 +213,8 @@ fn numbers_no_world_can_hold_are_refused() {
         ("create_character", person(json!({"age": i64::MAX}))), ("create_character", person(json!({"gold": 1e308}))),
         ("create_character", person(json!({"attrs": {"ste": -1e9}}))), ("create_character", person(json!({"skills": {"Blade": 1e9}}))),
         ("create_character", person(json!({"talent": 99.0}))), ("wake_calamity", json!({"lid": -1})), ("break_realm", json!({"kid": k, "lid": i64::MAX})), ("give_item", json!({"c": c, "name": "x", "rarity": 7})),
+        ("glut", json!({"town": town, "good": "salt", "loads": 1e308})), ("glut", json!({"town": town, "good": "salt", "loads": -5.0})),
+        ("embargo", json!({"realm": k, "on": k2, "years": i64::MAX})), ("close_road", json!({"town": town, "years": 0})), ("blight", json!({"good": "salt", "lid": 0, "years": -3})),
     ];
     for (name, args) in bad {
         let people = st.chars.len();
@@ -219,6 +225,10 @@ fn numbers_no_world_can_hold_are_refused() {
     // and the same acts with numbers a world can hold are still done
     assert!(act(&mut st, "set_harvest", json!({"kid": k, "mult": 1.6, "years": 10})).is_ok());
     assert!(act(&mut st, "grant_gold", json!({"kid": k, "amount": 1000.0})).is_ok());
+    assert!(act(&mut st, "glut", json!({"town": town, "good": "salt", "loads": 500.0})).is_ok());
+    assert!(act(&mut st, "embargo", json!({"realm": k, "on": k2, "years": 5})).is_ok());
+    assert!(act(&mut st, "close_road", json!({"town": town, "years": 2})).is_ok());
+    assert!(act(&mut st, "blight", json!({"good": "salt", "lid": 0, "years": 2})).is_ok());
     assert!(act(&mut st, "set_stat", json!({"c": c, "key": "prowess", "value": 40.0})).is_ok());
     assert!(act(&mut st, "create_character", person(json!({"prowess": 30.0, "talent": 9.5, "hero": true, "level": 12}))).is_ok());
     assert_eq!(st.chars.last().unwrap().talent, 9.5);
