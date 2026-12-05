@@ -256,6 +256,9 @@ impl State {
                 if self.chars[c].alive { return Ok(format!("{} is not dead.", self.full(c))); }
                 let ch = &mut self.chars[c];
                 ch.alive = true; ch.died = None; ch.cause = None; ch.hp = 100.0; ch.health = 6.0;
+                // back on the living list in id order: `rebuild_living` adds only those entered after the last of the
+                // living, and the dead are dropped from the list, so someone long dead would be left off it
+                if let Err(at) = self.living.binary_search(&c) { self.living.insert(at, c); }
                 self.rebuild_living();
                 let t = format!("{} walks out of the grave.", self.full(c));
                 self.god_say(t)

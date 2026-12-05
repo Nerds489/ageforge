@@ -159,3 +159,21 @@ fn any_sequence_of_acts_replays_to_the_same_world_and_leaves_it_whole() {
     let never: Vec<&str> = ACTS.iter().copied().filter(|x| !seen.contains(x)).collect();
     assert!(never.is_empty(), "never done in any sequence: {never:?}");
 }
+
+/// Someone raised long after they died is back on the living list. The list drops the dead as years pass, and a
+/// rebuild re-adds only those entered after the last of the living, so a raised elder was once left off it: alive,
+/// but never aged, fed or counted.
+#[test]
+fn the_raised_dead_are_counted_among_the_living() {
+    let mut st = world(9);
+    st.run_years(20);
+    let c = (0..st.chars.len()).find(|&c| !st.chars[c].alive && st.living.binary_search(&c).is_err() && st.living.last().is_some_and(|&l| l > c))
+        .expect("seed 9 has someone long dead below the last of the living");
+    let mut a = Args::new();
+    a.insert("c".into(), json!(c));
+    st.god_act("raise_dead", &a).unwrap();
+    assert!(st.chars[c].alive && st.living.binary_search(&c).is_ok(), "person {c} walks again but is not on the living list");
+    st.check_invariants().unwrap();
+    st.run_years(1);
+    st.check_invariants().unwrap();
+}
