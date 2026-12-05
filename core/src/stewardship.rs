@@ -63,7 +63,12 @@ impl State {
     pub fn alive_towns_of(&self, k: usize) -> Vec<usize> {
         let walk = || (0..self.towns.len()).filter(|&t| self.towns[t].alive && self.towns[t].realm == k).collect::<Vec<usize>>();
         if self.realm_towns_partial { return walk(); }
-        let out: Vec<usize> = self.realm_towns.get(k).map(|v| v.iter().copied().filter(|&t| self.towns[t].alive && self.towns[t].realm == k).collect()).unwrap_or_default();
+        // sized from the index's row, which the sweep keeps close to the realm's living towns: no regrowing as it fills
+        let out: Vec<usize> = self.realm_towns.get(k).map(|v| {
+            let mut out = Vec::with_capacity(v.len());
+            out.extend(v.iter().copied().filter(|&t| self.towns[t].alive && self.towns[t].realm == k));
+            out
+        }).unwrap_or_default();
         debug_assert_eq!(out, walk(), "the towns-by-realm index missed a change of realm");
         out
     }
