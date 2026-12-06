@@ -63,6 +63,9 @@ pub const LANES: usize = 128;
 pub const RING: usize = 64;
 /// The share of its need a town may buy as food in a year, and eat (`economy.rs` `town_year`).
 pub const BOUGHT_MOST: f64 = 0.10;
+/// Loads of iron a realm's seat wants for each piece its smiths forged last year (`Realm.made`), on top of its people's
+/// want: the smiths send for iron whatever metal they could forge, since plain Iron needs it (rules 25).
+pub const IRON_A_PIECE: f64 = 1.0;
 /// What the market moved is paid out at these rates (`stewardship.rs` `trade_year`, `sea.rs` `fleets_year`,
 /// `crafts.rs` `specialists_year`). Each replaced a rule that paid from nothing, and each is set so the world as a
 /// whole is paid what it was under that rule, at year 300 over twelve worlds: the switch to real sales moved who is
@@ -900,6 +903,8 @@ impl State {
             want[HERBS * nt + i] *= 1.0 + 3.0 * sick;
             want[POTIONS * nt + i] += 2.0 * sick * pop / 1000.0;
             want[SCROLLS * nt + i] += 0.5 * s.threat.clamp(0.0, 2.0) * pop / 1000.0;
+            // the crown's smiths send to its seat for iron, a load for each piece they forged last year
+            if s.capital { want[IRON * nt + i] += IRON_A_PIECE * k.made.len() as f64; }
             if at_war.get(s.realm).copied().unwrap_or(false) { want[IRON * nt + i] *= 1.5; want[ARMS * nt + i] *= 2.0; }
             // what hands make
             let bench = s.jobs[2].max(0.0) * (0.6 + 0.8 * sk[2]);
