@@ -200,6 +200,29 @@ pub fn worlds_root() -> PathBuf {
 #[cfg(test)]
 pub fn worlds_root() -> PathBuf { std::env::temp_dir().join("ageforge-test-worlds") }
 
+/// Under test, the longest a test waits for a run of years to end. The runs the tests start take a few seconds at
+/// most; the limit is for a years thread that never finishes, which would otherwise hold its test, and a CI runner,
+/// until the job's own limit. It is wide because a test machine can be loaded several times over.
+#[cfg(test)]
+pub const TEST_RUN_LIMIT: Duration = Duration::from_secs(120);
+
+/// Under test: wait for the years thread to finish. Past `TEST_RUN_LIMIT` the run is asked to stop and the test
+/// fails, naming the year the world had reached.
+#[cfg(test)]
+pub fn wait_for_years(s: &Session) { wait_for_years_within(s, TEST_RUN_LIMIT) }
+
+#[cfg(test)]
+fn wait_for_years_within(s: &Session, limit: Duration) {
+    let t0 = Instant::now();
+    while s.running.load(Ordering::SeqCst) {
+        if t0.elapsed() > limit {
+            s.stop.store(true, Ordering::SeqCst);
+            panic!("the years were still running after {} s, at year {}", limit.as_secs_f64(), s.year_now.load(Ordering::SeqCst));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 pub fn slug(name: &str) -> String {
     let s: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     let s = s.split('-').filter(|x| !x.is_empty()).collect::<Vec<_>>().join("-");
@@ -979,10 +1002,27 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    fn wait(s: &Arc<Session>) { while s.running.load(Ordering::SeqCst) { std::thread::sleep(std::time::Duration::from_millis(20)); } }
+    fn wait(s: &Arc<Session>) { wait_for_years(s) }
 
     fn print(st: &State) -> (Vec<(i64, bool, String)>, Vec<u64>, usize) {
         (st.log.clone(), st.towns.iter().map(|t| t.pop.to_bits()).collect(), st.chars.len())
+    }
+
+    /// A run that never ends fails the test waiting on it at the limit, and is asked to stop, instead of holding the
+    /// test (and CI) until the job's own limit.
+    #[test]
+    fn a_run_that_never_ends_fails_its_wait() {
+        let dir = scratch("never-ends");
+        let s = Session::create(&dir, "never", 3, 64, 36).unwrap();
+        s.running.store(true, Ordering::SeqCst); // as a years thread that never finishes leaves it
+        let waited = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| wait_for_years_within(&s, Duration::from_millis(50))));
+        let stop_asked = s.stop.load(Ordering::SeqCst);
+        s.running.store(false, Ordering::SeqCst);
+        s.stop.store(false, Ordering::SeqCst);
+        drop(s);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(waited.is_err(), "a run that never ends was waited on without limit");
+        assert!(stop_asked, "the wait gave up without asking the run to stop");
     }
 
     /// Seed 24 on a 16 x 16 map leaves no land for any people: founding it divided by zero and left a half-made
@@ -1407,8 +1447,13 @@ mod tests {
         s.set_watch(crate::news::Watch { on: crate::news::STOPS.iter().map(|x| x.0).collect() });
         while s.year_now.load(Ordering::SeqCst) < 45 {
             s.advance(i64::MAX / 4, true);
+            let t0 = Instant::now();
             while s.running.load(Ordering::SeqCst) {
                 if s.year_now.load(Ordering::SeqCst) >= 45 { s.stop.store(true, Ordering::SeqCst); }
+                if t0.elapsed() > TEST_RUN_LIMIT {
+                    s.stop.store(true, Ordering::SeqCst);
+                    panic!("a watched run was still going after {} s, at year {}", TEST_RUN_LIMIT.as_secs(), s.year_now.load(Ordering::SeqCst));
+                }
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
             assert!(!s.broken.load(Ordering::SeqCst), "the world broke: {:?}", lk(&s.message));
