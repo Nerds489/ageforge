@@ -111,8 +111,9 @@ impl State {
                 }
             }
             for m in self.tribes[t].members.clone() {
+                let w = self.wed_odds(m);
                 let c = &self.chars[m];
-                if c.spouse == NONE && c.adult(y) && self.tribes[t].members.len() < TRIBE_CAP + 3 && self.rng.random() < 0.05 {
+                if w > 0.0 && c.adult(y) && self.tribes[t].members.len() < TRIBE_CAP + 3 && self.rng.random() < 0.05 * w {
                     let (realm, born, fem) = (c.realm, c.born, c.female);
                     let b = born + self.rng.integers(-5, 6);
                     let mate = self.make_character(realm, b, Some(!fem), NONE, NONE, NONE);
@@ -122,7 +123,7 @@ impl State {
                         self.setup_speaker(mate, t);
                         self.join_tribe(t, mate);
                     }
-                    self.chars[m].spouse = mate; self.chars[mate].spouse = m;
+                    self.wed(m, mate);
                     self.heart_on_marriage(m, mate);
                 }
             }

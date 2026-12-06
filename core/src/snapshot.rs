@@ -23,7 +23,7 @@ use crate::grid::Grid;
 use crate::state::State;
 
 /// The layout a snapshot is written in. Raise it with every change to the lists at the foot of this file.
-pub const SNAPSHOT_FORMAT: u32 = 12;
+pub const SNAPSHOT_FORMAT: u32 = 13;
 /// The oldest layout this build still reads.
 pub const MIN_FORMAT: u32 = 1;
 
@@ -467,7 +467,7 @@ snap_structs! {
         tongues, high_art, tribe, last_peace, ki, currents, sarts, srank, missions, pirate, ship, haven, infamy,
         marque, resume, guilds, guild_rank, extra, alive, died, cause, home, gold, origin, origin_story,
         birthplace, ambition, ambition_met, ambition_judged, ambition_seen, orphan, orphaned_by, tracked,
-        journal, in_trust
+        journal, in_trust, former (since 13 = vec![])
     }
     crate::people::House {
         id, name, people, founder, founded, prestige, rulers, track, legacy, origin, cursed, reign_years, mind,

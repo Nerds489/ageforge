@@ -108,9 +108,10 @@ fn members_of_a_league_trade_with_each_other_untaxed() {
     assert!((own.risk - 0.15).abs() < 1e-12, "a member's harbour loses {} to pirates taking 0.3", own.risk);
     st.piracy[k] = 0.0;
     // a lane between two members across the sea pays no toll: looked for in the leagues of every seed in turn, since
-    // whether two members trade by sea within a few decades is as much the world's as the rule's
+    // whether two members trade by sea within a few decades is as much the world's as the rule's (under rules 23 none
+    // of `SEEDS` has one by year 360, so eight more seeds are looked at after them)
     let mut found = 0;
-    for seed in SEEDS {
+    for seed in SEEDS.into_iter().chain(9..=16) {
         let mut st = world(seed, 240);
         for _ in 0..120 {
             st.run_years(1);
@@ -124,7 +125,7 @@ fn members_of_a_league_trade_with_each_other_untaxed() {
         }
         if found > 0 { break; }
     }
-    assert!(found > 0, "no lane ran between two members of a league by sea on seeds {SEEDS:?} by year 360");
+    assert!(found > 0, "no lane ran between two members of a league by sea on seeds {SEEDS:?} or 9 to 16 by year 360");
 }
 
 /// A member's crown that takes a forced loan has its harbours on the league's sea shut for five years, its towns put

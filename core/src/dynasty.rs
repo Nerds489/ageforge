@@ -6,6 +6,22 @@ use crate::people::*;
 use crate::state::State;
 use crate::tables::*;
 
+/// How much less likely each child already born, by any husband, makes the next (`births`). 0.92 since rules 13, when
+/// more marriages were cut short by a death and none was made again; remarriage (rules 23) left children per married
+/// woman inside rules 20's spread at 0.92, and 0.9 put it below (`PORT.md`).
+pub const PARITY: f64 = 0.92;
+/// A widower's yearly odds of wedding again against one never wed, while no older than a woman's fertile years; they
+/// fall to nought at four fifths of the lifespan. Widowers remarried more often and sooner than widows (Schofield and
+/// Wrigley 1981): as readily as the never wed, here.
+pub const WIDOWER: f64 = 1.0;
+/// A widow's, while no older than the middle of her fertile years; they fall to nought at their end.
+pub const WIDOW: f64 = 0.6;
+/// What each living child not yet grown leaves of a widow's odds (a widower's children do not cut his).
+pub const WIDOW_CHILD: f64 = 0.8;
+/// Whole years from the death before a widower may wed again, and a widow (a year of mourning, then the year's turn).
+pub const WIDOWER_MOURNS: i64 = 1;
+pub const WIDOW_MOURNS: i64 = 2;
+
 impl State {
     /// A person dies (world.kill): legacy passes to the children, the realm hears of a ruler's death.
     pub fn kill(&mut self, cid: usize, cause: String) {
@@ -200,8 +216,8 @@ impl State {
                 fec *= 0.85;
             }
             let older = if a as f64 > adult as f64 + (end - adult) as f64 * 0.7 { 0.5 } else { 1.0 };
-            // (0.92 a child, not 0.9: more marriages are now cut short by a death, and no one remarries)
-            let p = FERTILITY[mum.people] * fec * older * 0.92f64.powi(mum.children.len() as i32);
+            // each child, by any husband, makes the next less likely (`PARITY`)
+            let p = FERTILITY[mum.people] * fec * older * PARITY.powi(mum.children.len() as i32);
             if self.rng.random() >= p { continue; }
             let hs: Vec<(f64, usize)> = [dad, m].iter().filter(|&&p| self.chars[p].house != NONE)
                 .map(|&p| (self.houses[self.chars[p].house].prestige, self.chars[p].house)).collect();
@@ -264,24 +280,97 @@ impl State {
         let mw = self.houses.get(ch).and_then(|h| h.mind.as_ref()).map(|m| m.matches).unwrap_or(crate::minds::MATCH_START);
         for &o in pool {
             let (oc, cc) = (&self.chars[o], &self.chars[c]);
-            if oc.alive && oc.spouse == NONE && oc.female != cc.female && oc.adult(y) && !oc.undead && o != c
-                && oc.age(y) <= FERTILE_END[oc.people] as i64 && oc.house != cc.house {
-                let prestige = if oc.house != NONE { self.houses[oc.house].prestige / 10.0 } else { 0.0 };
-                let youth = (FERTILE_END[oc.people] as i64 - oc.age(y)) as f64 * 20.0;
-                let base = mw[0] * oc.renown + mw[1] * prestige + mw[2] * self.opinion(c, o) * 10.0 + mw[3] * youth;
-                let score = base + self.rng.random();
-                if best == NONE || score > best_r { best = o; best_r = base.max(score); }
+            // never wed and of an age to, or widowed (`wed_odds` holds the widowed to their own ages)
+            let free = if oc.spouse == NONE { oc.age(y) <= FERTILE_END[oc.people] as i64 } else { !self.chars[oc.spouse].alive };
+            if !(oc.alive && free && oc.female != cc.female && oc.adult(y) && !oc.undead && o != c && oc.house != cc.house) || self.close_kin(c, o) { continue; }
+            // a widow or widower is sought only as readily as they would wed again of their own accord
+            if oc.spouse != NONE {
+                let w = self.wed_odds(o);
+                if w <= 0.0 || self.rng.random() >= w { continue; }
             }
+            let oc = &self.chars[o];
+            let prestige = if oc.house != NONE { self.houses[oc.house].prestige / 10.0 } else { 0.0 };
+            let youth = (FERTILE_END[oc.people] as i64 - oc.age(y)) as f64 * 20.0;
+            let base = mw[0] * oc.renown + mw[1] * prestige + mw[2] * self.opinion(c, o) * 10.0 + mw[3] * youth;
+            let score = base + self.rng.random();
+            if best == NONE || score > best_r { best = o; best_r = base.max(score); }
         }
         best
     }
 
+    /// Too near in blood or by marriage to wed: parent and child, brother and sister (by either parent), and a
+    /// step-parent and step-child (the child of a spouse, living or dead).
+    pub fn close_kin(&self, a: usize, b: usize) -> bool {
+        let (x, z) = (&self.chars[a], &self.chars[b]);
+        let parent_of = |c: &Character, p: usize| p != NONE && (c.father == p || c.mother == p);
+        let wed_to = |c: &Character, p: usize| p != NONE && (c.spouse == p || c.former.contains(&p));
+        parent_of(x, b) || parent_of(z, a) || [x.father, x.mother].iter().any(|&p| parent_of(z, p))
+            || [z.father, z.mother].iter().any(|&p| wed_to(x, p)) || [x.father, x.mother].iter().any(|&p| wed_to(z, p))
+    }
+
+    /// How readily someone weds this year, against one never wed (1): nought while their spouse lives; a widow or
+    /// widower after mourning, by sex, age and young children (`WIDOWER`, `WIDOW`, `WIDOW_CHILD`); nought past the
+    /// age. A reigning widow or widower with no living child of their people weds as readily as one never wed: the
+    /// crown needs an heir. Ages scale with each people's years. Reading it draws nothing.
+    pub fn wed_odds(&self, c: usize) -> f64 {
+        let cc = &self.chars[c];
+        if cc.spouse == NONE { return 1.0; }
+        let sp = &self.chars[cc.spouse];
+        if sp.alive { return 0.0; }
+        let y = self.year;
+        let p = cc.people;
+        let (a, adult, end) = (cc.age(y) as f64, ADULT[p], FERTILE_END[p]);
+        let (mourn, odds) = if cc.female {
+            // full to the middle of her fertile years, nought at their end; less for each child still to raise
+            let prime = adult + 0.5 * (end - adult);
+            let young = cc.children.iter().filter(|&&k| self.chars[k].alive && !self.chars[k].adult(y)).count();
+            (WIDOW_MOURNS, WIDOW * ((end - a) / (end - prime)).clamp(0.0, 1.0) * WIDOW_CHILD.powi(young as i32))
+        } else {
+            // full to the end of a woman's fertile years, nought at four fifths of the lifespan
+            let late = 0.8 * LIFESPAN[p];
+            (WIDOWER_MOURNS, WIDOWER * ((late - a) / (late - end)).clamp(0.0, 1.0))
+        };
+        if y - sp.died.unwrap_or(y) < mourn || odds <= 0.0 { return 0.0; }
+        if cc.ruled.is_some_and(|r| r.2.is_none()) && !cc.children.iter().any(|&k| self.chars[k].alive && self.chars[k].people == p) { return 1.0; }
+        odds
+    }
+
+    /// Two people wed: a spouse either had who is dead goes to their `former`, so the record keeps every marriage.
+    pub fn wed(&mut self, a: usize, b: usize) {
+        for (x, z) in [(a, b), (b, a)] {
+            let old = self.chars[x].spouse;
+            if old != NONE && old != z && !self.chars[old].alive { self.chars[x].former.push(old); }
+            self.chars[x].spouse = z;
+        }
+    }
+
     fn marry(&mut self, a: usize, b: usize) {
-        self.chars[a].spouse = b;
-        self.chars[b].spouse = a;
+        let y = self.year;
+        // who is widowed, and for how long, before the marriage moves the dead to `former`
+        let widowed = |st: &State, x: usize| { let s = st.chars[x].spouse; if s != NONE && !st.chars[s].alive { Some(y - st.chars[s].died.unwrap_or(y)) } else { None } };
+        let (wa, wb) = (widowed(self, a), widowed(self, b));
+        self.wed(a, b);
         let (an, bn) = (self.who(a), self.who(b));
-        self.life(a, "heart", format!("Marries {bn}."));
-        self.life(b, "heart", format!("Marries {an}."));
+        let again = |w: Option<i64>| if w.is_some() { "Marries again: " } else { "Marries " };
+        self.life(a, "heart", format!("{}{bn}.", again(wa)));
+        self.life(b, "heart", format!("{}{an}.", again(wb)));
+        if wa.is_some() || wb.is_some() {
+            let rules = |x: usize| self.chars[x].ruled.is_some_and(|r| r.2.is_none());
+            let minor = !(rules(a) || rules(b));
+            let text = match (wa, wb) {
+                (Some(_), Some(_)) => format!("**Marries again.** {an} and {bn}, both widowed, are wed."),
+                (Some(n), None) | (None, Some(n)) => {
+                    let (w, o) = if wa.is_some() { (&an, &bn) } else { (&bn, &an) };
+                    let (sex, yrs) = (if self.chars[if wa.is_some() { a } else { b }].female { "a widow" } else { "a widower" }, crate::prose::count(n, "year"));
+                    match crate::prose::pick(y, a, b, 2) {
+                        0 => format!("**Marries again.** {w}, {sex} of {yrs}, weds {o}."),
+                        _ => format!("**Marries again.** After {yrs} as {sex}, {w} weds {o}."),
+                    }
+                }
+                (None, None) => unreachable!(),
+            };
+            self.say("heart", text, minor);
+        }
         self.heart_on_marriage(a, b);
     }
 
@@ -289,8 +378,10 @@ impl State {
         let y = self.year;
         for c in self.court(k) {
             let cc = &self.chars[c];
-            if cc.spouse != NONE || !cc.adult(y) || cc.undead || cc.age(y) > FERTILE_END[cc.people] as i64 { continue; }
-            if self.rng.random() > 0.45 { continue; }
+            if !cc.adult(y) || cc.undead || (cc.spouse == NONE && cc.age(y) > FERTILE_END[cc.people] as i64) { continue; }
+            // the widowed at their own odds (`wed_odds`), with the same one draw as the never wed
+            let w = self.wed_odds(c);
+            if w <= 0.0 || self.rng.random() > 0.45 * w { continue; }
             let r = self.rng.random();
             if r < 0.15 {
                 let others: Vec<usize> = (0..self.realms.len()).filter(|&o| o != k && !self.realms[o].extinct && self.relation[k][o] > -30.0).collect();
@@ -314,7 +405,13 @@ impl State {
                 .filter(|&o| self.chars[o].house != NONE && self.chars[o].house != house && !self.chars[o].hero).collect();
             let mut mate = self.find_match(c, &nobles);
             if mate == NONE {
-                let born = self.chars[c].born + self.rng.integers(-5, 6);
+                let d = self.rng.integers(-5, 6);
+                let cc = &self.chars[c];
+                // a widower takes a bride about eight years younger than he, and young enough to bear
+                let born = if !cc.female && cc.spouse != NONE {
+                    let (adult, end) = (ADULT[cc.people] as i64, FERTILE_END[cc.people] as i64);
+                    y - ((cc.age(y) - 8).min(end - 8) + d).max(adult)
+                } else { cc.born + d };
                 let female = !self.chars[c].female;
                 mate = self.make_character(k, born, Some(female), NONE, NONE, NONE);
                 self.new_house(mate, None);
@@ -579,5 +676,143 @@ impl State {
             self.chars[lose].home = NONE;   // (takes up the sword in exile as a hero, slice 6)
         }
         win
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn world(seed: u64, years: i64, w: usize, h: usize) -> State {
+        let (s, i) = crate::engine::seed_state(seed);
+        let mut st = State::new_world(w, h, s, i);
+        st.run_years(years);
+        st
+    }
+
+    /// Living people of the world's courts (or of the whole world), married to a living spouse who rules nothing, whom `pick` takes: their
+    /// spouses die now. Returns (the widowed, the dead spouse).
+    fn widow(st: &mut State, pick: impl Fn(&Character, i64) -> bool, from_courts: bool) -> Vec<(usize, usize)> {
+        let y = st.year;
+        let mut who: Vec<usize> = if from_courts { (0..st.realms.len()).filter(|&k| !st.realms[k].extinct).flat_map(|k| st.court(k)).collect() }
+                                  else { st.living.clone() };
+        who.sort();
+        who.dedup();
+        let mut out = vec![];
+        for c in who {
+            let cc = &st.chars[c];
+            let sp = cc.spouse;
+            if !cc.alive || cc.undead || sp == NONE || !st.chars[sp].alive || st.chars[sp].undead || st.chars[sp].ruled.is_some() || !pick(cc, y) { continue; }
+            if out.iter().any(|&(a, b)| a == sp || b == c || b == sp) { continue; }
+            st.kill(sp, "died of illness".into());
+            out.push((c, sp));
+        }
+        out
+    }
+
+    /// A widow and a widower of an age to wed again do so within a dozen years, most of them; a widow waits out a
+    /// year of mourning first; and the chronicle tells each remarriage.
+    #[test]
+    fn the_widowed_of_an_age_marry_again_within_a_span() {
+        let mut st = world(2, 80, 240, 135);
+        // a widow to the middle of her fertile years, a widower to their end, as each people counts years
+        let young = |c: &Character, y: i64| {
+            let (adult, end) = (ADULT[c.people], FERTILE_END[c.people]);
+            (c.age(y) as f64) < if c.female { adult + 0.4 * (end - adult) } else { end - 4.0 }
+        };
+        let widowed = widow(&mut st, young, true);
+        assert!(widowed.len() >= 6, "only {} of the courts could be widowed", widowed.len());
+        let start = st.year;
+        let dead_of = |c: usize| widowed.iter().find(|w| w.0 == c).unwrap().1;
+        st.run_years(1);
+        for &(c, _) in &widowed {
+            if st.chars[c].female { assert!(!st.chars[c].former.contains(&dead_of(c)), "{} wed again within her year of mourning", st.chars[c].name); }
+        }
+        st.run_years(11);
+        let (mut again, mut alive) = (0, 0);
+        for &(c, dead) in &widowed {
+            let cc = &st.chars[c];
+            if cc.former.contains(&dead) {
+                again += 1;
+                // the record keeps the first marriage, and the chronicle tells the second, naming the widowed
+                assert!(cc.spouse != dead && cc.spouse != NONE);
+                let name = &cc.name;
+                assert!(st.log.iter().any(|e| e.0 > start && e.2.contains("**Marries again.**") && e.2.contains(name.as_str())),
+                        "{name} wed again and the chronicle does not tell it");
+            }
+            if cc.alive || cc.former.contains(&dead) { alive += 1; }
+        }
+        eprintln!("{again} of {alive} ({} widowed)", widowed.len());
+        assert!(2 * again >= alive, "{again} of {alive} widowed of an age to wed again did so in twelve years");
+    }
+
+    /// No widow past her fertile years, and no widower past four fifths of his lifespan, weds again.
+    #[test]
+    fn the_widowed_past_the_age_do_not_marry_again() {
+        let mut st = world(3, 120, 240, 135);
+        let old = |c: &Character, y: i64| if c.female { c.age(y) as f64 > FERTILE_END[c.people] } else { c.age(y) as f64 >= 0.8 * LIFESPAN[c.people] };
+        let widowed = widow(&mut st, old, false);
+        assert!(widowed.len() >= 3, "only {} could be widowed", widowed.len());
+        eprintln!("{} widowed past the age", widowed.len());
+        st.run_years(15);
+        for &(c, dead) in &widowed {
+            assert!(!st.chars[c].former.contains(&dead) && st.chars[c].spouse == dead, "{}, widowed past the age, wed again", st.chars[c].name);
+        }
+    }
+
+    /// A widowed ruler's children by the second marriage come after those of the first, the elder, under
+    /// primogeniture; a step-mother is too near to wed her step-son; the house is the birth rule's.
+    #[test]
+    fn the_children_of_a_second_marriage_inherit_after_the_first() {
+        // a young human king; any line he already has dies, so the son below is his eldest
+        let king = |st: &State| (0..st.realms.len()).find(|&k| {
+            let (r, y) = (st.realms[k].ruler, st.year);
+            !st.realms[k].extinct && r != NONE && st.chars[r].people == 0 && !st.chars[r].female && !st.chars[r].undead
+                && st.chars[r].adult(y) && st.chars[r].age(y) <= 38
+        });
+        let (mut st, k) = (1..=8).map(|seed| world(seed, 40, 120, 68)).find_map(|st| king(&st).map(|k| (st, k))).expect("a young human king");
+        let y = st.year;
+        let r = st.realms[k].ruler;
+        let mut line = st.chars[r].children.clone();
+        while let Some(d) = line.pop() {
+            line.extend(st.chars[d].children.clone());
+            if st.chars[d].alive { st.kill(d, "died of illness".into()); }
+        }
+        st.realms[k].law = "primogeniture";
+        let house = st.chars[r].house;
+        // his first wife bears a son, and dies
+        let w1 = st.make_character(k, y - st.chars[r].age(y) + 2, Some(true), NONE, NONE, NONE);
+        st.new_house(w1, None);
+        let old = st.chars[r].spouse;
+        if old != NONE && st.chars[old].alive { st.kill(old, "died of illness".into()); }
+        st.wed(r, w1);
+        let a = st.make_character(k, y - 3, Some(false), r, w1, house);
+        st.kill(w1, "died in childbirth".into());
+        // the court marries him again, and his second wife bears him a living child
+        let mut w2 = NONE;
+        for _ in 0..40 {
+            st.year += 1;
+            st.marriages(k);
+            if st.chars[r].spouse != w1 { w2 = st.chars[r].spouse; break; }
+        }
+        assert!(w2 != NONE, "a widowed king with a son was not wed again in forty years");
+        assert_eq!(st.chars[r].former.last(), Some(&w1));
+        assert!(st.close_kin(a, w2) && st.close_kin(w2, a), "a step-mother could wed her step-son");
+        let mut b = NONE;
+        for _ in 0..40 {
+            st.year += 1;
+            st.births();
+            if let Some(&kid) = st.chars[w2].children.iter().find(|&&kid| st.chars[kid].alive && st.chars[kid].father == r) { b = kid; break; }
+            if !st.chars[w2].alive || !st.chars[r].alive || !st.chars[a].alive { break; }
+        }
+        assert!(b != NONE, "the second marriage bore no living child");
+        let (hr, hw) = (st.chars[r].house, st.chars[w2].house);
+        assert!(st.chars[b].house == hr || st.chars[b].house == hw);
+        assert_eq!(st.chars[b].mother, w2);
+        assert_eq!(st.primo_heir(r), a, "the first marriage's son is the elder, and the heir");
+        assert_eq!(st.heir_of(r), a);
+        st.kill(a, "died of illness".into());
+        assert_eq!(st.primo_heir(r), b, "with the elder gone, the second marriage's child inherits");
+        assert_eq!(st.heir_of(r), b);
     }
 }

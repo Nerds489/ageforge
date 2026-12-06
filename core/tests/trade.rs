@@ -300,35 +300,40 @@ fn a_shut_road_raises_the_price_beyond_it() {
 /// there (seed 7 at 480 x 270, year 200: 0.20 of the base to 0.99 in twelve years, and no further).
 #[test]
 fn a_town_cut_off_grows_dear_and_a_fed_town_does_not() {
-    let mut st = world(5, 200);
+    // seed 3: under rules 23 seed 5 has no town that bought salt and was fed with it every year (see PORT.md)
+    let mut st = world(3, 200);
     let res = st.deposit_counts();
     let salt = RESOURCES.iter().position(|r| r.name == GOODS[SALT].deposit).unwrap();
     let base = GOODS[SALT].base;
     let town = st.trade.markets.iter().filter(|m| !res[m.town].iter().any(|x| x.0 == salt) && m.bought.0[SALT] > 0.0 && m.supply.0[SALT] >= 0.9)
         .max_by(|a, b| st.towns[a.town].pop.total_cmp(&st.towns[b.town].pop).then(b.town.cmp(&a.town))).map(|m| m.town)
-        .expect("seed 5 has a town fed with salt it bought");
-    let at = st.trade.markets.iter().position(|m| m.town == town).unwrap();
+        .expect("seed 3 has a town fed with salt it bought");
     let name = st.towns[town].name.clone();
     st.trade.closed.push((town, st.year + 1000));
-    let start: Vec<f64> = st.trade.markets.iter().map(|m| m.price.0[SALT]).collect();
+    // each market by its town, not its place in the list: a market can close, or open, in twelve years
+    let start: Vec<(usize, f64)> = st.trade.markets.iter().map(|m| (m.town, m.price.0[SALT])).collect();
+    let before = start.iter().find(|x| x.0 == town).unwrap().1;
     let mut fed = vec![true; start.len()];
-    let mut was = start[at];
+    let mut was = before;
     for year in 1..=12 {
         st.goods_year(&res);
-        let m = &st.trade.markets[at];
-        assert_eq!(m.town, town);
+        let m = st.trade.markets.iter().find(|m| m.town == town).expect("the town cut off keeps its market");
         // it eats what it held in the first year, and then has none
         if year > 1 { assert_eq!(m.supply.0[SALT], 0.0, "year {year}: {name} is cut off and used salt"); }
         // it climbs, and holds where it settles (its asking moves a little as what is asked of it settles)
         assert!(m.price.0[SALT] > 0.99 * was, "year {year}: {name} is cut off and its salt fell from {was} to {}", m.price.0[SALT]);
         was = m.price.0[SALT];
-        for (i, m) in st.trade.markets.iter().enumerate() { if !(m.bought.0[SALT] > 0.0 && m.supply.0[SALT] >= 0.9 && m.sold.0[SALT] == 0.0) { fed[i] = false; } }
+        for (j, &(t, _)) in start.iter().enumerate() {
+            let still = st.trade.markets.iter().find(|m| m.town == t).is_some_and(|m| m.bought.0[SALT] > 0.0 && m.supply.0[SALT] >= 0.9 && m.sold.0[SALT] == 0.0);
+            if !still { fed[j] = false; }
+        }
     }
-    assert!(was > 1.8 * base && was > 1.5 * start[at], "{name} has gone twelve years without salt and pays {} times the base, against {} before", was / base, start[at] / base);
-    let fed: Vec<usize> = (0..start.len()).filter(|&i| fed[i] && i != at).collect();
+    assert!(was > 1.8 * base && was > 1.5 * before, "{name} has gone twelve years without salt and pays {} times the base, against {} before", was / base, before / base);
+    let fed: Vec<(usize, f64)> = start.iter().zip(&fed).filter(|(x, &f)| f && x.0 != town).map(|(x, _)| *x).collect();
     assert!(fed.len() >= 3, "only {} towns were fed with salt every year", fed.len());
-    let mean = |p: &dyn Fn(usize) -> f64| fed.iter().map(|&i| p(i)).sum::<f64>() / fed.len() as f64;
-    let (then, now) = (mean(&|i| start[i]), mean(&|i| st.trade.markets[i].price.0[SALT]));
+    let price_now = |t: usize| st.trade.markets.iter().find(|m| m.town == t).unwrap().price.0[SALT];
+    let then = fed.iter().map(|x| x.1).sum::<f64>() / fed.len() as f64;
+    let now = fed.iter().map(|x| price_now(x.0)).sum::<f64>() / fed.len() as f64;
     assert!(now <= 1.1 * then && now < base, "the {} towns fed every year pay {} times the base for salt, against {} before", fed.len(), now / base, then / base);
     st.check_invariants().unwrap();
 }
@@ -547,11 +552,12 @@ fn a_town_supplied_with_comforts_above_the_world_is_happier_and_the_world_is_not
 ///
 /// Small worlds strike no coin in their first three centuries, so the humans are given Coinage at year 150 and the
 /// world runs sixty years on: their mints seed their towns, and the other peoples still barter. (Thirty years were
-/// enough under rules 16; under rules 19 no coined town of seed 2 is held to its purse that early.)
+/// enough under rules 16; under rules 19 no coined town of seed 2 is held to its purse that early, and under rules 23
+/// none is in sixty years, so the test reads seed 1.)
 #[test]
 fn coin_moves_with_trade_and_none_is_made_or_lost() {
     use _core::trade::coin_purse;
-    let mut st = world(2, 150);
+    let mut st = world(1, 150);
     st.cultures[0].innovations.insert("Coinage");
     st.run_years(60);
     let coined = st.coined();
