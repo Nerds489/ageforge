@@ -196,6 +196,7 @@ fn summary(st: &State, seed: u64) -> Vec<String> {
         };
         let mut allies = rm.allies.clone();
         allies.sort();
+        allies.dedup();
         let allies = allies.iter().map(|&a| realm_short(st, a).to_string()).collect::<Vec<_>>().join(", ");
         l.push(format!("| {} | {} ({}{broke}) | {ruler} | {house} | {} | {:.0} | {:.0} | {:.0}%{corrupt} | {} | {} | {} |",
                        PEOPLES[rm.people.min(3)], rm.name, rm.rank, rm.law, r.legitimacy.unwrap_or(0.0), r.tyranny, 100.0 * rm.corruption,
@@ -219,8 +220,8 @@ fn summary(st: &State, seed: u64) -> Vec<String> {
     l.extend(["".into(), "## Factions now".into(), "".into()]);
     for k in &st.realms {
         for fa in &k.factions {
-            l.push(format!("- In {}: a {} faction of {} dukes, led by {}, at {:.0}% of the crown's strength",
-                           k.name, fa.0, fa.2.len(), nm(st, fa.3), 100.0 * fa.4));
+            l.push(format!("- In {}: {} faction of {}, led by {}, at {:.0}% of the crown's strength",
+                           k.name, world::prose::a(fa.0), world::prose::count(fa.2.len() as i64, "duke"), nm(st, fa.3), 100.0 * fa.4));
         }
     }
     l.extend(["".into(), format!("**Wars now:** {}.", if wars.is_empty() { "none".to_string() } else { wars.join(", ") }), "".into(),

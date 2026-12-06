@@ -41,16 +41,25 @@ impl Ecology {
     pub fn empty() -> Self { Ecology { eh: 0, ew: 0, biome: vec![], mana: vec![], species: vec![], pop: vec![], alphas: vec![], region_names: vec![], events: vec![] } }
 
     pub fn capacity(&self, i: usize, human: Option<&[f64]>) -> Vec<f64> {
+        let mut k = vec![];
+        self.capacity_into(i, human, &mut k);
+        k
+    }
+
+    /// `capacity`, into a buffer the caller keeps (cleared first).
+    pub fn capacity_into(&self, i: usize, human: Option<&[f64]>, out: &mut Vec<f64>) {
         let sp = &self.species[i];
-        // both powers depend on the species alone: taken once here, not once for every region
+        // both powers depend on the species alone, and the land's part on the species and the biome alone: worked out
+        // once for each of the nine biomes, by the same expression, not once for every region
         let (size_pow, troph_pow) = (sp.size.powf(0.75), (sp.troph as f64).powf(2.2));
-        (0..self.eh * self.ew).map(|j| {
-            let b = self.biome[j];
-            let mut k = sp.suit[b] * PRODUCTIVITY[b] * 100.0 / size_pow / troph_pow;
+        let by_biome: [f64; 9] = std::array::from_fn(|b| sp.suit[b] * PRODUCTIVITY[b] * 100.0 / size_pow / troph_pow);
+        out.clear();
+        out.extend((0..self.eh * self.ew).map(|j| {
+            let mut k = by_biome[self.biome[j]];
             if sp.mythic { k *= (self.mana[j] * 4.0 + 0.1).clamp(0.0, 1.0) * if sp.troph == 1 { 0.25 } else { 1.0 }; }
             if let Some(h) = human { k *= 1.0 - 0.8 * h[j]; }
             k
-        }).collect()
+        }));
     }
 
     pub fn idx(&self, name: &str) -> Option<usize> { self.species.iter().position(|s| s.name == name) }
@@ -174,10 +183,11 @@ impl State {
                 gi[j] += got * size;
             }
         }
+        let mut k = Vec::with_capacity(nreg);
         for i in 0..n {
             let sp = &eco.species[i];
             if sp.extinct.is_some() { continue; }
-            let k = eco.capacity(i, Some(&owned));
+            eco.capacity_into(i, Some(&owned), &mut k);
             let (pi, gi, ni) = (&p[i][..nreg], &gain[i][..nreg], &mut new[i][..nreg]);
             let (grazer, hunter, cull) = (sp.troph == 1, !sp.prey.is_empty(), if sp.troph == 1 { 0.12 } else { 0.15 });
             for j in 0..nreg {

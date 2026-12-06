@@ -78,8 +78,13 @@ fn two_centuries_stay_inside_their_budget() {
 /// year without them under rules 9 and 12.8% to 15.5% under rules 10 (five runs each), so the limit rose with it.
 /// At 18% it had no room for the measure's own spread: under rules 12 and 13, measured by turns on one machine, the
 /// markets read 13.6% to 20.0% and 15.3% to 18.3% (means 16.9% and 16.7%), and CI read 18.3% and 18.6%. The share did
-/// not move between them; 22% leaves that spread room and still fails a market a third dearer.
-const MARKET_SHARE: f64 = 0.22;
+/// not move between them; 22% leaves that spread room and still fails a market a third dearer. The cost pass of
+/// version 0.18.2 made the year without the markets about 18% cheaper at this size and left the markets' own 28 ms or
+/// so as they were: nine runs by turns read 16.5% to 23.9% (mean 20.9%) where the tree before it read 14.5% to 18.2%
+/// (mean 16.6%), and on rules 17, with the lots, three runs read 20.4% to 24.6%. On rules 18, five runs by turns read
+/// 18.2% to 21.0% (mean 20.1%) against 13.2% to 16.6% (mean 14.9%) on the tree without the pass. The limit rose with
+/// it, to 28%: about 1.3 times the mean as 22% was, and a market a third dearer still fails it.
+const MARKET_SHARE: f64 = 0.28;
 
 #[test]
 fn the_market_stays_inside_its_share() {

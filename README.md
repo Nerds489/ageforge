@@ -72,7 +72,9 @@ its people can spare.
   to the cheapest seller it has heard of, as far as eight links away, and wars, sieges, blockades, pirates and
   tolls stand in the way. Trade pays what it moved: a town gains from what it sold and bought, its market is as
   busy as the goods that pass through it, merchants live on the dealers' share of those goods, ports on the
-  carriage their ships earn, and crowns on the tolls at their gates. Prices do not yet feed or arm anyone.
+  carriage their ships earn, and crowns on the tolls at their gates. What is bought is used: grain bought eases a
+  famine, iron, horses, mana crystals and timber bought arm a realm that has none of its own, and comforts and building
+  materials lift the towns they reach.
 - **Rule:** rulers manage all of it through stewards, buildings, court officers and poor relief, and a realm that is
   badly run pays for it.
 
