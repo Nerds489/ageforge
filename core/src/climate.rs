@@ -22,25 +22,27 @@ pub fn gaussian(a: &Grid<f64>, sigma: f64) -> Grid<f64> {
             if i < 0 { i = -i - 1; } else if i >= n { i = 2 * n - i - 1; } else { return i as usize; }
         }
     };
+    // the reflected index of every tap, worked out once: rows for the first pass, columns for the second
     let (h, w) = (a.h as i64, a.w as i64);
-    let mut tmp = Grid::new(a.h, a.w, 0.0);
+    let taps = k.len();
+    let rows: Vec<usize> = (0..h).flat_map(|y| (0..taps as i64).map(move |j| refl(y + j - r, h))).collect();
+    let cols: Vec<usize> = (0..w).flat_map(|x| (0..taps as i64).map(move |j| refl(x + j - r, w))).collect();
+    let (h, w) = (a.h, a.w);
+    // down the columns: each cell still sums its taps in order from nought, a whole row of cells at a time
+    let mut tmp = Grid::new(h, w, 0.0);
     for y in 0..h {
-        for x in 0..w {
-            let mut acc = 0.0;
-            for (j, kv) in k.iter().enumerate() {
-                acc += kv * a.at(refl(y + j as i64 - r, h), x as usize);
-            }
-            tmp.set(y as usize, x as usize, acc);
+        let acc = &mut tmp.v[y * w..(y + 1) * w];
+        for (kv, &ry) in k.iter().zip(&rows[y * taps..(y + 1) * taps]) {
+            for (t, &v) in acc.iter_mut().zip(&a.v[ry * w..(ry + 1) * w]) { *t += kv * v; }
         }
     }
-    let mut out = Grid::new(a.h, a.w, 0.0);
+    let mut out = Grid::new(h, w, 0.0);
     for y in 0..h {
-        for x in 0..w {
+        let row = &tmp.v[y * w..(y + 1) * w];
+        for (x, o) in out.v[y * w..(y + 1) * w].iter_mut().enumerate() {
             let mut acc = 0.0;
-            for (j, kv) in k.iter().enumerate() {
-                acc += kv * tmp.at(y as usize, refl(x + j as i64 - r, w));
-            }
-            out.set(y as usize, x as usize, acc);
+            for (kv, &cx) in k.iter().zip(&cols[x * taps..(x + 1) * taps]) { acc += kv * row[cx]; }
+            *o = acc;
         }
     }
     out
