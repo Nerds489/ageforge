@@ -262,16 +262,18 @@ fn a_still_world_has_still_prices() {
 /// its town most asked for salt is a dear one, and with it shut its own customers found salt cheaper, as seed 4's did
 /// under rules 10. Under rules 18 seed 7's town most asked for salt sold none to any other town, so shutting it moved
 /// no price at all: the town shut is now the one that sold the most salt to other towns, which is what the loop is
-/// about.
+/// about. Under rules 19 seed 7's buyers use every load of salt they get and end each year holding none, shut or open,
+/// and a price reads what a market holds, so no price beyond the shut town moves; seed 5's buyers keep salt by them,
+/// and the loop shows there (seeds 4 and 1 show it too).
 #[test]
 fn a_shut_road_raises_the_price_beyond_it() {
-    let open = world(7, 200);
+    let open = world(5, 200);
     let res = open.deposit_counts();
     let salt = RESOURCES.iter().position(|r| r.name == GOODS[SALT].deposit).unwrap();
     // the salt town that sold the most salt to other towns this year
     let seller = open.trade.markets.iter().filter(|m| res[m.town].iter().any(|x| x.0 == salt) && m.sold.0[SALT] > 0.0)
-        .max_by(|a, b| a.sold.0[SALT].total_cmp(&b.sold.0[SALT])).map(|m| m.town).expect("seed 7 has a town that sells salt");
-    let (mut open, mut shut) = (open, world(7, 200));
+        .max_by(|a, b| a.sold.0[SALT].total_cmp(&b.sold.0[SALT])).map(|m| m.town).expect("seed 5 has a town that sells salt");
+    let (mut open, mut shut) = (open, world(5, 200));
     shut.trade.closed.push((seller, shut.year + 1000));
     for _ in 0..12 { open.goods_year(&res); shut.goods_year(&res); }
     let price = |st: &State| -> (f64, f64) {
@@ -491,4 +493,140 @@ fn a_town_supplied_with_comforts_above_the_world_is_happier_and_the_world_is_not
             assert!(s.abs() <= 1e-9 * a.max(1.0), "{r:?} above the mean sums to {s} over the world, not nought");
         }
     }
+}
+
+/// Rules 19: coin moves with every sale a town with coin makes, and none is made or lost by it. Over a market year
+/// (`goods_year`, then `trade_year`, which pays the tolls to the crowns) each town's coin moves by `Market.coin`, the
+/// towns' coin and the crowns' gold change, between them, by nothing, and a town of a realm that strikes coin pays out
+/// no more than its coin and its credit. A town that barters pays in kind: it pays no toll and no coin, however much
+/// more it bought than it sold, and only takes in coin from towns with coin that buy of it. The great market's grain
+/// is paid in coin by a city with coin, out of what its purse has left, and its sellers take what it pays; a city that
+/// barters pays none.
+///
+/// Small worlds strike no coin in their first three centuries, so the humans are given Coinage at year 150 and the
+/// world runs sixty years on: their mints seed their towns, and the other peoples still barter. (Thirty years were
+/// enough under rules 16; under rules 19 no coined town of seed 2 is held to its purse that early.)
+#[test]
+fn coin_moves_with_trade_and_none_is_made_or_lost() {
+    use _core::trade::coin_purse;
+    let mut st = world(2, 150);
+    st.cultures[0].innovations.insert("Coinage");
+    st.run_years(60);
+    let coined = st.coined();
+    let res = st.deposit_counts();
+    let n = st.towns.len();
+    let coin = |st: &State| -> Vec<f64> { st.towns.iter().map(|t| t.coin.unwrap_or(0.0)).collect() };
+    let gold = |st: &State| -> f64 { st.realms.iter().map(|k| k.gold).sum() };
+    // what each town held, and could pay out before it took anything in, as the market opened
+    let before = coin(&st);
+    let purse: Vec<f64> = (0..n).map(|t| coin_purse(st.towns[t].coin, st.towns[t].income)).collect();
+    let gold_before = gold(&st);
+    st.goods_year(&res);
+    let after = coin(&st);
+    let (mut limited, mut tolled, mut bartered, mut in_debt) = (0, 0, 0, 0);
+    let mut moved = 0.0f64;
+    for m in &st.trade.markets {
+        let (t, s) = (m.town, &st.towns[m.town]);
+        let scale = 1e-9 * (m.sales + m.purchases + before[t].abs() + 1.0);
+        assert!((after[t] - before[t] - m.coin).abs() <= scale, "{}'s coin moved {} where its market took in {} net", s.name, after[t] - before[t], m.coin);
+        if coined[s.realm] {
+            assert!(-m.coin <= purse[t].max(0.0) + scale, "{} paid out {} net with {} to spend", s.name, -m.coin, purse[t]);
+            if m.short > 0.0 { limited += 1; }
+            if m.tolls > 0.0 { tolled += 1; }
+        } else {
+            // it pays in kind: no toll and no coin, and what coin it takes in is for what it sold
+            assert!(m.tolls == 0.0 && m.short == 0.0, "{} barters, yet paid {} in tolls and fell {} short", s.name, m.tolls, m.short);
+            assert!(m.coin >= 0.0 && m.coin <= m.sales + scale, "{} barters, bought {} and sold {}, yet its coin moved {}", s.name, m.purchases, m.sales, m.coin);
+            if m.purchases > 0.0 { bartered += 1; }
+            if m.purchases > m.sales { in_debt += 1; }
+        }
+        moved += m.sales;
+    }
+    // every coin that left a town went to another or to a crown as a toll: once the crowns have taken them, nothing
+    let customs: f64 = st.trade.realms.iter().map(|r| r.customs).sum();
+    let tolls: f64 = st.trade.markets.iter().map(|m| m.tolls).sum();
+    let towns_moved: f64 = (0..n).map(|t| after[t] - before[t]).sum();
+    assert!((customs - tolls).abs() <= 1e-9 * (moved + 1.0), "the towns paid {tolls} in tolls and the crowns are owed {customs}");
+    assert!((towns_moved + tolls).abs() <= 1e-9 * (moved + 1.0), "the towns' coin moved {towns_moved} on {moved} of sales, with {tolls} in tolls");
+    st.trade_year();
+    let world_moved = coin(&st).iter().sum::<f64>() - before.iter().sum::<f64>() + gold(&st) - gold_before;
+    assert!(world_moved.abs() <= 1e-9 * (moved + 1.0), "the world's coin and gold moved {world_moved} on {moved} of sales");
+    assert!(limited > 0 && tolled > 0 && bartered > 0 && in_debt > 0,
+            "{limited} coined towns were held to their purse, {tolled} paid tolls, {bartered} towns that barter bought and {in_debt} bought more than they sold: the test proved nothing");
+    // the great market: a city with coin pays its sellers what its purse has left, and its sellers take it. Here it
+    // owes for a million loads from each, more than any purse holds, so it pays all it has left and the rest comes
+    // unpaid. A city that barters pays nothing
+    let left_of = |st: &State, t: usize| coin_purse(st.towns[t].coin, st.towns[t].income).max(0.0);
+    let mut cities = 0;
+    for with_coin in [true, false] {
+        let Some(city) = st.trade.markets.iter().map(|m| m.town).filter(|&t| coined[st.towns[t].realm] == with_coin)
+            .max_by(|&a, &b| left_of(&st, a).total_cmp(&left_of(&st, b)).then(b.cmp(&a))) else { continue };
+        let sellers: Vec<usize> = st.trade.markets.iter().map(|m| m.town).filter(|&t| t != city && st.towns[t].landmass == st.towns[city].landmass).take(3).collect();
+        if sellers.is_empty() { continue; }
+        cities += 1;
+        let moves: Vec<(usize, usize, f64)> = sellers.iter().map(|&t| (t, city, 1e6)).collect();
+        let (before, left) = (coin(&st), left_of(&st, city));
+        st.grain_market_books(&moves);
+        let after = coin(&st);
+        let paid = before[city] - after[city];
+        let took: f64 = sellers.iter().map(|&t| after[t] - before[t]).sum();
+        if with_coin {
+            assert!(left > 0.0 && (paid - left).abs() <= 1e-9 * left, "{} paid {paid} for grain with {left} left to spend", st.towns[city].name);
+            assert!((paid - took).abs() <= 1e-9 * paid, "{} paid {paid} for grain and its sellers took {took}", st.towns[city].name);
+        } else {
+            assert!(paid == 0.0 && took == 0.0, "{} barters, yet paid {paid} for grain and its sellers took {took}", st.towns[city].name);
+        }
+    }
+    assert_eq!(cities, 2, "no city with coin and no city that barters had neighbours to buy grain of");
+    st.check_invariants().unwrap();
+}
+
+/// The coin round (rules 19): a crown that strikes coin pays `PAID_IN` of what it spent at home into its towns' coin,
+/// shared by their people, and takes `TAKEN` of its taxes in coin from the towns that hold it, by what each holds; every
+/// town's debt for goods that is left eases by `EASE`, written off. What it paid to its lenders reaches no town. The towns' coin
+/// moves by exactly what the coin books say, and no crown's gold moves: its books already hold the spending and the taxes.
+#[test]
+fn the_crowns_pay_coin_into_their_towns_and_the_coin_books_hold_every_coin() {
+    use _core::people::NONE;
+    use _core::stewardship::{EASE, PAID_IN, TAKEN, TAKEN_MOST};
+    let mut st = world(2, 150);
+    st.cultures[0].innovations.insert("Coinage");
+    st.run_years(30);
+    let k = (0..st.realms.len()).filter(|&k| st.active(k) && st.realms[k].credit.is_some())
+        .max_by_key(|&k| (st.alive_towns_of(k).len(), std::cmp::Reverse(k))).expect("no realm strikes coin");
+    let towns = st.alive_towns_of(k);
+    assert!(towns.len() > 1 && towns.iter().all(|&t| st.towns[t].coin.is_some()), "{} has too few towns with coin", st.realms[k].name);
+    // its smallest town at the floor of its credit, so a debt is left after the round to ease
+    let poor = *towns.iter().min_by(|&&a, &&b| st.towns[a].pop.total_cmp(&st.towns[b].pop).then(a.cmp(&b))).unwrap();
+    st.towns[poor].coin = Some(-_core::trade::CREDIT * st.towns[poor].income.max(1.0));
+    let (spent, taxes) = (1000.0, 800.0);
+    st.books.push((k, "army upkeep", -0.6 * spent, String::new(), NONE));
+    st.books.push((k, "buildings", -0.4 * spent, String::new(), NONE));
+    st.books.push((k, "interest", -500.0, String::new(), NONE));
+    st.books.push((k, "taxes", taxes, String::new(), NONE));
+    let coin = |st: &State| -> Vec<f64> { st.towns.iter().map(|t| t.coin.unwrap_or(0.0)).collect() };
+    let gold = |st: &State| -> Vec<f64> { st.realms.iter().map(|r| r.gold).collect() };
+    let (before, books, gold_before) = (coin(&st), st.coin_books, gold(&st));
+    st.coin_round();
+    let after = coin(&st);
+    let [paid, taken, eased] = std::array::from_fn(|j| st.coin_books[j] - books[j]);
+    let have: f64 = towns.iter().map(|&t| before[t].max(0.0)).sum();
+    let people: f64 = towns.iter().map(|&t| st.towns[t].pop).sum();
+    let scale = 1e-9 * (spent + taxes + before.iter().map(|c| c.abs()).sum::<f64>());
+    assert!((paid - PAID_IN * spent).abs() <= scale, "{} spent {spent} at home and paid {paid} into its towns", st.realms[k].name);
+    assert!((taken - (TAKEN * taxes).min(TAKEN_MOST * have)).abs() <= scale, "{} took {taken} of {taxes} in taxes in coin", st.realms[k].name);
+    let mut debtors = 0;
+    for (t, s) in st.towns.iter().enumerate() {
+        // the crown's round first, then the debt that is left eases
+        let round = if towns.contains(&t) { paid * s.pop / people - if have > 0.0 { taken * before[t].max(0.0) / have } else { 0.0 } } else { 0.0 };
+        let owed = before[t] + round;
+        let want = round + if s.alive && owed < 0.0 { debtors += 1; -EASE * owed } else { 0.0 };
+        assert!((after[t] - before[t] - want).abs() <= scale, "{}'s coin moved {} where its books say {want}", s.name, after[t] - before[t]);
+    }
+    let moved: f64 = after.iter().sum::<f64>() - before.iter().sum::<f64>();
+    assert!((moved - (paid - taken + eased)).abs() <= scale, "the towns' coin moved {moved}: {paid} paid in, {taken} taken in, {eased} written off");
+    assert_eq!(gold(&st), gold_before, "the coin round moved a crown's gold");
+    assert!(paid > 0.0 && taken > 0.0 && debtors > 0 && eased > 0.0,
+            "{paid} was paid in, {taken} taken in, and {debtors} towns owed {eased} for goods after it: the test proved nothing");
+    st.check_invariants().unwrap();
 }

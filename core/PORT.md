@@ -816,6 +816,162 @@ Built in Rust only; the Python twin keeps the old spread. No snapshot field was 
 years at 120 x 68) meets no great pestilence, but a draw per contact in place of a draw per town in reach changes the
 world's random stream wherever a sickness spreads, so the fingerprint and every book but `tracked.md` changed.
 
+### Coin moves with trade (rules 19, 0.19.0)
+
+Drafted against rules 15, then ported onto rules 16 (merchant houses and trade leagues), and then onto rules 18
+(lots and the gods' market acts, and plague along the lanes), which landed first. The measures below were taken against
+rules 16; "On rules 18" at the end of this section measures it again against the rules it now follows.
+
+**Coin did not move with trade.** A town's coin (`Town.coin`, nothing until its realm struck coin) was minted from the
+gold and silver of its land, wore away slowly, and was taken by forced loans, defaults and dragons. Trade touched it
+only through a stand-in: each year `money_year` added a tenth of the realm's balance of trade to its ports' coin, and
+never took a port below nought. The tolls a crown took in on loads entering its towns were paid by no one, a town
+bought all it lacked whatever it held, and under fixed gold prices trade's share of town income fell to about 3% by
+year 1,000.
+
+**Every coin a trade moves now comes from someone and goes to someone** (`trade.rs` `goods_year`):
+- a town of a realm that strikes coin pays the seller its asking price for each load sent (a load lost on the way is
+  paid for), whoever the seller is, and pays each toll on the way, a share of that worth, to the crown of the town the
+  load enters, which takes it in as "customs" (`stewardship.rs` `trade_year`), even if that crown has lapsed since;
+- a town of a realm without Coinage barters: it pays in kind, as every town did before, so no coin moves for what it
+  buys and it pays no toll (its roads already carried half as much, `routes`). A seller with coin is paid nothing
+  for what it sells to it; a barter town that sells to a coined town takes the coin;
+- the carriage, the dealers' tenth and the trade gain are paid as before, in wealth, purses and income reckoned from
+  the market's books;
+- a great market town (`economy.rs` `great_markets`) of a realm with coin pays its sellers for their grain out of
+  what its purse holds after the year's market, each seller the same share of its grain's worth; what it cannot pay
+  for still comes to it, so the grain a city lives on is not cut. One that barters pays in kind.
+
+So the towns' coin and the crowns' gold change, between them, by nothing in a market year, and `money_year` loses the
+stand-in. `Market.tolls` keeps what a town paid in tolls, `Market.short` what it would have bought in the year's last
+season but could not pay for, and `Market.coin` the coin it took in less what it paid out.
+
+**A town with coin spends what it has, and more when it has more.**
+- It may spend its coin and `CREDIT` (a quarter) of last year's income on credit: its coin may fall to minus a quarter
+  of its income and no lower (`trade::coin_purse`), and what it sells as the year goes on it may spend at once. Each
+  season it keeps back what it reckons its grain, fish, meat and salt will cost (released good by good as each is
+  bought), so a poor town buys bread before silk.
+- Coin it holds beyond `HOARD` (a quarter) of its income raises its want of every good that is not a necessity by
+  `SPEND` (a tenth) of that coin, by what it wants of each at its own prices, at most `SPEND_MOST` (four) times its
+  ordinary want again (`trade::spending`): a town that sells buys back.
+- A realm's first coin seeds each of its towns with a quarter of its real income, as before, now on top of any coin its
+  traders took in while it bartered. Coin held wears; a debt does not.
+
+**Barter is held to no purse, by measure.** The first draft held a town that barters to what it had sold and what its
+goods were worth. Before Coinage the world's coin sums to nought, so such a purse says only who owes whom, and it
+starved the market: on twelve worlds at 300 years trade fell from 224 gold a year to 37.5, and 82% to 85% of what towns
+wanted went unpaid.
+
+**The crowns pay coin back, and debts ease** (`stewardship.rs` `State::coin_round`, run at the head of
+`settle_books` on the year's books). With coin moving and nothing else, a town at its credit floor climbs off only by
+selling, and the spending term moves what the holders buy, not who can pay: on this tree 47% to 55% of what coined
+towns wanted went unpaid, trade a year fell outside rules 16's spread and seed 2's share of income at 1,000 years fell
+to 1.6% to 2.2%. Now, for each realm that strikes coin:
+- `PAID_IN` (a tenth) of what its crown spent at home in the year (`HOME_SPENDING`: army upkeep, regiments, muster,
+  court, decisions, buildings and their upkeep, poor relief, great works and monuments) is paid into its towns' coin
+  by their people: wages and works are paid where people live, so coin reaches towns that sell nothing. Interest,
+  tribute and patronage go to lenders, other crowns and named people and stay out of it;
+- `TAKEN` (a fifth) of its taxes is taken in coin from its towns that hold coin, by what each holds, at most
+  `TAKEN_MOST` (three tenths) of it, so coin paid in is coin taken back and the round stays near balanced;
+- then each town's debt for goods that is left eases by `EASE` (a quarter) a year, written off: its sellers were paid
+  in full when it bought, so no one is owed it.
+
+The crown's gold is not touched (its books already hold the taxes and the spending). The three parts are kept over the
+world's life in `State::coin_books`, so minted coin, plus coin paid in, less coin taken in, plus debts written off,
+less wear, tolls, forced loans and defaults, is what the towns hold. Paying in alone piled coin up: at a quarter of home
+spending, seed 1 held 228,283 in circulation at 1,000 years against 3,291. Easing a tenth of a debt a year left a third
+unpaid; with the spending term at a half trade overshot, and with it off seed 2's long-run share fell short.
+
+`Market.tolls`, `Market.short`, `Market.coin` and `State::coin_books` are saved (`since 12`), so the snapshot format
+is 12 (rules 17's lots took 11 while this step was being drafted).
+
+**What moved, against rules 16.** Twelve seeds at 300 years (480 x 270), medians, rules 16 without coin and then with
+it, with in brackets the same twelve under the two harmless nudges:
+
+| Measure | Rules 16 | Rules 16 with coin |
+|---|---|---|
+| Trade a year, gold, over the run | 215.4 (209.6; 220.8) | 226.8 (221.3; 219.6) |
+| Trade at year 300 | 279 (308; 281) | 334 (301; 304) |
+| Trade's share of town income at year 100, % | 5.17 (5.00; 5.22) | the same |
+| The same at year 300, % | 5.16 (5.36; 5.28) | 5.10 (5.63; 5.09) |
+| Share of what coined towns would buy that they could not pay for | none | 12% (17%; 21%) |
+| Gold in circulation (towns' coin and crowns' gold) | 10,980 (6,519; 6,741) | 14,550 (9,922; 10,250) |
+| Towns' coin at year 300 | 1,736 (1,454; 1,043) | 4,428 (2,900; 3,478) |
+| Richest town's share of the coin held | 0.05 (0.05; 0.05) | 0.12 (0.16; 0.15) |
+| Coin round a year: paid in, taken in, written off | none | 26, 31, 21 (21, 25, 13; 26, 23, 14) |
+| Forced loans a century | 3.0 (2.8; 2.2) | 3.0 (1.8; 2.3) |
+| Bankruptcies a century | 0.33 (0.33; 0.33) | 0.33 (0.33; 0.67) |
+| Customs a year | 4.3 (3.0; 2.4) | 3.2 (2.2; 2.5) |
+| Growth, % a year | 0.473 (0.440; 0.452) | 0.480 (0.458; 0.482) |
+| Food per head | 1.005 (1.009; 1.026) | 1.040 (1.038; 1.024) |
+| Clergy, % of people | 1.24 (1.26; 1.32) | 1.24 (1.20; 1.29) |
+| People in towns over 10,000, % | 4.9 (4.1; 4.6) | 4.0 (5.6; 5.2) |
+
+Every band but two stays inside what the nudges move among themselves: the towns hold more of the coin (the crowns
+correspondingly less, so circulation is inside), and the richest town holds a larger share of it at 300 years. Trade a
+year is inside by one nudge only. Seeds 1 and 2 at 1,000 years, plain (nudge 1; nudge 2), trade's share of town income
+at year 1,000: seed 1 1.83% (2.59%; 3.22%) under rules 16 and 3.62% (3.09%; 2.78%) with coin; seed 2 2.94% (4.55%;
+3.95%) and 3.86% (3.64%; 3.22%), inside rules 16's spread with a lower median. Seed 1's share at year 100 is 4.57%
+under both, at year 300 4.08% (6.26%; 3.68%) and 7.22% (5.39%; 4.64%). At 1,000 years 15% to 26% of what coined towns
+want goes unpaid, the richest town holds 2% to 7% of the coin, and circulation is 1,009 to 6,453 against 3,291 to 7,380.
+
+The golden world (seed 3, 40 years at 120 x 68) strikes no coin in forty years: the same world and the same books,
+stored again under the new version. The coin round reads the year's books once and walks each coined realm's towns,
+so it costs nothing measurable.
+
+**The market budget reads seven worlds.** `budget.rs` weighed the markets against the rest of the year on seed 3
+alone, and under rules 19 seed 3 read 22% to 31% (budget 22%) where rules 18 read 13% to 17%. The cost is the world's,
+not the code's: on rules 18's seed 3 at year 200, thirty years of rules 19's markets cost 11 ms of processor time, as
+rules 18's do, and on rules 19's own seed 3 they cost 17 ms. Across seeds the markets' share moves both ways (rules
+18's seed 7 reads 24% to 31%). The test now sums the markets and the rest of the year over seeds 1 to 7: four runs of
+each by turns read 15.5% to 16.5% under rules 18 and 16.2% to 17.9% under rules 19. With 0.18.2's cost pass, which
+made the rest of the year cheaper, the seven seeds read 19.9% to 21.5% on rules 18 and 20.4% to 21.0% on rules 19, so
+the budget is 28%, as that pass set it.
+The sum costs about ten seconds. The great market's coin was paid by a scan of every grain move for each market town;
+it now takes each town's moves at once, in the same order, so nothing moves by a bit.
+
+**On rules 18.** Ported onto rules 18, the same twelve seeds at 300 years (480 x 270) were grown again under both
+rules. Medians plain / nudge 1 / nudge 2, and in how many of the 36 worlds rules 19 reads higher than its twin:
+
+| Measure | Rules 18 | Rules 19 | Higher in |
+|---|---|---|---|
+| Trade a year, gold, over the run | 183.2 / 194.2 / 213.6 | 211.0 / 184.2 / 204.1 | 20 of 36 |
+| Trade at year 300 | 272 / 334 / 359 | 309 / 315 / 290 | 19 of 36 |
+| Trade's share of town income at year 100, % | 4.37 / 4.53 / 4.67 | 4.64 / 4.82 / 4.94 | 3 of 36, 33 the same |
+| The same at year 300, % | 4.78 / 5.92 / 5.81 | 5.05 / 5.19 / 4.80 | 15 of 36 |
+| Share of what coined towns would buy that they could not pay for | none | 13% / 15% / 16% | |
+| Gold in circulation (towns' coin and crowns' gold) | 3,472 / 6,268 / 4,538 | 7,922 / 7,493 / 6,270 | 28 of 36 |
+| Towns' coin at year 300 | 1,086 / 1,536 / 1,106 | 3,736 / 3,272 / 3,018 | 31 of 36 |
+| Richest town's share of the coin held | 0.046 / 0.043 / 0.046 | 0.107 / 0.165 / 0.108 | 30 of 36 |
+| Forced loans a century | 1.2 / 1.8 / 1.8 | 2.0 / 2.5 / 1.5 | 15 of 36 |
+| Bankruptcies a century | 0.17 / 0.33 / 0.17 | 0 / 0.5 / 0.17 | 11 of 36 |
+| Customs a year | 4.7 / 6.2 / 5.6 | 6.1 / 7.6 / 4.7 | 15 of 36 |
+| Growth, % a year | 0.460 / 0.498 / 0.478 | 0.504 / 0.413 / 0.469 | 16 of 36 |
+| Food per head | 1.041 / 1.028 / 1.010 | 1.031 / 1.023 / 1.044 | 17 of 36 |
+| Clergy, % of people | 1.28 / 1.32 / 1.37 | 1.27 / 1.34 / 1.24 | 20 of 36 |
+| People in towns over 10,000, % | 6.0 / 5.0 / 4.5 | 4.2 / 0 / 5.3 | 13 of 36, 5 the same |
+
+Trade a year and at year 300 stay inside rules 18's spread, and a seventh of what coined towns want goes unpaid. The
+towns' coin and the richest town's share of it lie above, as they did against rules 16: coin now stays with the towns
+that sell. Gold in circulation lies above too, by 2 gold on nudge 2 (6,270 against 6,268); rules 18 holds less of it
+than rules 16 did, so the same coin round reads higher against it. The share of people in great towns is inside but
+lumpy: 15 of the 36 worlds have no town over 10,000 at year 300 under rules 19, against 10 under rules 18.
+
+Seeds 1 and 2 at 1,000 years, plain / nudge 1 / nudge 2:
+
+| Measure | Seed 1, rules 18 | Seed 1, rules 19 | Seed 2, rules 18 | Seed 2, rules 19 |
+|---|---|---|---|---|
+| Trade's share of town income at year 1,000, % | 3.85 / 1.79 / 3.81 | 2.27 / 1.52 / 3.02 | 3.24 / 3.01 / 3.01 | 3.67 / 2.37 / 4.28 |
+| Trade a year, gold, over the run | 237 / 328 / 280 | 298 / 283 / 273 | 348 / 267 / 317 | 270 / 246 / 347 |
+| Gold in circulation | 8,893 / 10,430 / 9,986 | 3,517 / 8,791 / 4,327 | 8,261 / 4,518 / 12,700 | 4,724 / 4,465 / 4,145 |
+| Forced loans a century | 20.2 / 12.5 / 6.9 | 16.9 / 17.4 / 10.0 | 7.6 / 18.0 / 14.7 | 24.7 / 18.1 / 23.4 |
+| Share of what coined towns want that goes unpaid | none | 19% / 28% / 29% | none | 22% / 21% / 16% |
+| Towns in debt for goods | none | 69 / 71 / 130 | none | 92 / 106 / 124 |
+
+Seed 2's share at 1,000 years is above rules 18's (median 3.67% against 3.01%). Seed 1's is below it (2.27% against
+3.81%), inside the spread only because rules 18's nudge 1 reads 1.79%. That is the one measure of this step's bar it
+misses on rules 18; against rules 16 it met it.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.
@@ -878,8 +1034,8 @@ Systems added after the port live only in the Rust world; the Python engine has 
   fingerprint did not move and the rules version did not rise. Each effect on the world is a rules version of its
   own: money came first (rules 10, above), then strategic supply (rules 12), then food (rules 13), then the
   chronicle (rules 14, words only), then comforts and materials (rules 15), then merchant houses and trade leagues
-  (rules 16), then lots and the gods' market acts (rules 17), then plague along the lanes (rules 18); coin is to
-  follow.
+  (rules 16), then lots and the gods' market acts (rules 17), then plague along the lanes (rules 18), then coin
+  (rules 19).
   Trade is built in Rust only, by the operator's decision of 3 December 2026: the Python twin has no markets and
   is not to be given them, so the reference check has nothing to set these beside.
 

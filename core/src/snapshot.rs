@@ -23,7 +23,7 @@ use crate::grid::Grid;
 use crate::state::State;
 
 /// The layout a snapshot is written in. Raise it with every change to the lists at the foot of this file.
-pub const SNAPSHOT_FORMAT: u32 = 11;
+pub const SNAPSHOT_FORMAT: u32 = 12;
 /// The oldest layout this build still reads.
 pub const MIN_FORMAT: u32 = 1;
 
@@ -377,7 +377,7 @@ snap_structs! {
         log_kind, climate, blight, cultures, famines, migrants, grain_moved, mind_rng, policy, ambition_minds,
         doctrine_turns, founded_by, realm_towns, realm_towns_partial, trade (since 3 = Default::default()),
         memory_years (since 4 = crate::memory::HORIZON), forgotten (since 4 = Default::default()),
-        named (since 5 = Default::default()), fed_famines (since 8 = [0, 0]), scratch [skip Default::default()]
+        named (since 5 = Default::default()), fed_famines (since 8 = [0, 0]), coin_books (since 12 = [0.0; 3]), scratch [skip Default::default()]
     }
     crate::memory::Named { chars, towns, realms }
     crate::memory::Forgotten {
@@ -428,7 +428,7 @@ snap_structs! {
     crate::trade::Market {
         town, stock, price, demand, norm, supply, sold, bought, from, through, told, sales (since 6 = 0.0), purchases (since 6 = 0.0),
         shipped (since 6 = 0.0), way (since 9 = vec![]), by_sea (since 9 = 0), far (since 9 = u32::MAX), busy (since 10 = 0.0),
-        top (since 10 = 0)
+        top (since 10 = 0), tolls (since 12 = 0.0), short (since 12 = 0.0), coin (since 12 = 0.0)
     }
     crate::trade::League {
         name, founded, ended, seat, members, sea, good, grudge, grudge_until, walled

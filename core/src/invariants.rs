@@ -83,6 +83,8 @@ impl State {
             if !(t.trade_gain.is_finite() && t.trade_gain >= 0.0 && (0.0..=10.0).contains(&t.trade)) {
                 return Err(format!("year {y}: {} (town {}) gains {} from trade and is {} busy", t.name, t.id, t.trade_gain, t.trade));
             }
+            // its coin: a number (below nought where it owes for what it bought on credit)
+            if t.coin.is_some_and(|c| !c.is_finite()) { return Err(format!("year {y}: {} (town {}) holds {:?} in coin", t.name, t.id, t.coin)); }
             if !opt(t.lord, nc) { return Err(format!("year {y}: {} (town {}) has lord {} of {nc}", t.name, t.id, t.lord)); }
         }
 
@@ -123,6 +125,10 @@ impl State {
                 if !(p == 0.0 || (p >= 0.09 * d.base && p <= 10.0 * d.base)) { return Err(format!("year {y}: {} is {p} a load in {}, against a base of {}", d.name, self.towns[m.town].name, d.base)); }
                 if !(0.0..=1.0).contains(&f) { return Err(format!("year {y}: {} is supplied with {f} of its want of {}", self.towns[m.town].name, d.name)); }
                 if !(m.demand.0[g] >= 0.0 && m.demand.0[g].is_finite()) { return Err(format!("year {y}: {} is asked for {} of {}", self.towns[m.town].name, m.demand.0[g], d.name)); }
+            }
+            // what it paid in tolls and what it could not pay for: gold, nought or more
+            if !(m.tolls >= 0.0 && m.tolls.is_finite() && m.short >= 0.0 && m.short.is_finite() && m.coin.is_finite()) {
+                return Err(format!("year {y}: the market of {} paid {} in tolls and fell {} short", self.towns[m.town].name, m.tolls, m.short));
             }
         }
         if tr.lanes.len() > crate::trade::LANES || tr.hist.len() > 4 || tr.hist.iter().any(|h| h.len() > crate::trade::RING) {

@@ -33,6 +33,13 @@ fn raise(st: &mut State, k: usize, t: usize, leader: usize) -> usize {
     st.armies.iter().rev().find(|a| a.rebel && a.home == t).expect("the rising takes the field").id
 }
 
+/// Whether the crown put this person to death: a crushed rising's leader is hanged by its ruler (`war.rs`
+/// `armies_year`), and a plotter or a captive is executed. A leader may still fall in a fight his host was in before
+/// it went home, which is no hanging, so the tests ask how a leader died and not whether he lives.
+fn put_to_death(st: &State, c: usize) -> bool {
+    st.chars[c].cause.as_deref().is_some_and(|why| why.starts_with("was hanged") || why.starts_with("was executed"))
+}
+
 fn disbanded(st: &State, from: usize) -> bool { st.log[from..].iter().any(|(_, _, text)| text.contains("disbands")) }
 
 #[test]
@@ -44,7 +51,7 @@ fn a_rising_goes_home_when_its_day_is_over_and_no_one_is_hanged() {
     let from = st.log.len();
     st.armies_year();
     assert!(!st.armies.iter().any(|a| a.id == id), "the host of a rising that is over stays in the field");
-    assert!(st.chars[leader].alive, "the leader of a rising that went home was put to death");
+    assert!(!put_to_death(&st, leader), "the leader of a rising that went home {}", st.chars[leader].cause.as_deref().unwrap_or(""));
     assert!(disbanded(&st, from), "the chronicle does not say the rising disbanded");
 }
 
@@ -57,7 +64,7 @@ fn a_rising_whose_town_has_fallen_scatters() {
     let from = st.log.len();
     st.armies_year();
     assert!(!st.armies.iter().any(|a| a.id == id), "the host of a fallen town stays in the field");
-    assert!(st.chars[leader].alive, "the leader of a scattered rising was put to death");
+    assert!(!put_to_death(&st, leader), "the leader of a scattered rising {}", st.chars[leader].cause.as_deref().unwrap_or(""));
     assert!(st.log[from..].iter().any(|(_, _, text)| text.contains("its town is gone")), "the chronicle does not say why it scattered");
 }
 
