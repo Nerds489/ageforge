@@ -674,7 +674,7 @@ impl State {
         let leg = base + (renown / 60.0).min(15.0) + self.houses[h].prestige / 200.0;
         self.chars[cid].legitimacy = Some(leg.clamp(0.0, 100.0));
         let c = &self.chars[cid];
-        let title = if c.female { RULER_TITLE_F[c.people] } else { RULER_TITLE_M[c.people] };
+        let title = self.title_of(cid);
         // `reason` also sets the legitimacy above, so it is told word for word; only the sentence around it varies
         let (who, realm, leg) = (format!("{} {} of {}", c.name, c.regnal.as_ref().unwrap(), self.houses[h].name), self.realms[k].name.clone(), c.legitimacy.unwrap());
         let text = match crate::prose::pick(self.year, cid, k, 3) {

@@ -666,8 +666,7 @@ impl State {
         let c = &self.chars[cid];
         let full = match &c.regnal { Some(n) => format!("{} {}", c.name, n), None => c.name.clone() };
         if let Some((_, _, None)) = c.ruled {
-            let t = if c.female { RULER_TITLE_F[c.people] } else { RULER_TITLE_M[c.people] };
-            return format!("{t} {full}");
+            return format!("{} {full}", self.title_of(cid));
         }
         let cls = CLASSES[c.classes.last().unwrap().0].name;
         format!("{full} ({} {cls} {})", SINGULAR[c.people], c.level)

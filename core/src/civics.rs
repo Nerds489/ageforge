@@ -282,22 +282,27 @@ impl State {
             let place = if !self.realms[k].place.is_empty() { self.realms[k].place.clone() } else if cap != NONE { self.towns[cap].name.clone() } else { self.realms[k].short.clone() };
             let rank = RANKS.iter().position(|x| *x == self.realms[k].rank).unwrap_or(2);
             let fem = self.chars[r].female;
+            // the ruler's new title, named in the line where it changes (rules 22); a republic or a see keeps its own
+            let now = crate::titles::ruler_title(ci, self.realms[k].gov, self.realms[k].rank, fem);
+            let then = |rank: &str| { let t = crate::titles::ruler_title(ci, self.realms[k].gov, rank, fem); if t == now { None } else { Some(t) } };
             let want: Option<(&'static str, String, f64)> =
-                if rank == 0 && n >= 5 { Some(("chiefdom", format!("unites the clans around {place}"), 0.0)) }
-                else if rank == 1 && duch[k] >= 2 && n >= 12 && era >= 1 { Some(("duchy", format!("takes the title of {}", if fem { "Duchess" } else { "Duke" }), 80.0)) }
-                else if rank == 2 && held[k] >= 1 && era >= 1 && n >= 25 { Some(("kingdom", "is crowned and anointed".into(), 200.0)) }
-                else if rank == 3 && held[k] >= 3 && era >= 2 && n >= 70 { Some(("empire", "proclaims an empire".into(), 500.0)) }
+                if rank == 0 && n >= 5 { Some(("chiefdom", match then("chiefdom") { Some(t) => format!("unites the clans around {place} and is hailed {t}"), None => format!("unites the clans around {place}") }, 0.0)) }
+                else if rank == 1 && duch[k] >= 2 && n >= 12 && era >= 1 { Some(("duchy", match then("duchy") { Some(t) => format!("takes the title of {t}"), None => "raises the realm to a duchy".into() }, 80.0)) }
+                else if rank == 2 && held[k] >= 1 && era >= 1 && n >= 25 { Some(("kingdom", match then("kingdom") { Some(t) => format!("is crowned and anointed {t}"), None => "is crowned and anointed".into() }, 200.0)) }
+                else if rank == 3 && held[k] >= 3 && era >= 2 && n >= 70 { Some(("empire", match then("empire") { Some(t) => format!("proclaims an empire and takes the title of {t}"), None => "proclaims an empire".into() }, 500.0)) }
                 else { None };
             if let Some((new, what, cost)) = want {
                 if self.realms[k].gold >= cost && self.rng.random() < 0.3 {
                     self.realms[k].gold -= cost;
                     self.books.push((k, "decisions", -cost, what.clone(), NONE));
                     let old = self.realms[k].name.clone();
+                    // named by the title they held before the rise: the line tells the new one
+                    let who = self.who(r);
                     self.realms[k].rank = new;
                     self.realms[k].place = place.clone();
                     self.realms[k].name = crate::titles::style_for(ci, self.realms[k].gov, new, &place);
                     let b = if new == "kingdom" || new == "empire" { "**" } else { "" };
-                    let text = format!("{b}{} {what}: {old} becomes {}.{b}", self.who(r), self.realms[k].name);
+                    let text = format!("{b}{who} {what}: {old} {} {}.{b}", crate::prose::agree(&old, "becomes", "become"), self.realms[k].name);
                     self.say("politics", text, new == "chiefdom");
                     self.chars[r].renown += 50.0 * (RANKS.iter().position(|x| *x == new).unwrap() + 1) as f64;
                 }
