@@ -1,8 +1,8 @@
 //! The markets (`trade`, `goods`): goods are neither made from nothing nor lost, a market holds only numbers a market
-//! can, the markets are bounded by the living towns, prices hold still in a still world and answer a shut road, and
-//! trade pays what it moved: a town gains from its own sales and purchases and from nothing else. A strategic good is
-//! a supply, not a deposit: a realm that buys it has it. Food a hungry town bought is eaten. A town supplied with its
-//! comforts above the world's mean is happier for it, and the world as a whole is not.
+//! can, the markets are bounded by the living towns, prices hold still in a still world and answer a shut road and a
+//! town cut off, and trade pays what it moved: a town gains from its own sales and purchases and from nothing else. A
+//! strategic good is a supply, not a deposit: a realm that buys it has it. Food a hungry town bought is eaten. A town
+//! supplied with its comforts above the world's mean is happier for it, and the world as a whole is not.
 
 use _core::engine::seed_state;
 use _core::goods::*;
@@ -264,16 +264,18 @@ fn a_still_world_has_still_prices() {
 /// no price at all: the town shut is now the one that sold the most salt to other towns, which is what the loop is
 /// about. Under rules 19 seed 7's buyers use every load of salt they get and end each year holding none, shut or open,
 /// and a price reads what a market holds, so no price beyond the shut town moves; seed 5's buyers keep salt by them,
-/// and the loop shows there (seeds 4 and 1 show it too).
+/// and the loop shows there (seeds 4 and 1 show it too). Under rules 20 a price reads the want that went without, as
+/// well as what a market holds, so the loop shows on seed 7 again: with Stanstead shut, salt in the rest of the world
+/// is 2.05 times the base against 0.97, and a fifth dearer in 33 towns.
 #[test]
 fn a_shut_road_raises_the_price_beyond_it() {
-    let open = world(5, 200);
+    let open = world(7, 200);
     let res = open.deposit_counts();
     let salt = RESOURCES.iter().position(|r| r.name == GOODS[SALT].deposit).unwrap();
     // the salt town that sold the most salt to other towns this year
     let seller = open.trade.markets.iter().filter(|m| res[m.town].iter().any(|x| x.0 == salt) && m.sold.0[SALT] > 0.0)
-        .max_by(|a, b| a.sold.0[SALT].total_cmp(&b.sold.0[SALT])).map(|m| m.town).expect("seed 5 has a town that sells salt");
-    let (mut open, mut shut) = (open, world(5, 200));
+        .max_by(|a, b| a.sold.0[SALT].total_cmp(&b.sold.0[SALT])).map(|m| m.town).expect("seed 7 has a town that sells salt");
+    let (mut open, mut shut) = (open, world(7, 200));
     shut.trade.closed.push((seller, shut.year + 1000));
     for _ in 0..12 { open.goods_year(&res); shut.goods_year(&res); }
     let price = |st: &State| -> (f64, f64) {
@@ -289,6 +291,46 @@ fn a_shut_road_raises_the_price_beyond_it() {
     shut.trade.closed[0].1 = shut.year - 1;
     shut.goods_year(&res);
     assert!(shut.trade.closed.is_empty());
+}
+
+/// Prices read the want that went without (rules 20): shut every road and quay of the largest town that buys its salt
+/// and is fed with it, and its salt grows dearer year on year towards twice the base, while the towns that bought
+/// their salt and were fed with it every year (and sold none on) grow no dearer. Under rules 19 the town cut off ended
+/// each year holding no salt, as a fed town that used all it bought did, so its price crept to the base and stopped
+/// there (seed 7 at 480 x 270, year 200: 0.20 of the base to 0.99 in twelve years, and no further).
+#[test]
+fn a_town_cut_off_grows_dear_and_a_fed_town_does_not() {
+    let mut st = world(5, 200);
+    let res = st.deposit_counts();
+    let salt = RESOURCES.iter().position(|r| r.name == GOODS[SALT].deposit).unwrap();
+    let base = GOODS[SALT].base;
+    let town = st.trade.markets.iter().filter(|m| !res[m.town].iter().any(|x| x.0 == salt) && m.bought.0[SALT] > 0.0 && m.supply.0[SALT] >= 0.9)
+        .max_by(|a, b| st.towns[a.town].pop.total_cmp(&st.towns[b.town].pop).then(b.town.cmp(&a.town))).map(|m| m.town)
+        .expect("seed 5 has a town fed with salt it bought");
+    let at = st.trade.markets.iter().position(|m| m.town == town).unwrap();
+    let name = st.towns[town].name.clone();
+    st.trade.closed.push((town, st.year + 1000));
+    let start: Vec<f64> = st.trade.markets.iter().map(|m| m.price.0[SALT]).collect();
+    let mut fed = vec![true; start.len()];
+    let mut was = start[at];
+    for year in 1..=12 {
+        st.goods_year(&res);
+        let m = &st.trade.markets[at];
+        assert_eq!(m.town, town);
+        // it eats what it held in the first year, and then has none
+        if year > 1 { assert_eq!(m.supply.0[SALT], 0.0, "year {year}: {name} is cut off and used salt"); }
+        // it climbs, and holds where it settles (its asking moves a little as what is asked of it settles)
+        assert!(m.price.0[SALT] > 0.99 * was, "year {year}: {name} is cut off and its salt fell from {was} to {}", m.price.0[SALT]);
+        was = m.price.0[SALT];
+        for (i, m) in st.trade.markets.iter().enumerate() { if !(m.bought.0[SALT] > 0.0 && m.supply.0[SALT] >= 0.9 && m.sold.0[SALT] == 0.0) { fed[i] = false; } }
+    }
+    assert!(was > 1.8 * base && was > 1.5 * start[at], "{name} has gone twelve years without salt and pays {} times the base, against {} before", was / base, start[at] / base);
+    let fed: Vec<usize> = (0..start.len()).filter(|&i| fed[i] && i != at).collect();
+    assert!(fed.len() >= 3, "only {} towns were fed with salt every year", fed.len());
+    let mean = |p: &dyn Fn(usize) -> f64| fed.iter().map(|&i| p(i)).sum::<f64>() / fed.len() as f64;
+    let (then, now) = (mean(&|i| start[i]), mean(&|i| st.trade.markets[i].price.0[SALT]));
+    assert!(now <= 1.1 * then && now < base, "the {} towns fed every year pay {} times the base for salt, against {} before", fed.len(), now / base, then / base);
+    st.check_invariants().unwrap();
 }
 
 /// Trade pays what it moved: every town's trade gain is its own market's sales and purchases of the year, so a town

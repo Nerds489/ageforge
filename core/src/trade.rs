@@ -20,7 +20,10 @@
 //! along the links the word came by, as much as it lacks at that price, as the seller can spare and as the roads
 //! and harbours on the way have room for. A seller's price answers all that is asked of it, its own people's want
 //! and the want of every town that sent to it, so a salt town of three hundred that half a kingdom buys from is
-//! priced on the half kingdom, and digs harder for it.
+//! priced on the half kingdom, and digs harder for it. A price also reads the want that went without (rules 20): a
+//! town that used all it got holds nothing at the year's end, fed or starved, so the share of what was meant to be
+//! used of a market that was not, its own people's for any reason and its buyers' where it had none to spare, reads
+//! as cover it does not hold (`SHORT_READ`). A cut-off town grows dear, and so does a seller that runs dry.
 //!
 //! Nothing here iterates a map or a set, goods, towns and links are walked in a fixed order, and a tie keeps the
 //! link found first: the same world gives the same year.
@@ -491,6 +494,11 @@ pub struct Work {
     /// How many times its ordinary want of each good that is not a necessity a town buys and uses this year, for the
     /// coin it holds (`spending`).
     scale: Vec<f64>,
+    /// For each town and good: whether its seller had less to spare than it sent for in a season of the year; and, at
+    /// the year's end, what was meant to be used of the market and what of it went without (`SHORT_READ`).
+    dry: Vec<bool>,
+    meant: Vec<f64>,
+    unmet: Vec<f64>,
 }
 
 /// How a price stands to its base for a market holding `c` times its cover: a necessity's price answers a shortage
@@ -509,6 +517,16 @@ fn cover_at(rel: f64, need: bool) -> f64 {
 fn thrift(rel: f64, need: bool) -> f64 {
     if need { (1.05 - 0.05 * rel).clamp(0.7, 1.0) } else { (1.25 - 0.25 * rel).clamp(0.4, 1.0) }
 }
+
+/// How much of a market's want that went without its price reads as cover it does not hold (rules 20). A market is
+/// short by the share of what was meant to be used of it this year that was not: its own people's want, filled or
+/// not for any reason (no seller heard of, none to spare, no room on the road, no coin, lost on the way), and the want
+/// of every town that sent to it, of which only what went without because it had none to spare counts as its own
+/// shortage. Its cover reads a quarter of that share less, so a town cut off from a necessity it buys is twice as dear
+/// as one that holds nothing and lacks nothing, and a comfort a quarter dearer. Read at the curve's own scale (one,
+/// where a tenth short is a third dearer) the year's trade at three hundred years rose above rules 19's spread, and at
+/// a half the trade of every year did (`PORT.md`, rules 20).
+const SHORT_READ: f64 = 0.25;
 
 /// What a town of a realm that strikes coin may spend in the year's market before it sells anything: its coin and
 /// its credit (`CREDIT` of last year's income), less what it owes.
@@ -919,7 +937,8 @@ impl State {
         tr.gift = std::mem::take(&mut tr.given);
         tr.lots.clear();
         let mut w = std::mem::take(&mut tr.work);
-        for v in [&mut w.stock, &mut w.want, &mut w.make, &mut w.asked, &mut w.target, &mut w.rate, &mut w.bought, &mut w.used, &mut w.kept] { v.clear(); v.resize(G * nt, 0.0); }
+        for v in [&mut w.stock, &mut w.want, &mut w.make, &mut w.asked, &mut w.target, &mut w.rate, &mut w.bought, &mut w.used, &mut w.kept, &mut w.meant, &mut w.unmet] { v.clear(); v.resize(G * nt, 0.0); }
+        w.dry.clear(); w.dry.resize(G * nt, false);
         w.cost.clear(); w.cost.resize(G * n, f64::INFINITY);
         w.next.clear(); w.next.resize(G * n, NO);
         w.seller.clear(); w.seller.resize(G * nt, NO);
@@ -1096,6 +1115,8 @@ impl State {
                     if lack <= 1e-9 { continue; }
                     let from = g * nt + s as usize;
                     let spare = w.stock[from] - (d.cover + season) * w.want[from];
+                    // the seller has less to spare than this town sends for: what it goes without is the seller's too
+                    if spare < lack / w.kept[at] - 1e-9 { w.dry[at] = true; }
                     if spare <= 1e-9 { continue; }
                     let mut x = (lack / w.kept[at]).min(spare);
                     let path = &w.path[at * HOPS..at * HOPS + w.len[at] as usize];
@@ -1266,6 +1287,24 @@ impl State {
             m.coin = w.coin[i];
             if m.coin != 0.0 { let c = &mut self.towns[m.town].coin; *c = Some(c.unwrap_or(0.0) + m.coin); }
         }
+        // what each market was meant to supply this year and what of it went without (`SHORT_READ`): its own people's
+        // use, at the price they faced, and the use of every town that sent to it; their want that went without is its
+        // shortage only where it had none to spare
+        for g in 0..G {
+            for i in 0..nt {
+                let at = g * nt + i;
+                let meant = SEASONS as f64 * w.rate[at];
+                let unmet = (meant - w.used[at]).max(0.0);
+                w.meant[at] += meant;
+                w.unmet[at] += unmet;
+                let s = w.seller[at];
+                if s != NO {
+                    let sa = g * nt + s as usize;
+                    w.meant[sa] += meant;
+                    if w.dry[at] { w.unmet[sa] += unmet; }
+                }
+            }
+        }
         // each market: what is asked of it, its price, what spoils
         let (mut people, mut world, mut wanted) = ([0.0f64; G], [0.0f64; G], [0.0f64; G]);
         for (i, m) in tr.markets.iter_mut().enumerate() {
@@ -1278,7 +1317,12 @@ impl State {
                 // read against its ordinary want, so a rich town is not counted short of what it buys for its coin
                 let asked = if d.need { want } else { want * w.scale[i] } + w.asked[at];
                 m.demand.0[g] = if m.demand.0[g] > 0.0 { m.demand.0[g] + SMOOTH * (asked - m.demand.0[g]) } else { asked };
-                let fresh = if m.demand.0[g] > 1e-12 { d.base * curve((w.stock[at] + want * season) / (d.cover * m.demand.0[g]), d.need) } else if make > 0.0 { floor(g) } else { 0.0 };
+                // what it holds against what is asked of it, less the share of what was meant to be used of it that
+                // went without: a town that used all it got holds nothing at the year's end, short or fed
+                let short = if w.meant[at] > 1e-12 { (w.unmet[at] / w.meant[at]).clamp(0.0, 1.0) } else { 0.0 };
+                let fresh = if m.demand.0[g] > 1e-12 {
+                    d.base * curve((w.stock[at] + want * season) / (d.cover * m.demand.0[g]) * (1.0 - SHORT_READ * short), d.need)
+                } else if make > 0.0 { floor(g) } else { 0.0 };
                 let p = &mut m.price.0[g];
                 *p = if *p > 0.0 && fresh > 0.0 { *p + SMOOTH * (fresh - *p) } else { fresh };
                 m.norm.0[g] = if *p <= 0.0 { 0.0 } else if m.norm.0[g] > 0.0 { m.norm.0[g] + (*p - m.norm.0[g]) / 20.0 } else { *p };
