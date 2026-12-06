@@ -17,6 +17,7 @@ use world::state::State;
 use world::tables::PEOPLES;
 
 use crate::kit::{Seg, ACCENT, MAGENTA, SUCCESS, TEXT};
+use crate::news::Follow;
 use crate::session::Event;
 
 /// Something with a page of its own.
@@ -226,6 +227,64 @@ impl Names {
     }
 }
 
+// ---------------------------------------------------------------- the finder
+
+/// Everything that can be found by name (`/`): every realm and house, every town, and every person who is alive or
+/// worth a page. Gathered once when the finder opens; each keystroke only reads it.
+pub struct Finder { all: Vec<(Ref, String, String)> }
+
+/// The one fact that tells a thing from its namesakes: for a person their people, their years and their realm (and
+/// the throne they hold or held); for a realm its years; for a house its people and its founding; for a town its realm.
+pub fn fact(st: &State, to: Ref) -> String {
+    let base = label(st, to);
+    let Ref::Person(c) = to else { return base };
+    match st.chars.get(c).and_then(|ch| ch.ruled) {
+        Some((k, _, end)) if k < st.realms.len() => match base.strip_suffix(')') {
+            Some(b) => format!("{b}; {} {})", if end.is_none() && st.realms[k].ruler == c { "rules" } else { "ruled" }, st.realms[k].name),
+            None => base,
+        },
+        _ => base,
+    }
+}
+
+impl Finder {
+    pub fn build(st: &State) -> Finder {
+        let mut all: Vec<(Ref, String, String)> = vec![];
+        let mut put = |r: Ref, name: String| { let low = name.to_lowercase(); all.push((r, low, fact(st, r))); };
+        // the standing realms before the fallen, so the one that stands heads its namesakes
+        let mut ks: Vec<usize> = (0..st.realms.len()).collect();
+        ks.sort_by_key(|&k| (st.realms[k].extinct, k));
+        for k in ks { put(Ref::Realm(k), st.realms[k].name.clone()); }
+        for h in st.houses.ids() { put(Ref::House(h), st.houses[h].name.clone()); }
+        let mut ts: Vec<usize> = (0..st.towns.len()).collect();
+        ts.sort_by_key(|&t| (!st.towns[t].alive, t));
+        for t in ts { put(Ref::Town(t), st.towns[t].name.clone()); }
+        // the living and the notable dead, the tracked and the renowned first
+        let mut cs: Vec<usize> = st.chars.ids().filter(|&c| { let ch = &st.chars[c]; ch.alive || ch.ruled.is_some() || ch.hero || ch.tracked || ch.renown > 0.0 }).collect();
+        cs.sort_by(|&a, &b| { let (x, y) = (&st.chars[a], &st.chars[b]); y.tracked.cmp(&x.tracked).then(y.alive.cmp(&x.alive)).then(y.renown.total_cmp(&x.renown)).then(a.cmp(&b)) });
+        for c in cs { put(Ref::Person(c), crate::sheet::full_name(st, c)); }
+        Finder { all }
+    }
+
+    /// What a query finds, best first, at most `max`: the whole name, then the start of the name, then the start of
+    /// a word in it, then anywhere in it. Within each, realms, houses, towns, then people, as gathered.
+    pub fn find(&self, query: &str, max: usize) -> (Vec<(Ref, String)>, usize) {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() { return (vec![], 0); }
+        let mut hits: Vec<(u8, usize)> = vec![];
+        for (i, (_, name, _)) in self.all.iter().enumerate() {
+            let Some(at) = name.find(&q) else { continue };
+            let bare = name.strip_prefix("the ").unwrap_or(name);
+            let rank = if name == &q || bare == q { 0 } else if at == 0 || bare.starts_with(&q) { 1 }
+                       else if name.match_indices(&q).any(|(j, _)| name[..j].ends_with([' ', '-', '\''])) { 2 } else { 3 };
+            hits.push((rank, i));
+        }
+        hits.sort();
+        let total = hits.len();
+        (hits.into_iter().take(max).map(|(_, i)| (self.all[i].0, self.all[i].2.clone())).collect(), total)
+    }
+}
+
 // ---------------------------------------------------------------- the pages
 
 /// A page: its lines, and for each door in them who it may lead to (a `Seg`'s link is a place in `doors`).
@@ -300,8 +359,9 @@ impl Pen<'_> {
     }
 }
 
-/// Build the page of `of` from the world and its chronicle.
-pub fn build(st: &State, of: Ref, events: &[Event], names: &Names) -> Page {
+/// Build the page of `of` from the world and its chronicle; `follows` are the houses followed (a house's page says
+/// whether it is one of them, and who heads it).
+pub fn build(st: &State, follows: &[Follow], of: Ref, events: &[Event], names: &Names) -> Page {
     let mut pen = Pen { st, names, lines: vec![], doors: vec![] };
     if !exists(st, of) {
         pen.text("This is no longer in the world.");
@@ -309,7 +369,7 @@ pub fn build(st: &State, of: Ref, events: &[Event], names: &Names) -> Page {
     }
     let name = title(st, of);
     pen.lines.push(vec![Seg::new(name.clone(), door_style(of).remove_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD))]);
-    match of { Ref::Realm(k) => realm(&mut pen, k, events), Ref::House(h) => house(&mut pen, h, events), Ref::Town(tn) => town(&mut pen, tn, events), Ref::Person(c) => person(&mut pen, c, events) }
+    match of { Ref::Realm(k) => realm(&mut pen, k, events), Ref::House(h) => house(&mut pen, h, events, follows.iter().find(|f| f.house == h)), Ref::Town(tn) => town(&mut pen, tn, events), Ref::Person(c) => person(&mut pen, c, events) }
     Page { of, title: name, lines: pen.lines, doors: pen.doors }
 }
 
@@ -382,11 +442,18 @@ fn realm(pen: &mut Pen, k: usize, events: &[Event]) {
     pen.story(events, Ref::Realm(k), &[bare(&r.name).to_string(), r.place.clone(), bare(&r.short).to_string()], "ITS STORY");
 }
 
-fn house(pen: &mut Pen, h: usize, events: &[Event]) {
+fn house(pen: &mut Pen, h: usize, events: &[Event], follow: Option<&Follow>) {
     let st = pen.st;
     let x = &st.houses[h];
     pen.text(format!("A house of the {}, founded in year {}. Prestige {}; {} of its blood have ruled, {} years on thrones in all.{}",
                      PEOPLES[x.people], x.founded, commas(x.prestige), x.rulers, x.reign_years, if x.cursed { " It is cursed." } else { "" }));
+    // who heads it, and whether it is followed: its head is the one tracked, and each heir after them
+    let head = follow.map(|f| f.head).unwrap_or_else(|| crate::news::head_of(st, h, NONE));
+    match follow {
+        Some(f) => pen.lines.push(vec![Seg::new(format!("You follow this house, since year {}: its head is tracked, and each heir after them. f stops following it.", f.since), Style::default().fg(MAGENTA))]),
+        None if head != NONE => pen.lines.push(vec![Seg::dim("Press f to follow this house: its head is tracked, and when they die, their heir, for as long as the line lasts.")]),
+        None => {}
+    }
     if !x.origin.is_empty() { pen.text(x.origin.clone()); }
     if x.merchant.0 > 0 && x.merchant.1 < st.towns.len() {
         let holds = st.trade.houses.iter().any(|e| e.0 == h);
@@ -394,6 +461,8 @@ fn house(pen: &mut Pen, h: usize, events: &[Event]) {
                      dim(format!(" in year {}, and {}.", x.merchant.0, if holds { "holds a great market still" } else { "has lost the markets it held" }))]);
     }
     pen.lines.push(vec![]);
+    if head != NONE { pen.field("Head", vec![P::D(Ref::Person(head)), dim(format!("  aged {}", st.chars[head].age(st.year)))]); }
+    else { pen.field("Head", vec![dim("no one: none of its blood is left living")]); }
     pen.field("Founder", vec![P::D(Ref::Person(x.founder))]);
     if x.parent != NONE { pen.field("A branch of", vec![P::D(Ref::House(x.parent))]); }
     match st.explain(MindOf::House(h)) {
@@ -590,7 +659,8 @@ fn person(pen: &mut Pen, c: usize, events: &[Event]) {
     let st = pen.st;
     let ch = &st.chars[c];
     let life = if ch.alive { format!("living, aged {}", ch.age(st.year)) } else { format!("{} in year {}, aged {}", ch.cause.as_deref().unwrap_or("died"), ch.died.unwrap_or(st.year), ch.age(ch.died.unwrap_or(st.year))) };
-    pen.text(format!("One of the {}, born in year {}; {life}.{}", PEOPLES[ch.people], ch.born, if ch.tracked { " You follow this life." } else { "" }));
+    let follow = if ch.tracked { " You follow this life (f stops following it)." } else if ch.alive { " Press f to follow this life." } else { "" };
+    pen.text(format!("One of the {}, born in year {}; {life}.{follow}", PEOPLES[ch.people], ch.born));
     pen.lines.push(vec![]);
     let at = |x: usize, make: fn(usize) -> Ref| if x == NONE { dim("-") } else { P::D(make(x)) };
     pen.field("Realm", vec![at(ch.realm, Ref::Realm)]);
@@ -701,7 +771,7 @@ mod tests {
         let k = (0..st.realms.len()).find(|&k| st.explain(MindOf::Realm(k)).is_some()).expect("no realm's house has a mind");
         let h = st.chars[st.realms[k].ruler].house;
 
-        let realm = build(&st, Ref::Realm(k), &[], &names);
+        let realm = build(&st, &[], Ref::Realm(k), &[], &names);
         let lines = text_of(&realm);
         let year = st.explain(MindOf::Realm(k)).unwrap();
         let at = lines.iter().position(|l| l == "HOW ITS RULING HOUSE LEANS THIS YEAR").expect("the realm's page does not tell its mind");
@@ -710,7 +780,7 @@ mod tests {
         let door = lines.iter().position(|l| l.starts_with("The doctrine behind this, and how it has changed, is on the page of ")).expect("no way from the realm to its house's mind");
         assert!(realm.lines[door].iter().any(|s| s.link.is_some_and(|d| realm.doors[d] == vec![Ref::House(h)])), "the line names the house but does not open it");
 
-        let house = build(&st, Ref::House(h), &[], &names);
+        let house = build(&st, &[], Ref::House(h), &[], &names);
         let lines = text_of(&house);
         let doctrine = st.explain(MindOf::House(h)).unwrap();
         let at = lines.iter().position(|l| l == "ITS MIND").expect("the house's page does not tell its mind");
@@ -719,18 +789,18 @@ mod tests {
         assert!(lines.iter().any(|l| l.starts_with("What this is: A doctrine handed down the house's line.")));
         // a house with no mind says so instead of saying nothing
         if let Some(none) = st.houses.ids().find(|&x| st.houses[x].mind.is_none()) {
-            assert!(text_of(&build(&st, Ref::House(none), &[], &names)).iter().any(|l| l.starts_with("It has none yet")));
+            assert!(text_of(&build(&st, &[], Ref::House(none), &[], &names)).iter().any(|l| l.starts_with("It has none yet")));
         }
         // a house that took its mind from another opens that house
         if let Some(cadet) = st.houses.ids().find(|&x| st.houses[x].mind.as_ref().is_some_and(|m| m.lineage != NONE)) {
             let from = st.houses[cadet].mind.as_ref().unwrap().lineage;
-            let page = build(&st, Ref::House(cadet), &[], &names);
+            let page = build(&st, &[], Ref::House(cadet), &[], &names);
             let line = text_of(&page).iter().position(|l| l.starts_with("The mind it was copied from is on the page of ")).expect("no way to the mind it came from");
             assert!(page.lines[line].iter().any(|s| s.link.is_some_and(|d| page.doors[d] == vec![Ref::House(from)])));
         }
 
         let c = (0..st.chars.len()).find(|&c| st.explain(MindOf::Person(c)).is_some()).expect("no one's ambition was chosen by a mind");
-        let lines = text_of(&build(&st, Ref::Person(c), &[], &names));
+        let lines = text_of(&build(&st, &[], Ref::Person(c), &[], &names));
         let why = st.explain(MindOf::Person(c)).unwrap();
         let at = lines.iter().position(|l| l == "THEIR AMBITION, AND WHY").expect("the person's page does not tell why they hold their ambition");
         assert_eq!(lines[at + 1], why.summary);
@@ -738,13 +808,13 @@ mod tests {
         assert!(lines.iter().any(|l| l.contains(&format!("Why that ambition: {}", why.summary))), "the sheet does not carry the reason");
 
         let hero = (0..st.chars.len()).find(|&c| st.explain(MindOf::Hero(c)).is_some()).expect("no living hero");
-        let lines = text_of(&build(&st, Ref::Person(hero), &[], &names));
+        let lines = text_of(&build(&st, &[], Ref::Person(hero), &[], &names));
         let counsel = st.explain(MindOf::Hero(hero)).unwrap();
         let at = lines.iter().position(|l| l == "WHAT THEIR GUILD WOULD HAVE THEM DO").expect("the hero's page does not tell their guild's counsel");
         assert_eq!(lines[at + 1], counsel.summary);
         assert!(lines.iter().any(|l| l.contains(&counsel.leans)));
         // someone who is no hero is told nothing of a guild
         let plain = (0..st.chars.len()).find(|&c| !st.chars[c].hero).unwrap();
-        assert!(!text_of(&build(&st, Ref::Person(plain), &[], &names)).iter().any(|l| l == "WHAT THEIR GUILD WOULD HAVE THEM DO"));
+        assert!(!text_of(&build(&st, &[], Ref::Person(plain), &[], &names)).iter().any(|l| l == "WHAT THEIR GUILD WOULD HAVE THEM DO"));
     }
 }
