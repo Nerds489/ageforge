@@ -440,7 +440,7 @@ impl Session {
                     match meta["epochs"].as_array_mut() { Some(e) => e.push(past), None => meta["epochs"] = json!([past]) }
                     meta["ops"] = json!([]);
                     meta["rules"] = json!(RULES_VERSION);
-                    how = format!("Opened from its snapshot at year {}: it grew under rules {rules} and grows on under rules {RULES_VERSION}. Its past stays as it was written ({left} keeps it)", s.year);
+                    how = format!("Opened from its snapshot at year {}: it grew under rules {rules} and grows on under rules {RULES_VERSION}. Its past stays as it was written ({left} keeps it). Keep {left} with the world: it is now the only copy of its past, and the world cannot be grown again without it", s.year);
                     (st, failed, stale, crossed) = (s, 0, true, true);
                 }
                 Ok((_, tail)) => return Err(format!("{other}, and its record runs {} entr{} past its snapshot. {once}", tail.len(), if tail.len() == 1 { "y" } else { "ies" })),
@@ -684,7 +684,9 @@ impl Session {
                     desk.digest = Some(crate::news::Digest::of(&ev[first.min(ev.len())..], start, end, Some(before), &st, t0.elapsed().as_secs_f64(), why, false));
                     desk.fresh = true;
                 }
-                *lk(&s.message) = Some(format!("Year {end}. The books and the map are written ({:.1} s).", t0.elapsed().as_secs_f64()));
+                if !s.books_stale.load(Ordering::SeqCst) {
+                    *lk(&s.message) = Some(format!("Year {end}. The books and the map are written ({:.1} s).", t0.elapsed().as_secs_f64()));
+                }
             }
             s.watching.store(false, Ordering::SeqCst);
             s.running.store(false, Ordering::SeqCst);
@@ -696,8 +698,19 @@ impl Session {
         }
     }
 
-    /// The books, the latest map and the tracked lives.
+    /// The books, the latest map and the tracked lives. A panic while writing them is caught: the years that ran stay
+    /// run and recorded, `running` is still cleared, and the message says the books were not written.
     pub fn write_books(&self) {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.write_books_now())).is_err() {
+            let why = lk(&LAST_PANIC).take().unwrap_or_else(|| "unknown failure".into());
+            let text = format!("The books could not be written ({why}). The world and its record are safe; the books are written again after the next years.");
+            eprintln!("{text}");
+            *lk(&self.message) = Some(text);
+            self.books_stale.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn write_books_now(&self) {
         let st = lk(&self.world);
         let _ = crate::map::write_png(&st, &self.dir.join("maps").join("latest.png"), self.seed());
         let _ = crate::books::write_all(&st, &self.dir, self.seed());
@@ -721,7 +734,17 @@ impl Session {
         if self.running.load(Ordering::SeqCst) { return Err("wait for the years to finish".into()); }
         if self.broken.load(Ordering::SeqCst) { return Err("this world broke during a year; reopen it first".into()); }
         let mut st = lk(&self.world);
-        let out = st.god_act(act, &args);
+        // A panic inside an act would end the interface: the world is left as the act broke it, so it is marked broken
+        // and the act is not recorded, and reopening replays the world to just before it.
+        let Ok(out) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| st.god_act(act, &args))) else {
+            drop(st);
+            self.broken.store(true, Ordering::SeqCst);
+            let why = lk(&LAST_PANIC).take().unwrap_or_else(|| "unknown failure".into());
+            let text = format!("The act ({act}) broke the world ({why}). It is not in the record; reopening the world replays it to just before the act.");
+            eprintln!("{text}");
+            *lk(&self.message) = Some(text.clone());
+            return Err(text);
+        };
         // Recorded whether or not it worked: an act can change the world before it fails, and the replay must match.
         self.record(json!(["god", act, Value::Object(args)]));
         self.flush(&st);

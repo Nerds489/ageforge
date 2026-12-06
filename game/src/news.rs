@@ -20,7 +20,7 @@ pub enum Weight { Log, Note, Headline, Stop }
 pub struct Letter { pub year: i64, pub weight: Weight, pub kind: &'static str, pub text: String }
 
 /// (lead, kind, weight).
-const LEADS: [(&str, &str, Weight); 28] = [
+const LEADS: [(&str, &str, Weight); 30] = [
     ("An empire", "politics", Weight::Stop),
     ("A dark age", "culture", Weight::Stop),
     ("A new era", "culture", Weight::Stop),
@@ -33,7 +33,9 @@ const LEADS: [(&str, &str, Weight); 28] = [
     ("The realm frays", "politics", Weight::Headline),
     ("Succession war", "war", Weight::Headline),
     ("A claimant war", "war", Weight::Headline),
-    ("A independence war", "war", Weight::Headline),
+    ("An independence war", "war", Weight::Headline),
+    ("A liberty war", "war", Weight::Headline),
+    ("A reform war", "war", Weight::Headline),
     ("A new faith", "faith", Weight::Headline),
     ("Two crowns, one head", "politics", Weight::Headline),
     ("The crowns are divided", "politics", Weight::Headline),
@@ -234,6 +236,16 @@ mod tests {
     use super::*;
 
     fn ev(year: i64, text: &str, major: bool) -> Event { Event { year, cat: "misc", major, text: text.to_string() } }
+
+    #[test]
+    fn every_faction_war_is_a_headline() {
+        // the lead as the faction wars write it (core/src/titles.rs): the kind with its article, then "war"
+        for kind in ["independence", "liberty", "claimant"] {
+            let text = format!("**{} war.** The dukes demand their due.", world::prose::cap(&world::prose::a(kind)));
+            assert_eq!(weigh(&ev(1, &text, true)), (Weight::Headline, "war"), "{text}");
+        }
+        assert_eq!(weigh(&ev(1, "**A reform war.** The great of Vess rise.", true)), (Weight::Headline, "war"));
+    }
 
     #[test]
     fn an_entry_is_weighed_by_its_lead() {
