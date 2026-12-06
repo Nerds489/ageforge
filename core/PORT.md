@@ -972,6 +972,110 @@ Seed 2's share at 1,000 years is above rules 18's (median 3.67% against 3.01%). 
 3.81%), inside the spread only because rules 18's nudge 1 reads 1.79%. That is the one measure of this step's bar it
 misses on rules 18; against rules 16 it met it.
 
+### Prices read unmet want (rules 20, 0.20.0)
+
+**A price read only what a market held at the year's end.** `goods_year` priced each good on `c = (stock + want *
+season) / (cover * demand)`. A town that uses everything it gets ends the year holding nothing, whether it got all its
+want, seven tenths of it or none, so a buyer cut off from salt read the same `c` as a fed one and its price crept to
+the base and stopped there: seed 7 at 480 x 270, the largest town fed with salt at year 200 cut off by the gods, went
+from 0.20 of the base to 0.99 in twelve years and no further. A seller swamped by more buyers than it could serve read
+only its stock and what was asked of it, filled or not. So nothing beyond a shut road grew dearer once its buyers ate
+what they bought: under rules 19 `a_shut_road_raises_the_price_beyond_it` had to move from seed 7 to seed 5.
+
+**Now a price also reads the share of what was meant to be used of a market that went without** (`trade.rs`
+`SHORT_READ`). For each town and good the market knows what its people meant to use at the price they faced (`thrift`
+of their want, the year's `rate`) and what they used. What they meant to use and did not, for any reason (no seller
+heard of, none to spare, no room on the road, no coin, lost on the way), is the town's own unmet want. A seller is
+also charged the unmet want of the towns that sent to it, but only of those it had too little to spare for in some
+season of the year (`Work.dry`): a buyer short of coin or of road room is not short of the seller's goods, and a seller
+priced up for its buyers' poverty would ask more of them for it. Each market's shortage is its own unmet want and its
+dry buyers' over what it and all its buyers meant to use, between nought and one, and its price reads
+`curve(c * (1 - SHORT_READ * shortage))`, with `SHORT_READ` a quarter. A town wholly cut off from a necessity it buys
+reads three quarters of its cover, about twice the base (2.05 times); a comfort a quarter dearer.
+
+It cannot run away. The shortage is a share of this year's flows, the curve is held between a tenth and 9.9 times the
+base (a fifth and five times for a comfort), and the price still moves a third of the way to it a year. Every loop
+through a seller closes: a dear seller's mine digs harder (`lift`, at most twice) and its buyers fill less cover and use
+less (`cover_at`, `thrift`), and what its buyers lack for coin or road room is never its own. A short buyer's dear price
+reaches only its own spending of spare coin on comforts (`spending`, which reads its own prices), its use of what it
+holds where no word of a seller reached it, which good a merchant house rising there is told to grow rich on, and the
+chronicle's price lines. The market draws no random number, and nothing new is
+saved: `Work` gains three working columns, skipped like the rest of it, so the snapshot format stays 12 and `LAYOUT`
+is unchanged.
+
+**The constant was tried at three values.** At one (the curve's own scale, on which a tenth short is a third dearer)
+trade at year 300 lay above rules 19's spread; at a half trade a year did. A quarter keeps both inside. The rise in
+trade does not scale with the constant: pooled over the 36 pairs, trade a year is 8.7%, 8.0% and 6.7% above its twin
+at one, a half and a quarter (standard error about 3%), so a smaller constant buys little. Most of it is salt: over
+seeds 1 to 6 under a quarter, trade a year rose 9% (1,178 to 1,287 gold summed), and salt 8% in loads and 40% in gold
+(158 to 222): a seller that runs dry now asks more, and digs more for it. A fed buyer that holds above its cover sells
+at its own price, which a full store holds near the floor, so it is its neighbours' cheapest seller until they swamp
+it; it then asks three and a half times the base the next year and they go elsewhere (seed 7 at year 200: Ugrgorlok
+asked 0.40 and 0.27 of the base, then 3.48 the year it ran dry). A buyer still goes without for years where no word
+reaches it or its road is full: those are its own shortage, read in its own price.
+
+**What moved, against rules 19.** Twelve seeds at 300 years (480 x 270), medians plain / nudge 1 / nudge 2 (the
+harmless nudges of rules 19's measures), and in how many of the 36 worlds rules 20 reads higher than its twin:
+
+| Measure | Rules 19 | Rules 20 | Higher in |
+|---|---|---|---|
+| Trade a year, gold, over the run | 211.0 / 184.2 / 204.1 | 220.8 / 210.6 / 225.9 | 24 of 36 |
+| Trade at year 300 | 309 / 315 / 290 | 340 / 301 / 320 | 18 of 36 |
+| Trade's share of town income at year 300, % | 5.05 / 5.19 / 4.80 | 5.46 / 5.25 / 6.12 | 20 of 36 |
+| Share of what coined towns would buy that they could not pay for | 13% / 15% / 16% | 20% / 16% / 19% | 25 of 36 |
+| Unmet share of want a year (at base prices) | 0.752 / 0.757 / 0.760 | 0.759 / 0.749 / 0.757 | 18 of 36 |
+| The same at year 300 | 0.742 / 0.747 / 0.741 | 0.735 / 0.737 / 0.739 | 15 of 36 |
+| The same for salt alone | 0.649 / 0.647 / 0.643 | 0.668 / 0.637 / 0.646 | 14 of 36 |
+| Grain's mean price over the markets that price it, times the base | 3.72 / 3.30 / 3.05 | 3.29 / 3.61 / 3.95 | 17 of 36 |
+| Its spread (standard deviation over the mean) | 0.83 / 0.91 / 0.99 | 0.82 / 0.82 / 0.85 | 16 of 36 |
+| Salt's mean price, times the base | 0.88 / 0.92 / 0.91 | 1.47 / 1.49 / 1.51 | 36 of 36 |
+| Its spread | 0.59 / 0.67 / 0.62 | 0.57 / 0.56 / 0.53 | 13 of 36 |
+| Forced loans a century | 2.0 / 2.5 / 1.5 | 1.0 / 1.0 / 1.7 | 14 of 36 |
+| Bankruptcies a century | 0 / 0.5 / 0.17 | 0.5 / 0 / 0.17 | 11 of 36 |
+| Growth, % a year | 0.504 / 0.413 / 0.469 | 0.480 / 0.461 / 0.473 | 16 of 36 |
+| Food per head | 1.031 / 1.023 / 1.044 | 1.030 / 1.031 / 1.051 | 20 of 36 |
+| Clergy, % of people | 1.27 / 1.34 / 1.24 | 1.24 / 1.25 / 1.20 | 14 of 36 |
+| People in towns over 10,000, % | 4.2 / 0 / 5.3 | 5.9 / 5.3 / 2.9 | 18 of 36 |
+
+The unmet share is read from the market's working columns: each town's want of each good less what it used, nought at
+least, over its want, weighted by the good's base price (so the rare goods few reach weigh most, and three quarters of
+the world's want goes unmet in either rules). Trade a year and at year 300 are inside rules 19's spread by one nudge
+each (nudge 1 both times), and lie above it pooled, as above. Growth, food, clergy and great towns are inside. Unmet
+want holds, a year and for salt, and is below the spread at year 300. Salt is dearer everywhere it is priced, because
+the towns no salt reaches now read twice its base instead of the base, and its prices spread less. Coined towns leave
+more of their want unpaid, since what they buy from swamped sellers now costs more, and fewer are forced to lend.
+
+Seeds 1 and 2 at 1,000 years, plain / nudge 1 / nudge 2:
+
+| Measure | Seed 1, rules 19 | Seed 1, rules 20 | Seed 2, rules 19 | Seed 2, rules 20 |
+|---|---|---|---|---|
+| Trade's share of town income at year 1,000, % | 2.27 / 1.52 / 3.02 | 1.98 / 2.45 / 2.74 | 3.67 / 2.37 / 4.28 | 4.32 / 2.88 / 2.59 |
+| Trade a year, gold, over the run | 298 / 283 / 273 | 295 / 329 / 297 | 270 / 246 / 347 | 313 / 259 / 349 |
+| Share of what coined towns want that goes unpaid | 19% / 28% / 29% | 23% / 25% / 17% | 22% / 21% / 16% | 20% / 26% / 20% |
+| Forced loans a century | 16.9 / 17.4 / 10.0 | 15.7 / 15.7 / 15.5 | 24.7 / 18.1 / 23.4 | 8.2 / 18.7 / 24.1 |
+| Unmet share of want a year | 0.731 / 0.737 / 0.733 | 0.724 / 0.739 / 0.723 | 0.738 / 0.747 / 0.749 | 0.719 / 0.744 / 0.758 |
+| Salt's mean price, times the base | 0.94 / 0.88 / 0.93 | 1.83 / 1.76 / 1.69 | 0.92 / 0.86 / 0.91 | 1.53 / 1.71 / 1.75 |
+
+**A town cut off, before and after.** Seed 7 at 480 x 270, grown 200 years, the largest town that buys its salt and is
+fed with it shut by the gods, and the market alone stepped fifteen years: under rules 19 its price goes 0.20, 0.44,
+0.60, 0.72 and on to 0.99 of the base and stops; under rules 20 (a different town of the same seed, the history having
+moved) 1.44, 1.46, 1.68, 1.82, 1.91, 1.96, 2.00 and holds at 2.05, while the 67 to 137 towns fed with salt that year
+read about half the base. `tests/trade.rs` holds it: `a_town_cut_off_grows_dear_and_a_fed_town_does_not` (seed 5 at
+120 x 68) shuts the largest fed salt buyer, which uses no salt from its second year and grows dearer every year to over
+1.8 times the base and half again its price before, while the towns fed every year grow no dearer.
+`a_shut_road_raises_the_price_beyond_it` is back on seed 7: with Stanstead shut, salt in the rest of the world is 2.05
+times the base against 0.97, and a fifth dearer in 33 towns.
+
+**What it does not do.** It moves no load by itself: who buys from whom is still the cheapest landed cost, and a dear
+price only steers the next year. It does not tell a seller which buyers it failed: a seller's shortage is a share, and
+its buyers learn of it only as its price. It charges no seller for buyers short of coin or road room. A good no market
+offers anywhere is not in the market's year (no town is set to use it), so it is not counted short and its price is as
+before. It does not make the chronicle tell a rise without a cause: a price line still needs one (`criers.rs`).
+
+The golden world (seed 3, 40 years at 120 x 68) grows differently and is stored again, as are the books on record.
+`budget.rs` reads the markets at 16.4% and 16.5% of the rest of the year over seeds 1 to 7 (budget 22%; rules 19 read
+16.2% to 17.9%): the three working columns are one pass over the towns and goods.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.
