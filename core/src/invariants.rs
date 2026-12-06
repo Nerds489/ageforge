@@ -86,6 +86,10 @@ impl State {
             }
             // its coin: a number (below nought where it owes for what it bought on credit)
             if t.coin.is_some_and(|c| !c.is_finite()) { return Err(format!("year {y}: {} (town {}) holds {:?} in coin", t.name, t.id, t.coin)); }
+            // its stores: its granary and its merchants' grain, nought or more (rules 24)
+            if !(t.merchant_grain.is_finite() && t.merchant_grain >= 0.0 && t.granary.is_none_or(|g| g.is_finite() && g >= 0.0)) {
+                return Err(format!("year {y}: {} (town {}) holds {:?} in its granary and {} with its merchants", t.name, t.id, t.granary, t.merchant_grain));
+            }
             if !opt(t.lord, nc) { return Err(format!("year {y}: {} (town {}) has lord {} of {nc}", t.name, t.id, t.lord)); }
         }
 
@@ -93,6 +97,7 @@ impl State {
         for k in &self.realms {
             if k.people >= 4 { return Err(format!("year {y}: {} (realm {}) is of people {}", k.name, k.id, k.people)); }
             if !k.gold.is_finite() { return Err(format!("year {y}: {} (realm {}) has gold {}", k.name, k.id, k.gold)); }
+            if !(k.public_grain.is_finite() && k.public_grain >= 0.0) { return Err(format!("year {y}: {} (realm {}) holds {} in its granary", k.name, k.id, k.public_grain)); }
             if !opt(k.ruler, nc) { return Err(format!("year {y}: {} (realm {}) is ruled by person {} of {nc}", k.name, k.id, k.ruler)); }
             if !opt(k.house, nh) { return Err(format!("year {y}: {} (realm {}) is of house {} of {nh}", k.name, k.id, k.house)); }
             if !opt(k.overlord, nk) { return Err(format!("year {y}: {} (realm {}) answers to realm {} of {nk}", k.name, k.id, k.overlord)); }

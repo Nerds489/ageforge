@@ -11,7 +11,7 @@
 //! how busy each town is and the realms' books and customs (`trade_year`), the ports' wealth from what they shipped
 //! (`sea.rs` `fleets_year`), and the merchants' and towns' share of the dealers' tenth (`crafts.rs`
 //! `specialists_year`). The food a town bought is eaten and the food it sold leaves its table (`economy.rs`
-//! `town_year`). A price is read outside this module only by the criers, for the chronicle's words (`criers.rs`):
+//! `town_year`), or its merchants' store for their share of the grain it offered (rules 24). A price is read outside this module only by the criers, for the chronicle's words (`criers.rs`):
 //! each further effect is a later change of the rules, judged on its own.
 //!
 //! **The rule: the short town sends for the good.** Once a year word travels the links of what each good would
@@ -177,6 +177,14 @@ pub enum LeagueNews { Rose(usize), Shut(usize, bool, Vec<usize>), Ended(usize, P
 
 /// A town offers as food what it holds above this many years of its need.
 const FED: f64 = 1.06;
+
+/// The grain a town offers the market this year: its own (the grain share of what it holds above `FED` of its need)
+/// and its merchants' store (rules 24). The market reads both as what the town makes; the land's year takes what was
+/// sold of it from each in proportion (`economy.rs` `town_year`).
+pub fn grain_on_offer(s: &crate::people::Town) -> (f64, f64) {
+    let fish = if s.port { 0.3 } else { 0.0 };
+    ((s.food - FED * s.pop.max(0.0)).max(0.0) * (0.85 - fish), s.merchant_grain.max(0.0))
+}
 
 /// A town's market: what it holds, what it asks, and how it fared this year.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -880,6 +888,9 @@ impl State {
                 make[g * nt + i] = spare * share;
                 want[g * nt + i] = short * lack;
             }
+            // and its merchants' store of grain (rules 24), on offer with it
+            let (own, merchants) = grain_on_offer(s);
+            if merchants > 0.0 { make[GRAIN * nt + i] = own + merchants; }
             // what institutions want on top of what people do
             let crowd = s.crowded.clamp(0.0, 1.0);
             let sick = s.sick_now.clamp(0.0, 1.0);

@@ -1267,6 +1267,116 @@ towns (it failed out of bounds); it now reads each market by its town, and holds
 `members_of_a_league_trade_with_each_other_untaxed` found no lane between two members by sea on seeds 1 to 8 by year
 360; it now looks on seeds 9 to 16 after them, and finds one.
 
+### The granary toward the record (rules 24, 0.24.0)
+
+**A town held about ten times the grain of any society on record, and lost it at a third to a half the record's
+rate.** Each town's granary took every surplus up to a year of its need (`GRANARY_YEARS` 1.0) and kept 0.95 of it a
+year. Measured on rules 20's twelve seeds at 300 years, the world held 0.43 to 0.49 years of grain a head, the median
+town 0.37 to 0.46 years, and a sixth of towns sat at the cap. The record: private carryover from one harvest to the
+next about 2% of a harvest and below 5% (Saxony 1789 to 1830; Persson); Holland's city stocks two weeks to two months
+of bread; the Qing ever-normal granaries 3% to 4% of the realm's need; grain in store lost 10% to 20% a year.
+
+**Now there are three stores, each its own field and counted once** (`economy.rs`):
+- **The town's granary** holds at most a quarter of a year (`GRANARY_YEARS`), keeps `GRANARY_KEEP` 0.85 a year (with
+  `SALT_KEEP` and the wet as before), and a fed town puts by the share of its gap to the cap that its surplus is of the
+  cap: `room * min(1, spare / cap)`. A household with little in store puts by most of a good year's spare, one nearly
+  full little, since each measure held costs the same to keep and is worth less the more is put by. With every surplus
+  put by (the first variant measured), the median town's surplus of 6% to 8% a year held 40% to 59% of towns at the
+  cap at any keep in the record's range; with the filling rule under 1% are.
+- **Merchants' stores** (`Town::merchant_grain`) buy only the glut, what a fed town ate past its need that its
+  granary did not put by (until now it was lost), up to `MERCHANT_CAP` 5% of its need, and keep `MERCHANT_KEEP` 0.85 a
+  year. The rest of the quarter a year it cost to hold grain (the barn, the interest) is paid within the town, so they
+  never bid against the town's bread or its granary. They sell into their own town what it lacks after its harvest,
+  dues and granary, before the realm's carts and the markets, and offer the rest on the market with the town's spare
+  grain (`trade::grain_on_offer`): of the grain a town sold, their share is what they offered over all it offered.
+- **The crown's granary** at its seat (`Realm::public_grain`) buys from the seat's glut, after the seat's granary and
+  before its merchants, up to `PUBLIC_YEARS` a month of the seat's need (Haarlem's), at the seat's grain price while
+  the crown's gold covers it, booked "granary bought". It keeps `PUBLIC_KEEP` 0.9 (rotated, so fresher). When the seat
+  lacks bread after its harvest, dues, merchants and granary, it sells the seat what it lacks at the seat's usual
+  price less `PUBLIC_DISCOUNT` 0.1, out of the seat's coin as far as it holds any ("granary sold"); a seat without coin
+  is given it, so the purchase is the crown's whole loss.
+
+A fallen town's merchant grain and an ended realm's granary are dropped. `State::store_books` holds, over the world's
+life, what was bought into each store, sold out of it, lost in it and dropped, and each store balances against it every
+year: `goods_are_neither_made_from_nothing_nor_lost` checks both, summed over every town and realm, beside the
+market's own books (the merchants' grain on offer enters them as made, like a town's spare). Three saved fields raise
+the snapshot format to 13 (`merchant_grain`, `public_grain` and `store_books`, each nought in an older world).
+
+**Growth was held with `BELT`, 0.10 to 0.15.** Thinner stores lowered growth below rules 20's spread (0.456 / 0.455 /
+0.441 against 0.461 to 0.480) through more single-year famines (22.7 to 31.8 spells per 1,000 town-years) and leaner
+diets in years the store no longer covers. A shortfall of up to about a sixth of need is now borne by eating worse
+(pulses, fodder grain, seed corn) and not by famine; the record's famines came with shortfalls of a quarter to a half,
+or with bad years in a row. One re-tune was measured and kept; fertility was not touched.
+
+**What moved, against rules 20.** Twelve seeds at 300 years (480 x 270), medians plain / nudge 1 / nudge 2, and in
+how many of the 36 worlds rules 24 reads higher than its twin:
+
+| Measure | Rules 20 | Rules 24 | Higher in |
+|---|---|---|---|
+| Grain held in granaries a head, years | 0.43 / 0.48 / 0.49 | 0.12 / 0.11 / 0.10 | 0 of 36 |
+| The median town's granary, years | 0.39 / 0.37 / 0.46 | 0.14 / 0.13 / 0.09 | 4 of 36 |
+| Its 90th percentile | 0.98 / 0.98 / 0.98 | 0.21 / 0.21 / 0.21 | 0 of 36 |
+| Towns at the cap (0.95 of it or more), % | 17.0 / 16.3 / 17.3 | 0.7 / 0.6 / 0.9 | 0 of 36 |
+| Merchants' grain, % of the world's grain want | 0.0 / 0.0 / 0.0 | 3.0 / 2.8 / 3.2 | 36 of 36 |
+| The same in ordinary years | 0.0 / 0.0 / 0.0 | 3.3 / 3.2 / 3.6 | 36 of 36 |
+| Crowns' granaries, % of grain want | 0.0 / 0.0 / 0.0 | 2.1 / 2.1 / 2.3 | 36 of 36 |
+| Famines told (over 1,000 dead) a century | 3.7 / 3.3 / 3.7 | 3.3 / 3.2 / 3.0 | 16 of 36 |
+| Town-years of famine, per 1,000 | 41.1 / 38.5 / 41.1 | 42.6 / 46.6 / 38.3 | 26 of 36 |
+| Famines of one year, per 1,000 town-years | 22.7 / 22.4 / 23.6 | 26.1 / 30.3 / 25.5 | 32 of 36 |
+| Famines of two years or more, the same | 7.2 / 6.8 / 7.4 | 6.7 / 6.9 / 5.8 | 16 of 36 |
+| Grain's world price, year on year (sd of the log change) | 0.194 / 0.188 / 0.196 | 0.180 / 0.173 / 0.181 | 17 of 36 |
+| A town's grain price, year on year (mean absolute log change) | 0.354 / 0.365 / 0.360 | 0.300 / 0.299 / 0.271 | 1 of 36 |
+| Growth, % a year | 0.480 / 0.461 / 0.472 | 0.440 / 0.465 / 0.491 | 16 of 36 |
+| Food per head | 1.030 / 1.031 / 1.052 | 1.044 / 1.034 / 1.020 | 15 of 36 |
+| Towns over 10,000 | 1.0 / 1.0 / 0.5 | 1.0 / 1.0 / 1.0 | 9 of 36 |
+| People in towns over 10,000, % | 5.9 / 5.3 / 2.9 | 4.8 / 4.5 / 3.7 | 14 of 36 |
+| Clergy, % of people | 1.23 / 1.25 / 1.20 | 1.28 / 1.23 / 1.25 | 21 of 36 |
+| Bankruptcies a century | 0.50 / 0.00 / 0.17 | 0.33 / 0.33 / 0.33 | 14 of 36 |
+| Forced loans a century | 1.00 / 1.00 / 1.67 | 2.33 / 1.83 / 1.83 | 21 of 36 |
+| Trade a year, gold | 221 / 211 / 226 | 185 / 190 / 199 | 8 of 36 |
+
+Seeds 1 and 2 at 1,000 years, plain / nudge 1 / nudge 2:
+
+| Measure | Seed 1, rules 20 | Seed 1, rules 24 | Seed 2, rules 20 | Seed 2, rules 24 |
+|---|---|---|---|---|
+| Grain held a head at year 300, years | 0.63 / 0.39 / 0.71 | 0.11 / 0.08 / 0.11 | 0.30 / 0.62 / 0.67 | 0.14 / 0.13 / 0.13 |
+| The same at year 1,000 | 0.42 / 0.42 / 0.65 | 0.08 / 0.08 / 0.10 | 0.47 / 0.52 / 0.47 | 0.15 / 0.16 / 0.14 |
+| The median town's at year 1,000 | 0.15 / 0.27 / 0.66 | 0.00 / 0.06 / 0.06 | 0.47 / 0.57 / 0.34 | 0.18 / 0.20 / 0.14 |
+| Merchants' grain, % of grain want | 0.0 / 0.0 / 0.0 | 2.7 / 2.2 / 2.5 | 0.0 / 0.0 / 0.0 | 2.9 / 2.9 / 2.7 |
+| Its trend, last third less middle third, points | 0.0 / 0.0 / 0.0 | 0.1 / 0.3 / 0.6 | 0.0 / 0.0 / 0.0 | 0.4 / 0.2 / -0.3 |
+| Town-years of famine, per 1,000 | 32.0 / 39.7 / 31.9 | 37.0 / 44.1 / 35.7 | 39.4 / 38.6 / 38.8 | 40.9 / 39.4 / 38.5 |
+| Growth, % a year | 0.276 / 0.247 / 0.237 | 0.212 / 0.186 / 0.214 | 0.237 / 0.254 / 0.269 | 0.220 / 0.204 / 0.187 |
+| Forced loans a century | 15.7 / 15.7 / 15.5 | 7.9 / 5.3 / 4.7 | 8.2 / 18.7 / 24.1 | 25.3 / 14.1 / 5.3 |
+| Trade a year, gold | 295 / 329 / 297 | 234 / 233 / 289 | 313 / 259 / 349 | 237 / 234 / 291 |
+
+The stores are where the record put them: a town holds two months or less, merchants carry three hundredths of a
+year, and none of it trends up over a thousand years. Famines that last one year are more common, and those that run
+for years are not: the record's own reading, that stores eased a single bad harvest and did nothing in the second of
+two. Grain prices swing less from year to year, by about a sixth in a town, as merchants sell into a lean year what
+they bought from a glut. Growth, food, clergy, people in great towns and bankruptcies stay inside rules 20's spread at 300
+years. Forced loans rise a little (above the spread at 300 years; fewer on seed 1 at 1,000, mixed on seed 2), and trade
+a year falls about a tenth, since a glut the merchants hold is grain a town no longer offers at once. At 1,000 years
+growth is lower in all six worlds (0.19 to 0.22% a year against 0.24 to 0.28%): the cost of thin stores compounds
+over centuries where the 300-year spread does not show it, and a later step may want to look at it.
+
+**What it does not do.** Merchants do not hoard in a famine (Ó Gráda finds hoarding no worse in famine years), bid
+against a town's bread, or buy where no glut is; there is no law against engrossing. The crown's granary feeds only its
+seat, buys only from its seat's glut, and does not crowd out the seat's merchants beyond taking that glut first.
+Nothing here draws a random number.
+
+The golden world (seed 3, 40 years at 120 x 68) grows differently and is stored again, as are the books on record and
+the snapshot layout. `tests/stores.rs` holds the carryover band (merchants hold 1% to 6% of a year's want in ordinary
+years of three small worlds, and a town in famine holds none), no runaway over a thousand years, and a dear year at a
+seat selling its crown's grain, booked. Three market tests leaned on rules 20's history and were steadied:
+`a_hungry_town_eats_the_food_its_market_bought_and_no_more` compares only towns whose granary was empty when the year
+began (salt keeps a granary, read from the market awake and as the mean asleep), `a_town_cut_off_grows_dear_and_a_fed_town_does_not`
+keys its towns by id (a town that fell after the markets' year shifted the markets), and
+`a_town_gains_from_trade_only_what_it_sold_and_bought` looks in three more worlds for a market that dealt nothing.
+`budget.rs` reads the markets at 23.3% to 28.2% of the rest of the year over seeds 1 to 7 (budget 28%), against
+16.9% to 24.0% for rules 20 by turns on the same loaded machine: in milliseconds the markets cost what they did (692
+to 728 against 688 to 812 over the seven worlds) and the rest of the year is about a tenth cheaper on rules 24's
+smaller worlds, so the share rose with no new cost in the market. One reading of six touched the limit.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.

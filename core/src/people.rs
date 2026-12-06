@@ -276,6 +276,9 @@ pub struct Town {
     pub fell: i64,
     /// The food its market bought from other towns this year and it ate, in mouths fed (`BOUGHT_MOST` of its need at most).
     pub fed: f64,
+    /// Grain its merchants hold for resale, in mouths fed for a year (rules 24, `economy.rs` `MERCHANT_CAP`): their own
+    /// store, apart from the town's granary and counted once.
+    pub merchant_grain: f64,
 }
 
 pub struct Epidemic {
@@ -330,6 +333,9 @@ pub struct Realm {
     pub great_works: Vec<String>,
     pub held: Vec<usize>,                   // every resource held
     pub supplied: u32,                      // a bit for each good its seat was supplied with last year (`trade::RealmTrade::supplied`)
+    /// The crown's granary at its seat, in mouths fed for a year (rules 24, `economy.rs` `PUBLIC_YEARS`): bought from the
+    /// seat's glut, sold to it in a dear year.
+    pub public_grain: f64,
     pub home_land: i32,
     pub known: Vec<i32>,
     pub overlord: usize,
@@ -420,7 +426,7 @@ impl Realm {
             ruler: NONE, house: NONE, regnal: vec![], reigns: vec![], place, extinct: false, growth_mult: 1.0,
             tax_now: 0.06, gold: 50.0, crown_law: 1, tolerant: true, expansionist: false, agenda: "unity",
             agenda_for: NONE, maa: vec![], army_power: 0.0, garrison_bonus: 0.0, aggr: 1.0, reform: 0.0, agreement:
-            1.0, great_works: vec![], held: vec![], supplied: 0, home_land: -1, known: vec![], overlord: NONE, vassal_limit: 0.0,
+            1.0, great_works: vec![], held: vec![], supplied: 0, public_grain: 0.0, home_land: -1, known: vec![], overlord: NONE, vassal_limit: 0.0,
             domain_limit: 0.0, over_vassals: 0.0, domain_penalty: 0.0, last_stand: false, security: 0.0, realm_tier:
             0, fear_until: 0, corrupt_seats: vec![], done: vec![], great: vec![], tax_relief: 0, regent: NONE,
             taken: 0, lost: 0, civil_wars: 0, physician: false, parent: NONE, founded_year, ended: None,

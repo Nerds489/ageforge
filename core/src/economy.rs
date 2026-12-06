@@ -4,11 +4,11 @@
 //! Systems that later slices bring (culture innovations, buildings, masters, trade, garrisons, monsters' threat,
 //! the bound dead, occupation) enter here at their year-0 values: none yet.
 
-use crate::goods::{good_of, FISH, GRAIN, MEAT};
+use crate::goods::{good_of, FISH, GOODS, GRAIN, MEAT};
 use crate::people::{Town, NONE};
 use crate::state::State;
 use crate::tables::*;
-use crate::trade::{Reads, BOUGHT_MOST};
+use crate::trade::{grain_on_offer, Reads, BOUGHT_MOST};
 
 const VITAL: [(f64, f64); 4] = [(0.040, 0.035), (0.014, 0.010), (0.022, 0.018), (0.050, 0.043)];
 // ---- settlement (rules of the land and its towns) ----
@@ -24,8 +24,10 @@ const FERTILE: f64 = 1.4;
 const HUNGER: f64 = 3.0;
 const WANT: f64 = 1.06;
 const HUNGER_MOST: f64 = 0.2;
-/// A shortfall up to `BELT` of need is borne without famine; of what is short beyond it, `FAMINE` die.
-const BELT: f64 = 0.1;
+/// A shortfall up to `BELT` of need is borne without famine; of what is short beyond it, `FAMINE` die. It was a tenth
+/// while granaries held up to a year (rules 24): with stores of the record's size a sixth short is met by eating worse
+/// (pulses, fodder grain, the seed corn), and famine came with a quarter to a half short or with bad years in a row.
+const BELT: f64 = 0.15;
 const FAMINE: f64 = 0.15;
 /// The urban graveyard: deaths rise by `GRAVEYARD` for each e-fold of a town's size past `GRAVEYARD_FROM`.
 const GRAVEYARD: f64 = 0.3;
@@ -63,7 +65,31 @@ const HOME_ROUNDS: usize = 3;
 const HOME_MIN: f64 = 500.0;
 /// The first seats, by people: how many times the old draw of 120 to 260 a seat holds before its villages go out.
 pub const SEAT_PEOPLE: [f64; 4] = [20.0, 1.5, 6.0, 10.0];
-const GRANARY_YEARS: f64 = 1.0;
+/// The town's granary (rules 24): it holds at most `GRANARY_YEARS` of its need, and keeps `GRANARY_KEEP` of its store
+/// over the year (with `SALT_KEEP` and the wet). Three months is the most any store of the record held (Holland's
+/// city stocks were two weeks to two months of bread), and grain in store lost a tenth to a fifth a year. A fed town
+/// puts by the share of its gap to the cap that its surplus is of the cap, so a store fills fast when it is low and
+/// slowly when it is nearly full: the median town eats 6% to 8% past its need a year, and with every surplus put by
+/// half the towns sat at any cap of a few months. It was a year, kept at 0.95, with every surplus put by, before
+/// rules 24.
+pub const GRANARY_YEARS: f64 = 0.25;
+pub const GRANARY_KEEP: f64 = 0.85;
+/// Merchants' stores (rules 24, `Town::merchant_grain`): they buy only what the town ate past its need that its own
+/// granary had no room for (the glut after a full harvest, lost before rules 24), up to `MERCHANT_CAP` of its need,
+/// and keep `MERCHANT_KEEP` of it a year. The record's carryover from one harvest to the next was about 2% of a
+/// harvest, and below 5%; the rest of the quarter it cost to hold grain a year (the barn and the interest) is paid
+/// within the town, which is why they buy only grain that would otherwise be lost. They sell into their own town
+/// what it lacks after its granary, and offer the rest on the market with the town's own spare grain.
+pub const MERCHANT_CAP: f64 = 0.05;
+pub const MERCHANT_KEEP: f64 = 0.85;
+/// The crown's granary at its seat (rules 24, `Realm::public_grain`): it buys from the seat's glut, after the seat's
+/// granary and before its merchants, up to `PUBLIC_YEARS` of the seat's need (a month: Haarlem's), at the seat's grain
+/// price while its gold covers it; it keeps `PUBLIC_KEEP` a year (rotated, so fresher than a household's); and in a dear
+/// year, when the seat lacks bread after its granary, it sells the seat what it lacks at the usual price less
+/// `PUBLIC_DISCOUNT`. Both are booked in `State.books`.
+pub const PUBLIC_YEARS: f64 = 1.0 / 12.0;
+pub const PUBLIC_KEEP: f64 = 0.9;
+pub const PUBLIC_DISCOUNT: f64 = 0.1;
 // work: farm mine craft trade clergy service arcane
 const VALUE: [f64; 7] = [1.0, 2.0, 2.2, 2.6, 0.6, 0.9, 3.2];
 const IDLE_VALUE: f64 = 0.25;
@@ -228,6 +254,9 @@ impl State {
             self.towns[m].food += take;
             self.towns[m].seat_grain += take;
         }
+        // the stores sell in a dear year: merchants into their own town, the crown into its seat, what each lacks after
+        // its own granary (rules 24)
+        self.stores_sell(&live);
         // 3. grain moves from plenty to want, inside a realm and over land, as far as its carts and clerks reach
         let mut groups: Vec<((usize, i32), Vec<usize>)> = Vec::new();
         for &i in &live {
@@ -261,11 +290,17 @@ impl State {
         // 4. bought food: what a town's market bought of grain, fish and meat this year is on its table, up to
         // `BOUGHT_MOST` of its need, and what a town's market sold of them has left its own. A load of food is a mouth
         // fed for a year, as `food` is counted, so a load is one of `food`. A market asleep bought nothing this year.
+        // Of the grain it sold, its merchants' share is what they offered over all the grain it offered (rules 24): that
+        // leaves their store, and the rest its table
         for &i in &live { self.towns[i].fed = 0.0; }
         if !self.trade.asleep {
             for m in &self.trade.markets {
                 let s = &mut self.towns[m.town];
-                let (bought, sold) = (m.bought.0[GRAIN] + m.bought.0[FISH] + m.bought.0[MEAT], m.sold.0[GRAIN] + m.sold.0[FISH] + m.sold.0[MEAT]);
+                let (own, merchants) = grain_on_offer(s);
+                let theirs = if merchants > 0.0 { (m.sold.0[GRAIN] * merchants / (own + merchants)).min(s.merchant_grain) } else { 0.0 };
+                s.merchant_grain -= theirs;
+                self.store_books[0][1] += theirs;
+                let (bought, sold) = (m.bought.0[GRAIN] + m.bought.0[FISH] + m.bought.0[MEAT], m.sold.0[GRAIN] + m.sold.0[FISH] + m.sold.0[MEAT] - theirs);
                 s.fed = bought.min(BOUGHT_MOST * s.pop.max(0.0));
                 s.food = (s.food + s.fed - sold).max(0.0);
             }
@@ -282,24 +317,33 @@ impl State {
         // the great markets' grain is written into the books after it, so none of it is eaten twice
         self.grain_market_books(&grain_market);
         // 5. eat, store, and count the cost. Salt keeps the granary: a town supplied with more of it than the mean
-        // town (by people) loses less of its store in the year, and one with less loses more
+        // town (by people) loses less of its store in the year, and one with less loses more. What a fed town ate past
+        // its need that its granary had no room for is its glut, for the crown and the merchants (`stores_year`)
         let salted = self.above_mean(&live, Reads::Salt, true);
         let mut famine_towns = Vec::new();
+        let (mut glut, mut needs) = (vec![0.0; self.towns.len()], vec![0.0; self.towns.len()]);
         for (&i, salted) in live.iter().zip(salted) {
             let rain = self.climate.at(&self.climate.p, self.towns[i].pos);
             let growth = self.realms[self.towns[i].realm].growth_mult;
             let noise = self.rng.normal(0.0, 0.005);
             let s = &mut self.towns[i];
             let (eat, need) = (s.food, s.pop);
-            let mut g = s.granary.unwrap_or(need * 0.3);
-            g *= (0.95 + SALT_KEEP * salted) * (1.0 - 0.08 * (rain - 1.1).max(0.0));
+            let mut g = s.granary.unwrap_or(need * GRANARY_YEARS);
+            g *= (GRANARY_KEEP + SALT_KEEP * salted) * (1.0 - 0.08 * (rain - 1.1).max(0.0));
+            needs[i] = need;
             // what the year would have been without the food bought in, for the count of famines it eased or kept away
             let unfed = if s.fed > 0.0 { (need - (eat - s.fed) - g.min(need - eat + s.fed)) / need.max(1.0) - BELT } else { 0.0 };
             let mut short;
             // what is eaten: the harvest, and in a lean year the granary's grain with it
             let mut ate = eat;
             if eat >= need {
-                g = (need * GRANARY_YEARS).min(g + (eat - need));
+                // the granary closes the share of its gap to the cap that the year's surplus is of the cap, all of it
+                // in a year that spares the cap or more: a household with little in store puts by most of a good
+                // year's spare, one nearly full little, since every measure held costs the same to keep
+                let (most, spare) = (need * GRANARY_YEARS, eat - need);
+                let put = (most - g).max(0.0) * (spare / most.max(1e-9)).min(1.0);
+                glut[i] = spare - put;
+                g = g.min(most) + put;
                 short = 0.0;
             } else {
                 let draw = g.min(need - eat);
@@ -337,10 +381,90 @@ impl State {
             s.pop *= 1.0 + noise;
             s.pop = s.pop.max(1.0);
         }
+        self.stores_year(&live, &glut, &needs);
         self.famine_news(&famine_towns);
         self.migrate(&famine_towns);
         self.crowd_flight(&live);
         self.land_flight(&live);
+    }
+
+    /// The stores sell in a dear year (rules 24), before the realm's carts and the markets: each town's merchants sell
+    /// it what it lacks after its harvest, its dues and its granary, and each crown's granary then sells its seat what
+    /// the seat still lacks, at the seat's usual grain price less `PUBLIC_DISCOUNT`, paid out of the seat's coin as far
+    /// as it holds any (a seat without coin is given it).
+    fn stores_sell(&mut self, live: &[usize]) {
+        let lack = |s: &Town| (s.pop - s.food - s.granary.unwrap_or(0.0)).max(0.0);
+        for &i in live {
+            let s = &mut self.towns[i];
+            let x = s.merchant_grain.min(lack(s));
+            if x <= 0.0 { continue; }
+            s.food += x;
+            s.merchant_grain -= x;
+            self.store_books[0][1] += x;
+        }
+        for k in 0..self.realms.len() {
+            if self.realms[k].extinct || self.realms[k].public_grain <= 0.0 { continue; }
+            let cap = self.capital_of(k);
+            if cap == NONE || !self.towns[cap].alive { continue; }
+            let x = self.realms[k].public_grain.min(lack(&self.towns[cap]));
+            if x <= 0.0 { continue; }
+            let price = self.market_of(cap).map(|m| m.norm.0[GRAIN]).filter(|&p| p > 0.0).unwrap_or(GOODS[GRAIN].base) * (1.0 - PUBLIC_DISCOUNT);
+            self.towns[cap].food += x;
+            self.realms[k].public_grain -= x;
+            self.store_books[1][1] += x;
+            if let Some(c) = self.towns[cap].coin {
+                let pay = (x * price).min(c.max(0.0));
+                if pay > 0.0 {
+                    self.towns[cap].coin = Some(c - pay);
+                    self.realms[k].gold += pay;
+                    self.books.push((k, "granary sold", pay, String::new(), NONE));
+                }
+            }
+        }
+    }
+
+    /// The stores at the year's end (rules 24): a fallen town's merchant grain and an ended realm's granary are dropped;
+    /// every store loses what rots in it; each crown buys at its seat from the seat's glut, as its gold allows, up to
+    /// `PUBLIC_YEARS` of the seat's need; then each town's merchants buy from what glut is left, up to `MERCHANT_CAP` of
+    /// its need. `glut` and `need` are by town, from the year's eating. Every move is in `State::store_books`.
+    fn stores_year(&mut self, live: &[usize], glut: &[f64], need: &[f64]) {
+        let books = &mut self.store_books;
+        for s in self.towns.iter_mut().filter(|s| !s.alive && s.merchant_grain != 0.0) { books[0][3] += s.merchant_grain; s.merchant_grain = 0.0; }
+        for k in self.realms.iter_mut().filter(|k| k.extinct && k.public_grain != 0.0) { books[1][3] += k.public_grain; k.public_grain = 0.0; }
+        for &i in live {
+            let m = &mut self.towns[i].merchant_grain;
+            let gone = *m * (1.0 - MERCHANT_KEEP);
+            *m -= gone;
+            books[0][2] += gone;
+        }
+        for k in self.realms.iter_mut().filter(|k| !k.extinct) {
+            let gone = k.public_grain * (1.0 - PUBLIC_KEEP);
+            k.public_grain -= gone;
+            books[1][2] += gone;
+        }
+        let mut glut = glut.to_vec();
+        for k in 0..self.realms.len() {
+            if !self.active(k) { continue; }
+            let cap = self.capital_of(k);
+            if cap == NONE || !self.towns[cap].alive || glut[cap] <= 0.0 { continue; }
+            let price = self.market_of(cap).map(|m| m.price.0[GRAIN]).filter(|&p| p > 0.0).unwrap_or(GOODS[GRAIN].base);
+            let x = (PUBLIC_YEARS * need[cap] - self.realms[k].public_grain).min(glut[cap]).min(self.realms[k].gold / price);
+            if x <= 0.0 { continue; }
+            let pay = x * price;
+            self.realms[k].gold -= pay;
+            self.realms[k].public_grain += x;
+            self.store_books[1][0] += x;
+            glut[cap] -= x;
+            self.books.push((k, "granary bought", -pay, String::new(), NONE));
+            if let Some(c) = self.towns[cap].coin { self.towns[cap].coin = Some(c + pay); }
+        }
+        for &i in live {
+            let s = &mut self.towns[i];
+            let x = (MERCHANT_CAP * need[i] - s.merchant_grain).min(glut[i]);
+            if x <= 0.0 { continue; }
+            s.merchant_grain += x;
+            self.store_books[0][0] += x;
+        }
     }
 
     fn famine_news(&mut self, towns: &[usize]) {
