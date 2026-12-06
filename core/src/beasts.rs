@@ -20,9 +20,17 @@ fn beast_name(drawn: String) -> String {
     }
 }
 
+/// The gene of each bond in `MERGED`, in the same order, looked up when the code is built.
+const MERGED_GENES: [usize; MERGED.len()] = {
+    let mut out = [0; MERGED.len()];
+    let mut i = 0;
+    while i < MERGED.len() { out[i] = gene(MERGED[i].1); i += 1; }
+    out
+};
+
 impl State {
-    fn gifted(c: &Character) -> bool { c.has(gene("beastspeaker")) || MERGED.iter().any(|m| c.has(gene(m.1))) }
-    fn dragonbound(c: &Character) -> bool { c.has(gene("dragon-merged")) }
+    fn gifted(c: &Character) -> bool { c.has(const { gene("beastspeaker") }) || MERGED_GENES.iter().any(|&g| c.has(g)) }
+    fn dragonbound(c: &Character) -> bool { c.has(const { gene("dragon-merged") }) }
 
     fn land_of_char(&self, c: usize) -> i32 {
         let h = if self.chars[c].home != NONE { self.chars[c].home } else { self.capital_of(self.chars[c].realm) };

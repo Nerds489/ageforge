@@ -84,8 +84,14 @@ fn two_centuries_stay_inside_their_budget() {
 /// reshapes it. Under rules 18 the markets added 13% to 17% to seed 3's year and 24% to 31% to seed 7's, and rules 19's
 /// coin, which costs no more on rules 18's seed 3 (11 ms over thirty years under both), read 22% to 31% on its own
 /// seed 3. It is now the sum over seeds 1 to 7, which steadies it: four runs of each by turns read 15.5% to 16.5% under
-/// rules 18 and 16.2% to 17.9% under rules 19, so 22% still holds that spread and fails a market a third dearer.
-const MARKET_SHARE: f64 = 0.22;
+/// rules 18 and 16.2% to 17.9% under rules 19.
+///
+/// The cost pass of version 0.18.2 made the year without the markets about 18% cheaper and left the markets' own cost
+/// as it was, so the share read rose with it (on seed 3 alone, 14.9% to 20.1% on average, and the limit there rose to
+/// 28%). Over the seven seeds, on a machine running two other worlds, four runs of each by turns read 19.9% to 21.5%
+/// on rules 18 with the pass and 20.4% to 21.0% on rules 19 (one reading of 28.2% under the same load). The limit is
+/// 28%: about 1.3 times the mean as 22% was before the pass, and a market a third dearer still fails it.
+const MARKET_SHARE: f64 = 0.28;
 /// The worlds the markets' share is summed over, each grown 200 years at 120 x 68.
 const MARKET_SEEDS: [u64; 7] = [1, 2, 3, 4, 5, 6, 7];
 

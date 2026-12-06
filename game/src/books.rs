@@ -196,6 +196,7 @@ fn summary(st: &State, seed: u64) -> Vec<String> {
         };
         let mut allies = rm.allies.clone();
         allies.sort();
+        allies.dedup();
         let allies = allies.iter().map(|&a| realm_short(st, a).to_string()).collect::<Vec<_>>().join(", ");
         l.push(format!("| {} | {} ({}{broke}) | {ruler} | {house} | {} | {:.0} | {:.0} | {:.0}%{corrupt} | {} | {} | {} |",
                        PEOPLES[rm.people.min(3)], rm.name, rm.rank, rm.law, r.legitimacy.unwrap_or(0.0), r.tyranny, 100.0 * rm.corruption,
@@ -219,8 +220,8 @@ fn summary(st: &State, seed: u64) -> Vec<String> {
     l.extend(["".into(), "## Factions now".into(), "".into()]);
     for k in &st.realms {
         for fa in &k.factions {
-            l.push(format!("- In {}: a {} faction of {} dukes, led by {}, at {:.0}% of the crown's strength",
-                           k.name, fa.0, fa.2.len(), nm(st, fa.3), 100.0 * fa.4));
+            l.push(format!("- In {}: {} faction of {}, led by {}, at {:.0}% of the crown's strength",
+                           k.name, world::prose::a(fa.0), world::prose::count(fa.2.len() as i64, "duke"), nm(st, fa.3), 100.0 * fa.4));
         }
     }
     l.extend(["".into(), format!("**Wars now:** {}.", if wars.is_empty() { "none".to_string() } else { wars.join(", ") }), "".into(),
@@ -910,7 +911,7 @@ fn realms_book(st: &State) -> Vec<String> {
 
 /// One measured number of the calibration book with the band the historical record allows. `need` is the smallest
 /// sample a verdict is given on, and `places` the decimals it is printed and judged to.
-pub struct Band { pub name: &'static str, pub value: f64, pub lo: f64, pub hi: f64, pub sample: usize, pub need: usize, pub places: usize }
+pub struct Band { pub key: &'static str, pub name: &'static str, pub value: f64, pub lo: f64, pub hi: f64, pub sample: usize, pub need: usize, pub places: usize }
 
 impl Band {
     /// Judged as printed, so a value shown inside its band is never called outside it.
@@ -937,15 +938,15 @@ pub fn calibration_bands(st: &State) -> Vec<Band> {
     // year 50, and every mother such a birth killed (not against the cohort, which counts men and infants as well)
     let births = st.chars.iter().filter(|c| c.born > 50 && c.mother != NONE && st.chars[c.mother].people == 0).count();
     let childbed = st.chars.iter().filter(|c| c.people == 0 && c.died.is_some_and(|d| d > 50) && c.cause.as_deref() == Some("died in childbirth")).count();
-    let b = |name, value, lo, hi, sample| Band { name, value, lo, hi, sample, need: 30, places: 1 };
+    let b = |key, name, value, lo, hi, sample| Band { key, name, value, lo, hi, sample, need: 30, places: 1 };
     let land = 100.0 * towns.iter().map(|t| t.jobs[0]).sum::<f64>() / towns.iter().map(|t| t.jobs.iter().sum::<f64>()).sum::<f64>().max(1.0);
     vec![
-        b("Infant deaths (first year), %", share(human.iter().filter(|c| !c.alive && span(c) < 1).count()), 22.0, 32.0, born),
-        b("Deaths before 15, %", share(human.iter().filter(|c| !c.alive && span(c) < 15).count()), 38.0, 55.0, born),
-        b("Mean age at death, for those reaching 20", mean(&ages.iter().map(|&a| a as f64).collect::<Vec<_>>()), 44.0, 52.0, ages.len()),
-        b("Children per married woman (completed)", mean(&mothers.iter().map(|&n| n as f64).collect::<Vec<_>>()), 4.5, 7.0, mothers.len()),
-        b("Deaths in childbirth, % of births", if births > 0 { 100.0 * childbed as f64 / births as f64 } else { f64::NAN }, 1.0, 1.7, births),
-        b("Share of workers on the land, %", land, 55.0, 90.0, towns.len()),
+        b("infant_deaths_pct", "Infant deaths (first year), %", share(human.iter().filter(|c| !c.alive && span(c) < 1).count()), 22.0, 32.0, born),
+        b("deaths_before_15_pct", "Deaths before 15, %", share(human.iter().filter(|c| !c.alive && span(c) < 15).count()), 38.0, 55.0, born),
+        b("age_at_death_from_20", "Mean age at death, for those reaching 20", mean(&ages.iter().map(|&a| a as f64).collect::<Vec<_>>()), 44.0, 52.0, ages.len()),
+        b("children_per_mother", "Children per married woman (completed)", mean(&mothers.iter().map(|&n| n as f64).collect::<Vec<_>>()), 4.5, 7.0, mothers.len()),
+        b("childbed_deaths_pct", "Deaths in childbirth, % of births", if births > 0 { 100.0 * childbed as f64 / births as f64 } else { f64::NAN }, 1.0, 1.7, births),
+        b("land_workers_pct", "Share of workers on the land, %", land, 55.0, 90.0, towns.len()),
     ]
 }
 
@@ -986,20 +987,20 @@ pub fn world_bands(st: &State) -> Vec<Band> {
         (Some(&a), Some(&z)) if st.pop_log.len() > 1 && a > 0.0 && z > 0.0 => 100.0 * (z / a).ln() / (st.pop_log.len() - 1) as f64,
         _ => f64::NAN,
     };
-    let b = |name, value, lo, hi, sample, need, places| Band { name, value, lo, hi, sample, need, places };
+    let b = |key, name, value, lo, hi, sample, need, places| Band { key, name, value, lo, hi, sample, need, places };
     vec![
-        b("Field hosts the realms can raise, % of all their people", host, 0.3, 0.6, hosts.len(), 1, 2),
-        b("Largest such host among realms of 5,000 or more, % of its people", large.iter().copied().fold(f64::NAN, f64::max), 0.3, 1.0, large.len(), 1, 2),
-        b("Great pestilence: deaths, % of the people in the towns it reached", if great.is_empty() { f64::NAN } else { plague }, 35.0, 55.0, great.len(), 1, 1),
-        b("Its first return: deaths, % of the people reached", wave(1, 1).0, 10.0, 20.0, wave(1, 1).1, 1, 1),
-        b("Its second return: deaths, % of the people reached", wave(2, 2).0, 10.0, 15.0, wave(2, 2).1, 1, 1),
-        b("Its later returns: deaths, % of the people reached", wave(3, u32::MAX).0, 5.0, 10.0, wave(3, u32::MAX).1, 1, 1),
-        b("Food grown per head (after seed, beasts and losses), in years of need", towns.iter().map(|t| t.food_prod).sum::<f64>() / people, 0.9, 1.05, towns.len(), 30, 2),
+        b("field_host_pct", "Field hosts the realms can raise, % of all their people", host, 0.3, 0.6, hosts.len(), 1, 2),
+        b("largest_host_pct", "Largest such host among realms of 5,000 or more, % of its people", large.iter().copied().fold(f64::NAN, f64::max), 0.3, 1.0, large.len(), 1, 2),
+        b("pestilence_deaths_pct", "Great pestilence: deaths, % of the people in the towns it reached", if great.is_empty() { f64::NAN } else { plague }, 35.0, 55.0, great.len(), 1, 1),
+        b("first_return_deaths_pct", "Its first return: deaths, % of the people reached", wave(1, 1).0, 10.0, 20.0, wave(1, 1).1, 1, 1),
+        b("second_return_deaths_pct", "Its second return: deaths, % of the people reached", wave(2, 2).0, 10.0, 15.0, wave(2, 2).1, 1, 1),
+        b("later_return_deaths_pct", "Its later returns: deaths, % of the people reached", wave(3, u32::MAX).0, 5.0, 10.0, wave(3, u32::MAX).1, 1, 1),
+        b("food_per_head", "Food grown per head (after seed, beasts and losses), in years of need", towns.iter().map(|t| t.food_prod).sum::<f64>() / people, 0.9, 1.05, towns.len(), 30, 2),
 
-        b("Clergy, % of the people", 100.0 * towns.iter().map(|t| t.jobs[4]).sum::<f64>() / people, 1.2, 1.5, towns.len(), 30, 2),
-        b("People living in towns of over 10,000, %", 100.0 * towns.iter().filter(|t| t.pop > 10000.0).map(|t| t.pop).sum::<f64>() / people, 3.0, 6.0, towns.len(), 30, 1),
-        b("Growth of the world's people, % a year since the first year", growth, 0.3, 0.7, st.pop_log.len(), 100, 2),
-        b("Rulers murdered, per 100 years of rule", if ruler_years > 0 { 100.0 * killed as f64 / ruler_years as f64 } else { f64::NAN }, 0.5, 1.5, ruler_years.max(0) as usize, 300, 2),
+        b("clergy_pct", "Clergy, % of the people", 100.0 * towns.iter().map(|t| t.jobs[4]).sum::<f64>() / people, 1.2, 1.5, towns.len(), 30, 2),
+        b("urban_pct", "People living in towns of over 10,000, %", 100.0 * towns.iter().filter(|t| t.pop > 10000.0).map(|t| t.pop).sum::<f64>() / people, 3.0, 6.0, towns.len(), 30, 1),
+        b("growth_pct", "Growth of the world's people, % a year since the first year", growth, 0.3, 0.7, st.pop_log.len(), 100, 2),
+        b("rulers_murdered", "Rulers murdered, per 100 years of rule", if ruler_years > 0 { 100.0 * killed as f64 / ruler_years as f64 } else { f64::NAN }, 0.5, 1.5, ruler_years.max(0) as usize, 300, 2),
     ]
 }
 

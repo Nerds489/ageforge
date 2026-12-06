@@ -1,5 +1,5 @@
 """Generate src/tables.rs from the Python engine's tables, so the two engines share one source of truth.
-Run from core/: python3 gen_tables.py (bin/build-core runs it before building)."""
+Run from core/: python3 gen_tables.py. CI's tables job runs it and fails if src/tables.rs differs."""
 import os
 import sys
 

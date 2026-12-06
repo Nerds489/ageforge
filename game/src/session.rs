@@ -225,18 +225,46 @@ pub fn list_worlds() -> Vec<(PathBuf, Value)> {
 /// stray digit, 9223372036854775807) would otherwise replay for ever with no word to the player.
 pub const MAX_RECORD_YEARS: i64 = 1_000_000;
 
+/// The nudge a record was founded under (`apply_nudge`): 0, the plain world, when the record names none.
+pub fn nudge_of(meta: &Value) -> Result<u64, String> {
+    match &meta["nudge"] {
+        Value::Null => Ok(0),
+        v => v.as_u64().ok_or_else(|| format!("its meta.json has no readable nudge ({v}); nothing was changed")),
+    }
+}
+
+/// A harmless nudge to a world just founded, for measuring how far a world's numbers wander by chance alone: town
+/// `n - 1` is given one part in a billion more people when `n` is odd, one part in a billion fewer when it is even
+/// (nudge 1 is the first town up, nudge 2 the second town down). It draws nothing; the world grows from there by its
+/// own rules, and drifts as any world does from so small a difference. Nudge 0 is the plain world, untouched.
+pub fn apply_nudge(st: &mut State, n: u64) -> Result<(), String> {
+    if n == 0 { return Ok(()); }
+    let towns = st.towns.len();
+    let Some(t) = usize::try_from(n - 1).ok().and_then(|i| st.towns.get_mut(i)) else {
+        return Err(format!("nudge {n} names town {}, and this world is founded with {towns} town{}", n - 1, if towns == 1 { "" } else { "s" }));
+    };
+    t.pop *= if n % 2 == 1 { 1.0 + 1e-9 } else { 1.0 - 1e-9 };
+    Ok(())
+}
+
 fn found(meta: &Value) -> Result<State, String> {
     // The seed and the size are the world: with any of them unreadable there is no telling which world this was, and
     // guessing (seed 1, 480 x 270) would open a different one and write its chronicle and books over the real ones.
     let whole = |k: &str| meta[k].as_u64().ok_or_else(|| format!("its meta.json has no readable {k} ({}); nothing was changed", meta[k]));
     let (seed, w, h) = (whole("seed")?, whole("width")?, whole("height")?);
+    let nudge = nudge_of(meta)?;
     if !(16..=4096).contains(&w) || !(16..=4096).contains(&h) { return Err(format!("its size, {w} x {h}, is outside 16 to 4096 a side")); }
     let (s, i) = world::engine::seed_state(seed);
-    let st = State::new_world(w as usize, h as usize, s, i);
+    let mut st = State::new_world(w as usize, h as usize, s, i);
     // On the smallest maps a seed can leave no land where any people could settle; such a world cannot run a year.
     if st.realms.is_empty() { return Err(format!("seed {seed} at {w} x {h} leaves no land for any people to settle; choose a larger world or another seed")); }
+    // the nudge, if the record has one, at the point it was first applied: before the first year
+    apply_nudge(&mut st, nudge)?;
     Ok(st)
 }
+
+/// True when a snapshot's tag names the same nudge as the record (a tag with none is of a plain world).
+fn same_nudge(tag: &Value, meta: &Value) -> bool { tag["nudge"].as_u64().unwrap_or(0) == nudge_of(meta).unwrap_or(u64::MAX) }
 
 /// The world a record starts from: the founding, or, for a world that has changed rules, the image its last rules left.
 fn base(dir: &Path, meta: &Value) -> Result<State, String> {
@@ -246,7 +274,7 @@ fn base(dir: &Path, meta: &Value) -> Result<State, String> {
     let bytes = fs::read(dir.join(name)).map_err(|e| lost(format!("it cannot be read ({e})")))?;
     let (st, head) = State::from_snapshot(&bytes).map_err(lost)?;
     let tag: Value = serde_json::from_str(&head.tag).unwrap_or(Value::Null);
-    if ["seed", "width", "height"].iter().any(|k| tag[k].is_null() || tag[k] != meta[k]) { return Err(lost("it is of another world".into())); }
+    if ["seed", "width", "height"].iter().any(|k| tag[k].is_null() || tag[k] != meta[k]) || !same_nudge(&tag, meta) { return Err(lost("it is of another world".into())); }
     Ok(st)
 }
 
@@ -265,8 +293,11 @@ fn snap_tag(meta: &Value) -> String {
     let none = vec![];
     let ops = meta["ops"].as_array().unwrap_or(&none);
     let (n, k) = match ops.last() { Some(op) if op[0] == "step" => (ops.len() - 1, op[1].as_i64().unwrap_or(0)), _ => (ops.len(), 0) };
-    json!({"seed": meta["seed"], "width": meta["width"], "height": meta["height"], "epochs": epochs_of(meta), "ops": n, "step": k,
-           "record": record_hash(&ops[..n], k)}).to_string()
+    let mut tag = json!({"seed": meta["seed"], "width": meta["width"], "height": meta["height"], "epochs": epochs_of(meta), "ops": n, "step": k,
+                         "record": record_hash(&ops[..n], k)});
+    // a nudged world says so; a plain world's tag stays as it always was
+    if let Some(nudge) = nudge_of(meta).ok().filter(|&n| n > 0) { tag["nudge"] = json!(nudge); }
+    tag.to_string()
 }
 
 /// The world in a snapshot file, and the entries of the record that come after it. Refused, with the reason, unless
@@ -275,7 +306,7 @@ fn read_snapshot(path: &Path, meta: &Value, ops: &[Value]) -> Result<(State, Vec
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let (st, head) = State::from_snapshot(&bytes)?;
     let tag: Value = serde_json::from_str(&head.tag).map_err(|_| "it does not say which world it is".to_string())?;
-    if ["seed", "width", "height"].iter().any(|k| tag[k].is_null() || tag[k] != meta[k]) { return Err("it is of another world".into()); }
+    if ["seed", "width", "height"].iter().any(|k| tag[k].is_null() || tag[k] != meta[k]) || !same_nudge(&tag, meta) { return Err("it is of another world".into()); }
     if tag["epochs"].as_u64() != Some(epochs_of(meta) as u64) { return Err("it is from before this world last changed rules".into()); }
     let (Some(n), Some(k)) = (tag["ops"].as_u64().map(|n| n as usize), tag["step"].as_i64()) else { return Err("it does not say where in the record it stands".into()) };
     if n > ops.len() || k < 0 { return Err("the record is shorter than it".into()); }
@@ -388,10 +419,32 @@ impl Session {
 
     /// A new world in a folder of your choosing.
     pub fn create(dir: &Path, name: &str, seed: u64, width: usize, height: usize) -> std::io::Result<Arc<Session>> {
-        let meta = json!({"name": name, "seed": seed, "width": width, "height": height, "created": now_text(), "year": 0, "ended": false,
-                          "advances": [], "ops": [], "engine": "rust", "rules": RULES_VERSION, "tracked": []});
+        Self::create_nudged(dir, name, seed, width, height, 0)
+    }
+
+    /// The same, founded under a nudge (`apply_nudge`; 0 is the plain world). The nudge is kept in the record, so
+    /// every replay of it applies the nudge at the same point and grows the same world.
+    pub fn create_nudged(dir: &Path, name: &str, seed: u64, width: usize, height: usize, nudge: u64) -> std::io::Result<Arc<Session>> {
         // founded before anything is written, so a world that cannot be founded leaves no half-made folder behind
-        let st = found(&meta).map_err(std::io::Error::other)?;
+        let (meta, st) = Self::founding(name, seed, width, height, nudge).map_err(std::io::Error::other)?;
+        Self::create_from(dir, meta, st)
+    }
+
+    /// A new world's record and its founding, with nothing written: refused when the seed leaves no land at that size,
+    /// or the nudge names a town the world is not founded with. `--fresh` founds first and clears the old world after,
+    /// so a world that cannot be founded leaves the old one where it was.
+    pub fn founding(name: &str, seed: u64, width: usize, height: usize, nudge: u64) -> Result<(Value, State), String> {
+        let mut meta = json!({"name": name, "seed": seed, "width": width, "height": height, "created": now_text(), "year": 0, "ended": false,
+                              "advances": [], "ops": [], "engine": "rust", "rules": RULES_VERSION, "tracked": []});
+        // a plain world's record carries no nudge at all, as before there were nudges
+        if nudge > 0 { meta["nudge"] = json!(nudge); }
+        let st = found(&meta)?;
+        Ok((meta, st))
+    }
+
+    /// Write a world just founded (`founding`) into `dir` and open it.
+    pub fn create_from(dir: &Path, meta: Value, st: State) -> std::io::Result<Arc<Session>> {
+        let (name, seed) = (meta["name"].as_str().unwrap_or("world").to_string(), meta["seed"].as_u64().unwrap_or(0));
         fs::create_dir_all(dir.join("maps"))?;
         fs::write(dir.join("chronicle.md"), format!("# The Chronicle of {name} (seed {seed})\n\n"))?;
         fs::write(dir.join("details.md"), "")?;
@@ -440,7 +493,7 @@ impl Session {
                     match meta["epochs"].as_array_mut() { Some(e) => e.push(past), None => meta["epochs"] = json!([past]) }
                     meta["ops"] = json!([]);
                     meta["rules"] = json!(RULES_VERSION);
-                    how = format!("Opened from its snapshot at year {}: it grew under rules {rules} and grows on under rules {RULES_VERSION}. Its past stays as it was written ({left} keeps it)", s.year);
+                    how = format!("Opened from its snapshot at year {}: it grew under rules {rules} and grows on under rules {RULES_VERSION}. Its past stays as it was written ({left} keeps it). Keep {left} with the world: it is now the only copy of its past, and the world cannot be grown again without it", s.year);
                     (st, failed, stale, crossed) = (s, 0, true, true);
                 }
                 Ok((_, tail)) => return Err(format!("{other}, and its record runs {} entr{} past its snapshot. {once}", tail.len(), if tail.len() == 1 { "y" } else { "ies" })),
@@ -491,6 +544,8 @@ impl Session {
 
     pub fn name(&self) -> String { lk(&self.meta)["name"].as_str().unwrap_or("").to_string() }
     pub fn seed(&self) -> u64 { lk(&self.meta)["seed"].as_u64().unwrap_or(0) }
+    /// The nudge the world was founded under: 0 for a plain world.
+    pub fn nudge(&self) -> u64 { nudge_of(&lk(&self.meta)).unwrap_or(0) }
     pub fn ended(&self) -> bool { lk(&self.meta)["ended"].as_bool().unwrap_or(false) }
 
     pub fn save(&self) {
@@ -520,16 +575,86 @@ impl Session {
         self.write_snapshot(&st);
     }
 
-    fn record(&self, op: Value) {
+    fn record(&self, op: Value) { push_op(&mut lk(&self.meta), op); }
+
+    /// The houses followed, as `meta.json` holds them.
+    pub fn follows(&self) -> Vec<crate::news::Follow> { crate::news::follows_of(&lk(&self.meta)) }
+
+    /// Acts the session itself did to the world, and the houses followed as they now stand: written into the record
+    /// together, under one lock, so no save can catch the one without the other.
+    fn record_follows(&self, ops: Vec<Value>, follows: &[crate::news::Follow]) {
         let mut m = lk(&self.meta);
-        if !m["ops"].is_array() { m["ops"] = json!([]); }
-        let Some(ops) = m["ops"].as_array_mut() else { return };
-        if op[0] == "step" {
-            if let Some(last) = ops.last_mut() {
-                if last[0] == "step" { let n = last[1].as_i64().unwrap_or(0) + op[1].as_i64().unwrap_or(0); last[1] = json!(n); return; }
+        for op in ops { push_op(&mut m, op); }
+        crate::news::set_follows(&mut m, follows);
+    }
+
+    /// Track or untrack someone on the session's own account (a house's head): done to the world and returned as the
+    /// entry of the record that says so.
+    fn track(st: &mut State, c: usize, on: bool, house: usize) -> Value {
+        let args = serde_json::Map::from_iter([("c".to_string(), json!(c)), ("on".to_string(), json!(on)), ("house".to_string(), json!(house))]);
+        let _ = st.god_act("track", &args);
+        json!(["god", "track", Value::Object(args)])
+    }
+
+    /// Follow a house, or stop following it. Following tracks its head (unless they are tracked already) and, from
+    /// then on, each head after them; stopping ends the tracking of a head the house brought in, and leaves alone
+    /// someone followed by hand. Both are written into the record as `track` acts, so the world replays the same.
+    pub fn follow_house(&self, h: usize, on: bool) -> Result<String, String> {
+        if self.running.load(Ordering::SeqCst) { return Err("wait for the years to finish".into()); }
+        if self.broken.load(Ordering::SeqCst) { return Err("this world broke during a year; reopen it first".into()); }
+        let mut st = lk(&self.world);
+        let mut follows = self.follows();
+        let name = crate::news::house_name(&st, h);
+        let at = follows.iter().position(|f| f.house == h);
+        let mut ops = vec![];
+        let said = match (on, at) {
+            (true, Some(_)) => return Err(format!("You already follow {name}.")),
+            (false, None) => return Err(format!("You do not follow {name}.")),
+            (true, None) => {
+                if st.houses.get(h).is_none() { return Err("That house has passed out of the world's memory.".into()); }
+                let head = crate::news::head_of(&st, h, world::people::NONE);
+                if head == world::people::NONE { return Err(format!("No one of {name} is left living to follow.")); }
+                let brought = !st.chars[head].tracked;
+                if brought { ops.push(Self::track(&mut st, head, true, h)); }
+                let letter = crate::news::followed_letter(&st, h, head);
+                follows.push(crate::news::Follow { house: h, since: st.year, head, brought, heads: vec![(head, st.year, letter.clone())] });
+                letter
             }
+            (false, Some(i)) => {
+                let f = follows.remove(i);
+                let ends = f.brought && st.chars.get(f.head).is_some_and(|c| c.alive && c.tracked);
+                if ends { ops.push(Self::track(&mut st, f.head, false, h)); }
+                if ends { format!("You no longer follow {name}, nor {}.", crate::sheet::full_name(&st, f.head)) } else { format!("You no longer follow {name}.") }
+            }
+        };
+        self.record_follows(ops, &follows);
+        drop(st);
+        self.save();
+        self.snap_stale.store(true, Ordering::SeqCst);
+        self.books_stale.store(true, Ordering::SeqCst);
+        Ok(said)
+    }
+
+    /// Each followed house whose head has died, left it, or been passed over for a kinsman on a throne: the tracking
+    /// goes on to the next head, the act is written into the record in its place, and the letters are returned with
+    /// the new heads (NONE where a line has ended). Called after every year run and every act of the gods, never in a
+    /// replay, which reads the acts instead. Changes nothing when no head has changed.
+    fn hand_over(&self, st: &mut State) -> Vec<(String, usize)> {
+        let mut follows = self.follows();
+        let mut ops = vec![];
+        let mut out = vec![];
+        for f in follows.iter_mut() {
+            let now = crate::news::head_of(st, f.house, f.head);
+            if now == f.head { continue; }
+            let text = crate::news::succession(st, f.house, f.head, now);
+            f.brought = now != world::people::NONE && !st.chars[now].tracked;
+            if f.brought { ops.push(Self::track(st, now, true, f.house)); }
+            f.head = now;
+            f.heads.push((now, st.year, text.clone()));
+            out.push((text, now));
         }
-        ops.push(op);
+        if !out.is_empty() { self.record_follows(ops, &follows); }
+        out
     }
 
     /// The chronicle and the details written whole from the world's record. A world keeps the last
@@ -632,7 +757,15 @@ impl Session {
                 let seen = lk(&s.events).len();
                 s.flush(&st);
                 // the desk reads the year's entries; it is told the world, and changes nothing in it
-                let why = { let ev = lk(&s.events); lk(&s.desk).post(&st, &ev[seen.min(ev.len())..], &mut followed, watch) };
+                let mut why = { let ev = lk(&s.events); lk(&s.desk).post(&st, &ev[seen.min(ev.len())..], &mut followed, watch) };
+                // a followed house whose head died this year goes on to the next, with a letter
+                let handed = s.hand_over(&mut st);
+                if !handed.is_empty() {
+                    followed.extend(handed.iter().map(|h| h.1).filter(|&c| c != world::people::NONE));
+                    let texts: Vec<String> = handed.into_iter().map(|h| h.0).collect();
+                    let also = lk(&s.desk).handed(st.year, &texts);
+                    why = why.or(also);
+                }
                 if let Some(why) = why { lk(&s.desk).stopped_for = Some(why); s.stop.store(true, Ordering::SeqCst); }
                 let y = st.year;
                 s.year_now.store(y, Ordering::SeqCst);
@@ -684,7 +817,9 @@ impl Session {
                     desk.digest = Some(crate::news::Digest::of(&ev[first.min(ev.len())..], start, end, Some(before), &st, t0.elapsed().as_secs_f64(), why, false));
                     desk.fresh = true;
                 }
-                *lk(&s.message) = Some(format!("Year {end}. The books and the map are written ({:.1} s).", t0.elapsed().as_secs_f64()));
+                if !s.books_stale.load(Ordering::SeqCst) {
+                    *lk(&s.message) = Some(format!("Year {end}. The books and the map are written ({:.1} s).", t0.elapsed().as_secs_f64()));
+                }
             }
             s.watching.store(false, Ordering::SeqCst);
             s.running.store(false, Ordering::SeqCst);
@@ -696,12 +831,23 @@ impl Session {
         }
     }
 
-    /// The books, the latest map and the tracked lives.
+    /// The books, the latest map and the tracked lives. A panic while writing them is caught: the years that ran stay
+    /// run and recorded, `running` is still cleared, and the message says the books were not written.
     pub fn write_books(&self) {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.write_books_now())).is_err() {
+            let why = lk(&LAST_PANIC).take().unwrap_or_else(|| "unknown failure".into());
+            let text = format!("The books could not be written ({why}). The world and its record are safe; the books are written again after the next years.");
+            eprintln!("{text}");
+            *lk(&self.message) = Some(text);
+            self.books_stale.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn write_books_now(&self) {
         let st = lk(&self.world);
         let _ = crate::map::write_png(&st, &self.dir.join("maps").join("latest.png"), self.seed());
         let _ = crate::books::write_all(&st, &self.dir, self.seed());
-        let _ = crate::stats::write_metrics(&st, &self.dir, self.seed());
+        let _ = crate::stats::write_metrics(&st, &self.dir, self.seed(), self.nudge());
         let _ = self.write_tracked(&st);
         self.books_stale.store(false, Ordering::SeqCst);
     }
@@ -713,6 +859,12 @@ impl Session {
             for (y, cat, t) in &c.journal { out += &format!("- **{y}** [{cat}] {t}\n"); }
             out += "\n";
         }
+        // the houses followed: the letters of each succession, in order (a world that follows none writes nothing here)
+        for f in self.follows() {
+            out += &format!("## {} (followed since year {})\n\n", crate::news::house_name(st, f.house), f.since);
+            for (_, y, t) in &f.heads { out += &format!("- **{y}** {t}\n"); }
+            out += "\n";
+        }
         fs::write(self.dir.join("tracked.md"), out)
     }
 
@@ -721,9 +873,22 @@ impl Session {
         if self.running.load(Ordering::SeqCst) { return Err("wait for the years to finish".into()); }
         if self.broken.load(Ordering::SeqCst) { return Err("this world broke during a year; reopen it first".into()); }
         let mut st = lk(&self.world);
-        let out = st.god_act(act, &args);
+        // A panic inside an act would end the interface: the world is left as the act broke it, so it is marked broken
+        // and the act is not recorded, and reopening replays the world to just before it.
+        let Ok(out) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| st.god_act(act, &args))) else {
+            drop(st);
+            self.broken.store(true, Ordering::SeqCst);
+            let why = lk(&LAST_PANIC).take().unwrap_or_else(|| "unknown failure".into());
+            let text = format!("The act ({act}) broke the world ({why}). It is not in the record; reopening the world replays it to just before the act.");
+            eprintln!("{text}");
+            *lk(&self.message) = Some(text.clone());
+            return Err(text);
+        };
         // Recorded whether or not it worked: an act can change the world before it fails, and the replay must match.
         self.record(json!(["god", act, Value::Object(args)]));
+        // a head struck down by the gods hands the house on now, not when the next year turns
+        let handed = self.hand_over(&mut st);
+        if !handed.is_empty() { let texts: Vec<String> = handed.into_iter().map(|h| h.0).collect(); lk(&self.desk).handed(st.year, &texts); }
         self.flush(&st);
         drop(st);
         self.save();
@@ -751,6 +916,18 @@ impl Drop for Session {
         if self.books_stale.load(Ordering::SeqCst) { self.write_books(); }
         self.settle();
     }
+}
+
+/// Add an entry to a record: a run of years joins a run just before it, anything else is an entry of its own.
+fn push_op(m: &mut Value, op: Value) {
+    if !m["ops"].is_array() { m["ops"] = json!([]); }
+    let Some(ops) = m["ops"].as_array_mut() else { return };
+    if op[0] == "step" {
+        if let Some(last) = ops.last_mut() {
+            if last[0] == "step" { let n = last[1].as_i64().unwrap_or(0) + op[1].as_i64().unwrap_or(0); last[1] = json!(n); return; }
+        }
+    }
+    ops.push(op);
 }
 
 /// An entry's kind is the one its teller gave it (`State::say`). Only an entry told as "misc" is read for its words.
@@ -1295,6 +1472,110 @@ mod tests {
         assert_eq!(print(&lk(&r.world)), straight, "the world opened year by year differs");
         assert!(lk(&r.desk).digest.as_ref().is_some_and(|d| d.again && (d.from, d.to) == (0, 25)), "no digest of the last run");
         drop(r);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A followed house hands its tracking on: following it is a `track` act in the record, a head struck down by
+    /// the gods hands on at once and one who dies in the years hands on at the end of that year, each with a letter
+    /// and an act in the record. The world opened again by replaying the whole record is the same world, byte for
+    /// byte, tracking the same head; and unfollowing ends the tracking the house began, also in the record.
+    #[test]
+    fn a_followed_house_hands_on_to_its_heir_and_replays_the_same() {
+        use crate::news::Follow;
+        use world::people::NONE;
+        let dir = scratch("house");
+        let s = Session::create(&dir, "house", 8, 96, 54).unwrap();
+        s.advance(30, false);
+        wait(&s);
+        // the house with the most living members, so a death leaves someone to hand on to
+        let h = { let st = lk(&s.world);
+                  st.houses.ids().max_by_key(|&h| (st.living.iter().filter(|&&c| st.chars[c].alive && st.chars[c].house == h).count(), std::cmp::Reverse(h))).unwrap() };
+        let last_op = |s: &Session| lk(&s.meta)["ops"].as_array().and_then(|o| o.last().cloned()).unwrap();
+        let said = s.follow_house(h, true).unwrap();
+        assert!(said.starts_with("You follow ") && said.contains("heads it"), "{said}");
+        let head = s.follows()[0].head;
+        assert!(head != NONE && lk(&s.world).chars[head].tracked, "following a house did not track its head");
+        assert_eq!(last_op(&s), json!(["god", "track", {"c": head, "on": true, "house": h}]), "following the house is not in the record");
+        assert_eq!(meta_of(&dir)["houses"][0]["house"], json!(h), "the house followed is not kept with the world");
+        assert!(s.follow_house(h, true).is_err(), "a house was followed twice");
+        // struck down: the heir is tracked at once, with a letter on the desk
+        let a = serde_json::Map::from_iter([("c".to_string(), json!(head))]);
+        s.god("strike_down", a).unwrap();
+        let f: Follow = s.follows()[0].clone();
+        assert_eq!(f.heads.len(), 2, "no hand-over after the head was struck down: {f:?}");
+        let heir = f.head;
+        assert!(heir != NONE && heir != head && lk(&s.world).chars[heir].tracked, "the heir is not tracked");
+        assert!(f.heads[1].2.contains("was struck down by the gods") && f.heads[1].2.contains("heads the house now"), "{}", f.heads[1].2);
+        assert!(lk(&s.desk).letters.iter().any(|l| l.text == f.heads[1].2), "the succession letter is not on the desk");
+        assert_eq!(last_op(&s), json!(["god", "track", {"c": heir, "on": true, "house": h}]), "the hand-over is not in the record");
+        // years run until the house has changed heads by itself, or a century (a run stops at each followed death)
+        while s.follows()[0].heads.len() < 3 && s.year_now.load(Ordering::SeqCst) < 130 { s.advance(100, false); wait(&s); }
+        let f = s.follows()[0].clone();
+        let ops = lk(&s.meta)["ops"].as_array().cloned().unwrap();
+        let acts = ops.iter().filter(|o| o[1] == "track" && o[2]["house"] == json!(h)).count();
+        assert_eq!(acts, f.heads.iter().filter(|x| x.0 != NONE && x.0 != head).count() + 1, "a hand-over without its act, or an act without its hand-over: {ops:?}");
+        if f.head != NONE { assert!(lk(&s.world).chars[f.head].tracked, "the house's head now is not tracked"); }
+        eprintln!("{}", f.heads.iter().map(|x| format!("{}  {}", x.1, x.2)).collect::<Vec<_>>().join("\n"));
+        let played = whole(&s);
+        drop(s);
+        // the snapshot is the record's world, and so is the whole record replayed from the seed
+        assert!(verify(&dir).is_ok(), "{:?}", verify(&dir));
+        fs::remove_file(dir.join(SNAPSHOT)).unwrap();
+        let r = Session::load(&dir).unwrap();
+        assert!(opened(&r).starts_with("Replayed its record"), "{}", opened(&r));
+        assert!(whole(&r) == played, "the replayed world differs from the one played");
+        assert_eq!(r.follows(), vec![f.clone()], "the house followed did not come back with the world");
+        if f.head != NONE { assert!(lk(&r.world).chars[f.head].tracked, "the replayed world does not track the head"); }
+        // unfollowed: the tracking the house began ends, in the record; a second unfollow is refused
+        let n = lk(&r.meta)["ops"].as_array().map(|o| o.len()).unwrap();
+        let said = r.follow_house(h, false).unwrap();
+        assert!(said.starts_with("You no longer follow "), "{said}");
+        assert!(r.follows().is_empty() && r.follow_house(h, false).is_err());
+        if f.head != NONE && f.brought {
+            assert_eq!(last_op(&r), json!(["god", "track", {"c": f.head, "on": false, "house": h}]), "unfollowing is not in the record");
+            assert!(!lk(&r.world).chars[f.head].tracked);
+        } else { assert_eq!(lk(&r.meta)["ops"].as_array().map(|o| o.len()).unwrap(), n); }
+        drop(r);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Who heads a house: a crowned member first, the head while they live, then their heir, then the eldest; no one
+    /// when none is left living. Following a house with no one living is refused, not recorded.
+    #[test]
+    fn the_head_of_a_house_is_its_crowned_or_its_heir_or_its_eldest() {
+        use crate::news::head_of;
+        use world::people::NONE;
+        let (seed, init) = world::engine::seed_state(3);
+        let mut st = State::new_world(96, 54, seed, init);
+        st.run_years(40);
+        let k = (0..st.realms.len()).find(|&k| !st.realms[k].extinct && st.realms[k].ruler != NONE && st.chars[st.realms[k].ruler].house != NONE).unwrap();
+        let (ruler, h) = (st.realms[k].ruler, st.chars[st.realms[k].ruler].house);
+        // of its blood on thrones, the one who has reigned longest heads it, and a crowned head keeps it
+        let crowned: Vec<usize> = st.realms.iter().filter(|r| !r.extinct && st.chars.get(r.ruler).is_some_and(|c| c.alive && c.house == h)).map(|r| r.ruler).collect();
+        let first = *crowned.iter().min_by_key(|&&c| (st.chars[c].ruled.map(|r| r.1).unwrap_or(i64::MAX), c)).unwrap();
+        assert_eq!(head_of(&st, h, NONE), first, "a house on a throne is not headed by the one who has sat on one longest");
+        assert_eq!(head_of(&st, h, ruler), ruler, "a crowned head was passed over for another crowned kinsman");
+        let uncrowned = st.living.iter().copied().filter(|&c| st.chars[c].alive && st.chars[c].house == h && !crowned.contains(&c)).min_by_key(|&c| (st.chars[c].born, c));
+        if let Some(e) = uncrowned { assert_eq!(head_of(&st, h, e), first, "a crowned kinsman did not take the house from its head"); }
+        // a house none of whose blood rules: the head stays while alive, and the eldest heads it first
+        if let Some(q) = st.houses.ids().find(|&q| !st.realms.iter().any(|r| !r.extinct && st.chars.get(r.ruler).is_some_and(|c| c.house == q))
+                                                && st.living.iter().filter(|&&c| st.chars[c].alive && st.chars[c].house == q).count() >= 2) {
+            let members: Vec<usize> = st.living.iter().copied().filter(|&c| st.chars[c].alive && st.chars[c].house == q).collect();
+            let eldest = *members.iter().min_by_key(|&&c| (st.chars[c].born, c)).unwrap();
+            assert_eq!(head_of(&st, q, NONE), eldest);
+            let other = *members.iter().find(|&&c| c != eldest).unwrap();
+            assert_eq!(head_of(&st, q, other), other, "a living head was passed over with no throne in it");
+        }
+        // with every member dead, no one heads it
+        for c in st.living.clone() { if st.chars[c].house == h { st.kill(c, "died in a test".into()); } }
+        assert_eq!(head_of(&st, h, ruler), NONE);
+        let dir = scratch("nohead");
+        let s = Session::create(&dir, "nohead", 3, 96, 54).unwrap();
+        *lk(&s.world) = st;
+        let n = lk(&s.meta)["ops"].as_array().map(|o| o.len()).unwrap();
+        assert!(s.follow_house(h, true).unwrap_err().contains("left living"));
+        assert!(s.follows().is_empty() && lk(&s.meta)["ops"].as_array().map(|o| o.len()).unwrap() == n, "a refused follow was recorded");
+        drop(s);
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -2,8 +2,10 @@
 //!
 //!     ageforge                                   the game
 //!     ageforge run --years 1000 --seed 7 --dir D  run without the interface (resumes the world in D if there is one;
-//!                                                --fresh starts it again, and only a folder holding a world is cleared)
+//!                                                --fresh starts it again, and only a folder holding a world is cleared;
+//!                                                --nudge N founds it under a harmless nudge, kept in its record)
 //!     ageforge stats A B                         compare two folders of worlds seed by seed, from their metrics.json
+//!     ageforge stats --spread BASE CAND          judge a change against the spread of the baseline's nudged worlds
 //!     ageforge verify --dir D                    check a world's snapshot against its record (replays the record)
 
 mod books;
@@ -42,7 +44,7 @@ fn main() {
         Some("run") => batch(&args),
         Some("stats") => stats(&args),
         Some("verify") => verify(&args),
-        Some("--help") | Some("-h") => { println!("ageforge                  play\nageforge run --years N --seed S --dir D [--fresh] [--width W --height H]\nageforge stats A B        compare two folders of worlds, seed by seed (B over A)\nageforge verify --dir D   check a world's snapshot against its record, by replaying the record"); Ok(()) }
+        Some("--help") | Some("-h") => { println!("ageforge                  play\nageforge run --years N --seed S --dir D [--fresh] [--width W --height H] [--nudge N]\nageforge stats A B        compare two folders of worlds, seed by seed (B over A)\nageforge stats --spread BASE CAND\n                          judge CAND against the spread of BASE's plain and nudged worlds\nageforge verify --dir D   check a world's snapshot against its record, by replaying the record"); Ok(()) }
         None => {
             use std::io::IsTerminal;
             if std::io::stdout().is_terminal() && std::io::stdin().is_terminal() { ui::run() } else {
@@ -68,12 +70,17 @@ fn verify(args: &[String]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Two sets of worlds compared seed by seed (`stats::compare`): A is the set before a change, B the set after.
+/// Two sets of worlds compared seed by seed (`stats::compare`): A is the set before a change, B the set after. With
+/// `--spread`, the candidate's medians against the spread of the baseline's plain and nudged worlds (`stats::spread`).
 fn stats(args: &[String]) -> std::io::Result<()> {
-    let (Some(a), Some(b)) = (args.get(2), args.get(3)) else {
-        return Err(std::io::Error::other("ageforge stats A B: two folders of worlds, each world grown by `ageforge run`"));
+    let spread = args.get(2).is_some_and(|a| a == "--spread");
+    let at = if spread { 3 } else { 2 };
+    let (Some(a), Some(b), None) = (args.get(at), args.get(at + 1), args.get(at + 2)) else {
+        return Err(std::io::Error::other(if spread { "ageforge stats --spread BASE CAND: two folders of worlds, each holding its plain worlds and its nudged ones (ageforge run --nudge 1, --nudge 2)" }
+                                          else { "ageforge stats A B: two folders of worlds, each world grown by `ageforge run`" }));
     };
-    let text = stats::compare(&PathBuf::from(a), &PathBuf::from(b)).map_err(std::io::Error::other)?;
+    let (a, b) = (PathBuf::from(a), PathBuf::from(b));
+    let text = if spread { stats::spread(&a, &b) } else { stats::compare(&a, &b) }.map_err(std::io::Error::other)?;
     say!("{}", text.trim_end());
     Ok(())
 }
@@ -86,6 +93,7 @@ fn batch(args: &[String]) -> std::io::Result<()> {
     let height: usize = num(args, "--height", 270, 0)?;
     let dir = PathBuf::from(arg(args, "--dir").unwrap_or_else(|| "realm_run".into()));
     let fresh = args.iter().any(|a| a == "--fresh");
+    let nudge: Option<u64> = if args.iter().any(|a| a == "--nudge") { Some(num(args, "--nudge", 0, 0)?) } else { None };
     if !(16..=4096).contains(&width) || !(16..=4096).contains(&height) {
         return Err(std::io::Error::other(format!("a world is between 16 and 4096 cells a side, not {width} x {height}")));
     }
@@ -98,6 +106,16 @@ fn batch(args: &[String]) -> std::io::Result<()> {
             "{} has a meta.json this game cannot read as a world (damaged, or another program's); nothing was changed. \
              Move it aside, or choose a new folder", dir.display())));
     }
+    if is_world && !fresh {
+        // the nudge is part of the world's founding: a world is not re-founded under another one by resuming it
+        let had = std::fs::read_to_string(dir.join("meta.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .map(|m| session::nudge_of(&m)).transpose().map_err(std::io::Error::other)?.unwrap_or(0);
+        if let Some(n) = nudge.filter(|&n| n != had) {
+            return Err(std::io::Error::other(format!(
+                "{} holds a world founded under nudge {had}, and a nudge is given only when a world is founded: --nudge {n} with --fresh \
+                 starts it again under that nudge; nothing was changed", dir.display())));
+        }
+    }
     let s = if is_world && !fresh {
         let s = session::Session::load(&dir).map_err(std::io::Error::other)?;
         say!("resumed at year {}: {}", s.year_now.load(Ordering::SeqCst), session::lk(&s.opened));
@@ -105,14 +123,16 @@ fn batch(args: &[String]) -> std::io::Result<()> {
     } else {
         // Only a folder that holds a world is ever cleared, and only when --fresh asks for it. Anything else that
         // is already there and not empty is left alone.
-        if is_world {
-            session::clear_world_dir(&dir)?;
-        } else if std::fs::read_dir(&dir).map(|mut d| d.next().is_some()).unwrap_or(false) {
+        if !is_world && std::fs::read_dir(&dir).map(|mut d| d.next().is_some()).unwrap_or(false) {
             return Err(std::io::Error::other(format!(
                 "{} is not empty and holds no world (no meta.json); choose a new folder", dir.display())));
         }
         let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "world".into());
-        session::Session::create(&dir, &name, seed, width, height)?
+        // founded before the old world is cleared: a seed or a nudge that cannot be founded leaves it as it was
+        let (meta, st) = session::Session::founding(&name, seed, width, height, nudge.unwrap_or(0))
+            .map_err(|e| std::io::Error::other(if is_world { format!("{e}; the world in {} was left as it was", dir.display()) } else { e }))?;
+        if is_world { session::clear_world_dir(&dir)?; }
+        session::Session::create_from(&dir, meta, st)?
     };
     let t0 = std::time::Instant::now();
     s.advance(years, false);

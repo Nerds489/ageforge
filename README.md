@@ -72,7 +72,9 @@ its people can spare.
   to the cheapest seller it has heard of, as far as eight links away, and wars, sieges, blockades, pirates and
   tolls stand in the way. Trade pays what it moved: a town gains from what it sold and bought, its market is as
   busy as the goods that pass through it, merchants live on the dealers' share of those goods, ports on the
-  carriage their ships earn, and crowns on the tolls at their gates. Prices do not yet feed or arm anyone.
+  carriage their ships earn, and crowns on the tolls at their gates. What is bought is used: grain bought eases a
+  famine, iron, horses, mana crystals and timber bought arm a realm that has none of its own, and comforts and building
+  materials lift the towns they reach.
 - **Rule:** rulers manage all of it through stewards, buildings, court officers and poor relief, and a realm that is
   badly run pays for it.
 
@@ -182,10 +184,32 @@ starts there too, with "Last time: years A to B".
 | `↑` `↓`, `PgUp` `PgDn`, `Home` `End` | move the cursor line in a table or log |
 | `Enter` | press a button, or open the page of whatever the cursor line names |
 | `Esc` or `Backspace` | on a page, go back the way you came |
+| `/` (`Ctrl+f` anywhere, even in a search box) | find any person, house, town or realm by name |
+| `f` | on a house's page, follow the house; on a person's page, follow the life; on the **Tracked** tab, the row picked. `f` again stops following |
 | `g` (`Ctrl+g` on Chronicle and People) | god mode |
 | `Ctrl+q` | quit |
 
 A mouse works too. Click a row to put the cursor on it, and click it again to open it.
+
+### The map
+
+The **Map** tab fills its pane at any window size. Seats are named on the map where their names fit, and under it a
+line tells what is under the cursor: the land and what it is, the realm that holds it, what `Enter` opens, the nearest
+town and how far it is when `Enter` opens something else, and the row and column (the Wars tab gives a host's place
+the same way). Below that, a
+legend of realm colours lists the realms holding the most land first; click one to open its page.
+
+| Key | Does |
+|---|---|
+| `↑` `↓`, or a click on the map | take the map: from then on the arrows move the cursor |
+| `←` `↑` `↓` `→` | move the cursor a cell (`Shift` with an arrow: eight) |
+| `PgUp` `PgDn`, `Home` `End` | half the map up or down, to the left or right edge |
+| `Enter`, or a click on the cursor | open the town there or next to it; on open land, the realm that holds it |
+| a click on a seat's name | put the cursor on that seat; a second click opens it, even where another seat shares its cell |
+| `Esc` or `Tab` | let go of the map: `←` `→` change tab again. While years run, `Esc` stops them and `Tab` lets go |
+
+Until you take the map, `←` and `→` change tab there as everywhere else. Looking at the map changes nothing in the
+world.
 
 ### Tabs
 
@@ -198,8 +222,8 @@ A mouse works too. Click a row to put the cursor on it, and click it again to op
 | **Guild** | heroes, their ranks and their deeds |
 | **Wars** | wars and battles, past and present |
 | **People** | anyone, living or dead, with **Track**, **Untrack** and **Edit (god)** |
-| **Tracked** | the life story of everyone you track |
-| **Map** | the world, its realms and its towns |
+| **Tracked** | everything you follow: houses and lives on the left, the story of the one picked on the right |
+| **Map** | the world, its realms and their seats; a cursor opens any town or realm on it |
 | **Books** | the books the world has written about itself (see below) |
 | **Minds** | each guild, ruling house and people: what it sees, what it leans towards and why, what it has learnt |
 | **Trade** | every good's price, where it is cheapest and dearest, the busiest lanes, and what each realm sells, buys and lacks |
@@ -213,6 +237,28 @@ A town's page has a **MARKET** section and a realm's a **TRADE** section.
 Every realm, house, town and person has a page, built from what the world holds: rulers and reigns, members, towns,
 wars, allies, kin, and the chronicle lines that name them. Names on a page link to their own pages, and a crumb trail
 shows the way you came. `Enter` on a line that names several opens a short list to choose from.
+
+### Following a house
+
+A life ends in fifty years or so; a house lasts five hundred. Press `f` on a house's page to follow it. Its head is
+tracked: a living member who holds a throne, else the eldest of its blood. When the head dies, leaves the house, or a
+kinsman takes a throne, the tracking passes to the next head (their heir of the house, else its eldest) and a letter
+says so, on the news desk and in the house's saga. With "someone I follow" ticked, a run stops there.
+
+The **Tracked** tab lists the houses you follow first, then the lives you follow. For a house, the right side holds its
+saga: the reigns of its blood, oldest first, then each head you followed, the letter that brought them in, and their
+life as it was told while you followed it. `Enter` on a row opens its page. `f` stops following. A house stops following
+its head when you stop following the house, unless you followed that person yourself.
+
+Every hand-over is written into the world's record as a tracking act, so a reopened world tracks the same people, line
+by line. A house whose last member dies stays on the list, with "the line has ended".
+
+### Finding anything
+
+Press `/` (or `Ctrl+f`) from any tab or page and type any part of a name. The finder looks through every realm, house
+and town, and every person living or worth a page. Each find says what it is, with one fact to tell namesakes apart,
+for example `Inggerd I  (person: Dwarves, born -52, of Dwarves of Barhold; rules the Chiefdom of Barhold)`. `↑` `↓` choose, `Enter` opens
+the page, and `Esc` closes the finder.
 
 ### Searching and travelling the chronicle
 
@@ -340,6 +386,7 @@ target/release/ageforge run --years 1000 --seed 7 --dir my-world
 | `--width W`, `--height H` | 480 x 270 | map size, 16 to 4096 each way |
 | `--dir D` | `realm_run` | the world's folder |
 | `--fresh` | off | start the world in `D` again |
+| `--nudge N` | 0 | found the world with one town a part in a billion larger or smaller (see below) |
 
 - **Resuming:** run again on the same `--dir` and the world picks up where it left off.
 - **`--fresh`:** clears only a folder that holds a world, and then only the world's own files. A folder that holds
@@ -350,16 +397,83 @@ target/release/ageforge run --years 1000 --seed 7 --dir my-world
 Two more commands:
 
 ```sh
-ageforge stats A B        # compare two folders of worlds, paired by seed (B against A)
-ageforge verify --dir D   # open a world from its snapshot and by replaying its record, and compare every byte
+ageforge stats A B                 # compare two folders of worlds, paired by seed (B against A)
+ageforge stats --spread BASE CAND  # judge a change against the drift of the baseline's nudged worlds
+ageforge verify --dir D            # open a world from its snapshot and by replaying its record, and compare every byte
 ```
 
-`stats` prints for each measure:
-- the geometric-mean ratio and its range;
-- the totals;
-- how many seeds went up, went down or stayed the same.
+### Judging a change to the rules
 
-It is the tool for judging a change to the rules: grow the same seeds before and after, then compare.
+Every world writes `metrics.json` beside its books: its key numbers, its calibration bands (growth, food per head,
+clergy, people in large towns, the demographic rates and the rest of `calibration.md`, by short key), its counts of
+chronicle events, and what identifies it (seed, size, year, nudge).
+
+**Nudges.** A world drifts by chance alone: found the same seed with one town a part in a billion larger and after a
+few decades it is another world. `--nudge N` founds the world that way, straight after it is made: nudge 1 gives
+the first town one part in a billion more people, nudge 2 the second town one part in a billion fewer (nudge N
+names town N - 1, up for odd N, down for even). It draws nothing. The nudge is kept in `meta.json` and applied again
+on every replay, so `ageforge verify` passes on a nudged world. It is given when a world is founded and at no other
+time: resuming a world with another nudge is refused, and `--fresh` starts it again under the new one.
+
+A nudge acts on a continuous number, and until that difference reaches a draw the nudged world tells exactly the
+plain world's events. That can take a long time on a small or short world: at 240 x 135 over 100 years, nudge 1
+parted from the plain world in none of four seeds and nudge 2 in three. A world that has not parted adds nothing to
+the spread, so the spread report counts, for each nudge, the worlds that told other events than their plain twin,
+and warns when some have not.
+
+**The usual measurement:** twelve seeds at 480 x 270 for 300 years, plain and under nudges 1 and 2, for the
+baseline build and for the candidate. Run at most two worlds at a time on a shared machine:
+
+```sh
+for n in 0 1 2; do for s in $(seq 1 12); do
+  echo "$s $n"
+done; done | xargs -P 2 -L 1 sh -c \
+  'timeout 3600 ageforge run --years 300 --seed $0 --nudge $1 --dir base/n$1/s$0 > /dev/null'
+# the same with the candidate's build into cand/
+ageforge stats --spread base cand
+```
+
+A set is every `metrics.json` in the folder, one or two levels down, so any layout will do; the nudge is read from
+each file. Worlds of other sizes or years in the same folders (seeds 1 and 2 at 1,000 years, say) are reported in a
+section of their own.
+
+`stats --spread` prints, for each measure and each size and year:
+- the median of each baseline nudge (`base n0`, `base n1`, `base n2`), and the spread they make, from the lowest to
+  the highest;
+- the median of each candidate nudge;
+- **seeds**: how many seeds those medians are over. Only seeds that every nudge of both sets holds, with this
+  measure, are counted. Seeds differ far more than nudges do, so a median over a seed one column lacks would read
+  as a move. The report names any seed left out;
+- **moved**: `above` when every candidate median lies above the spread, `below` when every one lies below it;
+- each candidate world against its baseline twin (same seed, size, year and nudge): the mean change (**on**, below),
+  its 95% interval and "higher in n of N";
+- last, `no measure moved`, or the measures that did.
+
+Chance alone flags some measures. With three baseline and three candidate medians of the same rules, the candidate's
+all land on one side of the baseline's for 1 measure in 10, so among a hundred measures about ten are flagged with
+nothing changed. The report prints that rate for each size and year. Read a flag together with its paired interval,
+or grow more nudges a side: four and four make it 1 in 35, five and five 1 in 126.
+
+`stats A B` pairs every world in A with its twin in B and prints for each measure:
+- the mean change, its 95% interval and its range, and `up` or `down` when the whole interval lies above or below
+  no change;
+- the totals;
+- in how many worlds B is higher, lower or the same.
+
+**What is compared (on).** The mean change can be one of three things:
+- `x`: the geometric mean of B over A, where every world has a number above nought;
+- `x+1`: the same of one more than each, where some world has none of the measure. A count that fell to nought has
+  fallen, and leaving that pair out would hide it;
+- `b-a`: the mean of B less A, where a measure can fall below nought (growth), so a ratio would say nothing.
+
+A kind of event a world never told counts as nought of it. Any other measure a world lacks, such as a band with no
+value yet or a number newer than its rules, leaves that pair out.
+
+**How the interval is drawn.** The interval is a bootstrap that resamples seeds: a seed's plain and nudged worlds
+are drawn together, 4,000 times, and the 2.5% and 97.5% points of the resampled means are taken. A nudged world is
+not another seed, and a nudge that never parted is the same world again. Counting it as one would narrow the
+interval. It draws from a generator of its own with a fixed seed, never from a world's, so the same folders always
+give the same report. With fewer than eight seeds it is too narrow, and the report says so.
 
 ---
 
@@ -413,7 +527,7 @@ The tests check that:
 **Changing the rules.** A change to what the world does raises `RULES_VERSION` in `core/src/lib.rs`, then re-stores
 the golden fingerprint in `core/tests/world.rs` and the books in `game/tests/cli.rs`. Each failing test prints the
 value to store. Read the changed books before storing them. Judge the change on at least twelve paired seeds with
-`ageforge stats`.
+`ageforge stats --spread`.
 
 ### CI
 
