@@ -25,7 +25,7 @@ pub const WARES_MOOD: f64 = 4.0;
 /// who die of it, and how far going without them raises it (rules 15). Who catches it, and where it spreads, is not
 /// theirs to change.
 pub const HERBS_CURE: f64 = 0.2;
-/// A sickness goes where people and goods go (rules 17): along the roads the markets used and the sea legs their
+/// A sickness goes where people and goods go (rules 18): along the roads the markets used and the sea legs their
 /// ships sailed that year, as well as between near neighbours on a road (`trade::Ways`). A way's busyness is
 /// `loads / (loads + half)`, a half at `ROAD_HALF` loads of bulk 1 a year on a road (about the median of the roads
 /// trade uses) and at `SEA_HALF` on a sea leg (a ship's hold, where the median leg carries well under one). At its
