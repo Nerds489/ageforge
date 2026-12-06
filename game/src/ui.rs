@@ -62,7 +62,11 @@ fn parts(r: Rect, n: usize) -> Vec<Rect> {
 
 fn notify(t: &mut Vec<Toast>, text: impl Into<String>, error: bool) { t.push(Toast { text: text.into(), error, at: Instant::now() }); }
 
-enum Modal { None, NewWorld, Confirm, God, Edit(usize), Pick(Vec<Ref>), News }
+enum Modal { None, NewWorld, Confirm, God, Edit(usize), Pick(Vec<Ref>), News, Find }
+
+/// A row of the Tracked tab: a house followed, or a life.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kept { House(usize), Life(usize) }
 
 /// A world being opened on a thread of its own: the screen shows how far its replay has come, and Esc calls it off.
 struct Job { handle: std::thread::JoinHandle<Result<Arc<Session>, String>>, progress: Arc<Opening>, name: String, started: Instant }
@@ -103,6 +107,10 @@ struct App {
     here: std::collections::HashMap<&'static str, Vec<usize>>,
     /// The control that had the focus when the first page was opened; Esc on the last page hands it back.
     back_focus: String,
+    /// The finder (`/`): everything it looks through, gathered when it opened, and what the query finds (and how many
+    /// in all, when there are more than are shown).
+    finder: Option<pages::Finder>,
+    found: (Vec<(Ref, String)>, usize),
 }
 
 #[derive(Default)]
@@ -120,6 +128,9 @@ struct Views {
     hall: Vec<String>,
     wars: Vec<String>,
     people: Vec<(usize, String)>,
+    /// The Tracked tab: its list (houses followed, then lives), the row whose story is shown, and that story.
+    tracked_rows: Vec<(Kept, String)>,
+    tracked_pick: Option<Kept>,
     tracked: Vec<Line<'static>>,
     sheet: (usize, String),
     map: Vec<Line<'static>>,
@@ -201,7 +212,8 @@ impl App {
     fn new() -> App {
         let mut app = App { ui: Ui::default(), toasts: vec![], modal: Modal::None, mui: Ui::default(), worlds: list_worlds(), opening: None, s: None, tab: 0,
                             acts: 0, views: Views { built: [-1; TABS.len()], ..Default::default() }, run_started: None, god_scroll: 0, dice: god::Dice::new(), quit: false,
-                            small: false, trail: vec![], page: None, names: None, names_at: None, doors: vec![], here: Default::default(), back_focus: String::new() };
+                            small: false, trail: vec![], page: None, names: None, names_at: None, doors: vec![], here: Default::default(), back_focus: String::new(),
+                            finder: None, found: (vec![], 0) };
         app.ui.cursor.insert("worlds".into(), 0);
         app
     }
@@ -226,7 +238,7 @@ impl App {
         (self.trail, self.page, self.names) = (vec![], None, None);
         // every table has a row cursor, so Enter opens the page of what the row names; the logs and the books are
         // readers, which make their own cursor when first drawn
-        for id in ["realms", "people-list", "books", "ledger", "econ", "classes", "rich", "parties", "quests", "tgoods", "tlanes", "trealms"] { self.ui.cursor.insert(id.into(), 0); }
+        for id in ["realms", "people-list", "tracked-list", "books", "ledger", "econ", "classes", "rich", "parties", "quests", "tgoods", "tlanes", "trealms"] { self.ui.cursor.insert(id.into(), 0); }
         self.ui.selects.insert("trade-good".into(), Select::new("all goods", std::iter::once(("all goods".to_string(), json!(-1), String::new()))
             .chain(world::goods::GOODS.iter().enumerate().map(|(g, d)| (d.name.to_string(), json!(g), d.class.name().to_string()))).collect()).first());
         self.ui.selects.insert("chron-cat".into(), Select::new("all kinds", std::iter::once(("all kinds".to_string(), json!("all"), String::new())).chain(CATEGORIES.iter().map(|c| (c.to_string(), json!(c), String::new()))).collect()).first());
@@ -278,6 +290,17 @@ impl App {
                     return;
                 }
             }
+            if let Modal::Find = self.modal {
+                // the arrows walk the results and Enter opens one while the box keeps the keys typed
+                let step = match k.code { KeyCode::Up => -1, KeyCode::Down => 1, KeyCode::PageUp => -10, KeyCode::PageDown => 10, _ => 0 };
+                if step != 0 {
+                    let last = self.found.0.len().saturating_sub(1) as i64;
+                    self.mui.cursor.insert("found".into(), (self.mui.cursor_of("found") as i64 + step).clamp(0, last) as usize);
+                    return;
+                }
+                if k.code == KeyCode::Enter { self.find_open(); return; }
+                if matches!(k.code, KeyCode::Char(_) | KeyCode::Backspace) { self.mui.focus = "in:find".into(); }
+            }
             let act = self.mui.key(k);
             self.modal_act(act);
             return;
@@ -297,6 +320,8 @@ impl App {
         if k.code == KeyCode::Char('g') && ctrl { self.press("god"); return; }
         // the news desk and what stops time: Ctrl+l and Ctrl+n anywhere, plain l and n where letters are not typed
         if ctrl && self.ui.open.is_none() && matches!(k.code, KeyCode::Char('l' | 'n')) { self.open_news(k.code == KeyCode::Char('n')); return; }
+        // the finder: Ctrl+f anywhere, even while typing in a box; / where letters are not typed
+        if ctrl && self.ui.open.is_none() && k.code == KeyCode::Char('f') { self.open_find(); return; }
         // On the two tabs with a search box, a letter typed anywhere goes into the box. A name begun while the list had
         // the focus used to fire whatever its letters and digits were bound to (g opened god mode, 5 ran a century).
         if self.ui.open.is_none() && !ctrl && !self.ui.focus.starts_with("in:") && self.trail.is_empty() {
@@ -313,6 +338,9 @@ impl App {
                 KeyCode::Char(c @ ('-' | '=' | '+')) => { self.set_pace(if c == '-' { 1 } else { -1 }); return; }
                 KeyCode::Char('l') => { self.open_news(false); return; }
                 KeyCode::Char('n') => { self.open_news(true); return; }
+                KeyCode::Char('/') => { self.open_find(); return; }
+                // follow: the house or the person whose page is open, or the row picked on the Tracked tab
+                KeyCode::Char('f') if !self.trail.is_empty() || self.tab == 7 => { self.follow_here(); return; }
                 // Space watches (or stops the run), unless a button has the focus: there it presses the button
                 KeyCode::Char(' ') if !(self.ui.focus.starts_with("fwd") || matches!(self.ui.focus.as_str(), "stop" | "god" | "end" | "close" | "track" | "untrack" | "edit")) => { self.press("watch"); return; }
                 KeyCode::Left => { self.set_tab((self.tab + TABS.len() - 1) % TABS.len()); return; }
@@ -352,7 +380,7 @@ impl App {
         (self.trail, self.page) = (vec![], None);
         // Every tab hands the focus to its own first pane, never to a time button: Enter after an arrow key used to
         // run a hundred years on five of the eleven tabs.
-        self.ui.focus = match t { 0 => "realms", 1 => "chron", 2 => "ledger", 3 => "econ", 4 => "parties", 5 => "wars", 6 => "people-list", 7 => "tracked", 8 => "map", 9 => "books", 11 => "tgoods", _ => "minds" }.to_string();
+        self.ui.focus = match t { 0 => "realms", 1 => "chron", 2 => "ledger", 3 => "econ", 4 => "parties", 5 => "wars", 6 => "people-list", 7 => "tracked-list", 8 => "map", 9 => "books", 11 => "tgoods", _ => "minds" }.to_string();
     }
 
     fn home_act(&mut self, act: Act) {
@@ -506,6 +534,7 @@ impl App {
                     // doors: Enter (or a second click) on a row or a line opens the page of what it names
                     "realms" => { if let Some(k) = self.views.realms.get(self.ui.cursor_of("realms")).and_then(|r| r[0].parse().ok()) { self.open(Ref::Realm(k)); } }
                     "people-list" => { if let Some(c) = sel_char { self.open(Ref::Person(c)); } }
+                    "tracked-list" => { if let Some(to) = self.tracked_ref() { self.open(to); } }
                     "rich" => { if let Some(c) = self.views.rich.get(self.ui.cursor_of("rich")).and_then(|r| r.last()).and_then(|c| c.parse().ok()) { self.open(Ref::Person(c)); } }
                     "ledger" => { let c = self.realm_of_row(&self.views.ledger, "ledger"); self.open_from(c); }
                     "econ" => { let c = self.realm_of_row(&self.views.econ, "econ"); self.open_from(c); }
@@ -523,16 +552,68 @@ impl App {
             }
             Act::Changed(id) => {
                 if id == "in:people" { self.ui.cursor.insert("people-list".into(), 0); self.views.built[6] = -1; }
-                if id == "people-list" || id == "books" { self.views.built[self.tab] = -1; }
+                if id == "people-list" || id == "books" || id == "tracked-list" { self.views.built[self.tab] = -1; }
                 // another good: its towns and its lanes, from the top; the map marks it too
                 if id == "trade-good" { self.views.built[11] = -1; self.views.built[8] = -1; for t in ["tgoods", "tlanes"] { self.ui.cursor.insert(t.into(), 0); self.ui.tops.remove(t); } }
                 // a changed filter starts again at the newest entry; a year typed into the box sends the cursor there
                 if id == "chron-cat" || id == "chron-level" || id == "in:chron" { self.ui.cursor.remove("chron"); self.ui.tops.remove("chron"); }
                 if id == "in:chron" { if let (_, Some(y)) = chron_query(&self.ui.input("in:chron")) { self.views.chron_go = Some(Go::Year(y)); } }
             }
-            Act::Scrolled => { if matches!(self.ui.focus.as_str(), "people-list" | "books") { self.views.built[self.tab] = -1; } }
+            Act::Scrolled => { if matches!(self.ui.focus.as_str(), "people-list" | "books" | "tracked-list") { self.views.built[self.tab] = -1; } }
             Act::None => {}
         }
+    }
+
+    /// What the row picked on the Tracked tab opens.
+    fn tracked_ref(&self) -> Option<Ref> {
+        self.views.tracked_rows.get(self.ui.cursor_of("tracked-list")).map(|r| match r.0 { Kept::House(h) => Ref::House(h), Kept::Life(c) => Ref::Person(c) })
+    }
+
+    /// `f`: follow the house or the person whose page is open (or the row picked on the Tracked tab), or stop
+    /// following them. Either way it is written into the world's record.
+    fn follow_here(&mut self) {
+        let Some(s) = self.s.clone() else { return };
+        let to = match self.trail.last() { Some(c) => Some(c.to), None => self.tracked_ref() };
+        let Some(to) = to else { notify(&mut self.toasts, "Nothing to follow here: open a house's or a person's page, then press f.", false); return };
+        if self.running() { notify(&mut self.toasts, "Wait for the years to finish, or press Stop.", false); return; }
+        match to {
+            Ref::House(h) => {
+                let on = !s.follows().iter().any(|f| f.house == h);
+                match s.follow_house(h, on) {
+                    Ok(t) => { notify(&mut self.toasts, t, false); self.acts += 1; self.views.built = [-1; TABS.len()]; }
+                    Err(e) => notify(&mut self.toasts, e, true),
+                }
+            }
+            Ref::Person(c) => {
+                let Some((tracked, alive)) = s.world.try_lock().ok().and_then(|st| st.chars.get(c).map(|ch| (ch.tracked, ch.alive))) else { return };
+                if !tracked && !alive { notify(&mut self.toasts, "They are dead: there is no life left to follow. Their page tells what is known of it.", false); return; }
+                self.god_act("track", serde_json::Map::from_iter([("c".into(), json!(c)), ("on".into(), json!(!tracked))]));
+            }
+            _ => notify(&mut self.toasts, "Only a house or a person can be followed.", false),
+        }
+    }
+
+    /// The finder: everything with a page, by name. What it looks through is gathered now, between two years.
+    fn open_find(&mut self) {
+        let Some(s) = self.s.clone() else { return };
+        s.want_view.store(true, Ordering::SeqCst);
+        let finder = pages::Finder::build(&lk(&s.world));
+        s.want_view.store(false, Ordering::SeqCst);
+        self.finder = Some(finder);
+        self.found = (vec![], 0);
+        self.mui = Ui::default();
+        self.mui.set_input("in:find", "");
+        self.mui.cursor.insert("found".into(), 0);
+        self.mui.focus = "in:find".into();
+        self.modal = Modal::Find;
+    }
+
+    /// The finder's pick opens its page, through the same door as a name on any page.
+    fn find_open(&mut self) {
+        let Some(&(to, _)) = self.found.0.get(self.mui.cursor_of("found")) else { return };
+        self.modal = Modal::None;
+        self.finder = None;
+        self.open(to);
     }
 
     fn god_act(&mut self, act: &str, args: serde_json::Map<String, Value>) -> bool {
@@ -647,6 +728,14 @@ impl App {
                     let keys: Vec<String> = self.mui.checked("stops").iter().filter_map(|v| v.as_str().map(String::from)).collect();
                     if let Some(s) = &self.s { s.set_watch(news::Watch::from_keys(&keys)); }
                 }
+                _ => {}
+            },
+            Modal::Find => match act {
+                Act::Changed(id) if id == "in:find" => {
+                    self.found = self.finder.as_ref().map(|x| x.find(&self.mui.input("in:find"), FOUND)).unwrap_or_default();
+                    self.mui.cursor.insert("found".into(), 0);
+                }
+                Act::Pressed(id) if id == "found" || id == "in:find" => self.find_open(),
                 _ => {}
             },
             Modal::Pick(_) => {
@@ -897,7 +986,7 @@ impl App {
         self.views.status = status_line(&st);
         if need_names { self.names = Some((stamp, pages::Names::build(&st))); self.names_at = Some(Instant::now()); }
         if let (true, Some(c), Some((_, names))) = (need_page, self.trail.last_mut(), &self.names) {
-            let page = pages::build(&st, c.to, &crate::session::lk(&s.events), names);
+            let page = pages::build(&st, &s.follows(), c.to, &crate::session::lk(&s.events), names);
             c.title = page.title.clone();
             self.page = Some((stamp, page));
         }
@@ -920,7 +1009,20 @@ impl App {
                     self.views.sheet = (c, crate::sheet::sheet(&st, c));
                 }
             }
-            7 => self.views.tracked = tracked_lines(&st),
+            7 => {
+                let follows = s.follows();
+                self.views.tracked_rows = tracked_rows(&st, &follows);
+                let i = self.ui.cursor_of("tracked-list").min(self.views.tracked_rows.len().saturating_sub(1));
+                self.ui.cursor.insert("tracked-list".into(), i);
+                let pick = self.views.tracked_rows.get(i).map(|r| r.0);
+                // another row: its story opens at its newest line
+                if pick != self.views.tracked_pick { self.ui.cursor.remove("tracked"); self.ui.tops.remove("tracked"); self.views.tracked_pick = pick; }
+                self.views.tracked = match pick {
+                    Some(Kept::House(h)) => follows.iter().find(|f| f.house == h).map(|f| saga_lines(&st, f)).unwrap_or_default(),
+                    Some(Kept::Life(c)) => life_lines(&st, c),
+                    None => vec![],
+                };
+            }
             8 => { self.views.map = map_lines(&st, body.width as usize - 2, body.height as usize, self.trade_good()); self.views.map_size = (body.width, body.height); }
             9 => {
                 let i = self.ui.cursor_of("books").min(BOOKS.len() - 1);
@@ -1011,12 +1113,15 @@ impl App {
             self.linked(f, Rect { y: side.y + 1, height: side.height - 1, ..side }, "desk", &lines, false);
         }
         // The keys that work now, and few enough of them to fit 80 columns (eleven entries used to push quit off the end).
-        let news = if matches!(self.tab, 1 | 6) && self.trail.is_empty() { "^l" } else { "l" };
+        let (news, find) = if matches!(self.tab, 1 | 6) && self.trail.is_empty() { ("^l", "^f") } else { ("l", "/") };
         let space = ("space", if watching { "Stop" } else if running_now { "stop" } else { "watch" });
-        let keys: &[(&str, &str)] = if !self.trail.is_empty() { &[("enter", "open"), ("esc", "back"), ("↑↓ Home End", "line"), space, (news, "news"), ("^q", "Quit")] }
-                                    else if self.tab == 1 && !running_now { &[("enter", "open"), ("[ ] { }", "decade century"), space, (news, "news"), ("^q", "Quit"), ("←→", "tabs")] }
-                                    else if running_now { &[("esc", "Stop"), space, ("- +", "pace"), (news, "news"), ("←→", "tabs"), ("^q", "Quit"), ("↑↓ Home End", "scroll")] }
-                                    else { &[("1-9", "advance"), space, ("- +", "pace"), (news, "news"), ("←→", "tabs"), ("^g", "God"), ("^q", "Quit"), ("tab", "pane")] };
+        let follows = self.trail.last().is_some_and(|c| matches!(c.to, Ref::House(_) | Ref::Person(_))) || (self.trail.is_empty() && self.tab == 7);
+        let keys: &[(&str, &str)] = if !self.trail.is_empty() && follows { &[("enter", "open"), ("esc", "back"), ("f", "follow"), (find, "find"), space, (news, "news"), ("^q", "Quit"), ("↑↓", "line")] }
+                                    else if !self.trail.is_empty() { &[("enter", "open"), ("esc", "back"), (find, "find"), space, (news, "news"), ("^q", "Quit"), ("↑↓ Home End", "line")] }
+                                    else if self.tab == 1 && !running_now { &[("enter", "open"), ("[ ] { }", "decade century"), (find, "find"), space, (news, "news"), ("^q", "Quit"), ("←→", "tabs")] }
+                                    else if running_now { &[("esc", "Stop"), space, ("- +", "pace"), (find, "find"), (news, "news"), ("←→", "tabs"), ("^q", "Quit"), ("↑↓ Home End", "scroll")] }
+                                    else if follows { &[("enter", "open"), ("f", "follow or stop"), (find, "find"), space, (news, "news"), ("←→", "tabs"), ("^q", "Quit"), ("tab", "pane")] }
+                                    else { &[("1-9", "advance"), space, (find, "find"), ("- +", "pace"), (news, "news"), ("←→", "tabs"), ("^q", "Quit"), ("^g", "God"), ("tab", "pane")] };
         footer(f, Rect { y: area.y + area.height - 1, height: 1, ..area }, keys);
     }
 
@@ -1169,8 +1274,15 @@ impl App {
                 self.linked(f, right, "sheet", &markdown(&text), false);
             }
             7 => {
-                let lines = if self.views.tracked.is_empty() { vec![Line::from("No one is tracked. Track people from the People tab, or create one in God mode.")] } else { self.views.tracked.clone() };
-                self.linked(f, r, "tracked", &lines, true);
+                // what is followed on the left, the story of the one picked on the right
+                let lw = 44.min(r.width * 2 / 5);
+                let items: Vec<String> = self.views.tracked_rows.iter().map(|x| x.1.clone()).collect();
+                self.ui.option_list(f, Rect { width: lw, ..r }, "tracked-list", &items);
+                let right = Rect { x: r.x + lw + 1, width: r.width.saturating_sub(lw + 1), ..r };
+                let lines = if self.views.tracked.is_empty() {
+                    vec![Line::from("No one is followed. Press f on a house's page to follow the house, its head and each heir after them; f on a person's page (or Track on the People tab) follows one life.")]
+                } else { self.views.tracked.clone() };
+                self.linked(f, right, "tracked", &lines, true);
             }
             8 => {
                 self.ui.pane(f, r, "map");
@@ -1240,6 +1352,20 @@ impl App {
                 self.mui.label(f, Rect { y: bottom.saturating_sub(5), height: 1, ..inner }, "A watched run (Space) stops when:", st.fg(MUTED));
                 self.mui.select(f, Rect { y: bottom.saturating_sub(4), height: 3, ..inner }, "stops");
                 self.mui.label(f, Rect { y: bottom.saturating_sub(1), height: 1, ..inner }, "Enter opens what a letter names · Tab: what stops time · Esc closes", st.fg(MUTED));
+            }
+            Modal::Find => {
+                let inner = modal(f, centered(area, 100.min(area.width.saturating_sub(2)), 32.min(area.height.saturating_sub(2))), ACCENT);
+                let st = Style::default().fg(TEXT).bg(SURFACE);
+                self.mui.label(f, inner, "Find a person, a house, a town or a realm by name", st.add_modifier(Modifier::BOLD));
+                self.mui.text_input(f, Rect { y: inner.y + 1, height: 3, ..inner }, "in:find", "any part of a name...");
+                let (found, total) = (&self.found.0, self.found.1);
+                let say = if self.mui.input("in:find").trim().is_empty() { "Type any part of a name; each find says what it is, so namesakes are told apart.".to_string() }
+                          else if total == 0 { "Nothing by that name.".to_string() }
+                          else if total > found.len() { format!("{total} found; the best {} are shown.", found.len()) } else { format!("{total} found.") };
+                self.mui.label(f, Rect { y: inner.y + 4, height: 1, ..inner }, &say, st.fg(MUTED));
+                let items: Vec<String> = found.iter().map(|x| x.1.clone()).collect();
+                self.mui.option_list(f, Rect { y: inner.y + 5, height: inner.height.saturating_sub(6), ..inner }, "found", &items);
+                self.mui.label(f, Rect { y: inner.y + inner.height.saturating_sub(1), height: 1, ..inner }, "↑↓ choose · Enter opens its page · Esc closes", st.fg(MUTED));
             }
             Modal::Pick(ref cands) => {
                 let inner = modal(f, centered(area, 78, cands.len() as u16 + 7), ACCENT);
@@ -1416,15 +1542,73 @@ fn guild_minds_line(st: &State) -> String {
     format!("What each guild's mind rates highest for its heroes today: {}. The Minds tab tells why.", each.join(" · "))
 }
 
-fn tracked_lines(st: &State) -> Vec<Line<'static>> {
+/// The most finds the finder lists; it says how many there were in all.
+const FOUND: usize = 200;
+
+/// The Tracked tab's list: the houses followed, then the lives tracked that are not already a head of one of them
+/// (the living first). Each row says what it is and where it stands.
+fn tracked_rows(st: &State, follows: &[news::Follow]) -> Vec<(Kept, String)> {
     let mut out = vec![];
-    for c in st.chars.iter().filter(|c| c.tracked) {
-        let fate = if c.alive { String::new() } else { format!(" (died {}: {})", c.died.unwrap_or(0), c.cause.clone().unwrap_or_default()) };
+    let in_house: std::collections::HashSet<usize> = follows.iter().flat_map(|f| f.heads.iter().map(|h| h.0)).collect();
+    for f in follows {
+        let head = if f.head == world::people::NONE { "the line has ended".to_string() } else { format!("head: {}", crate::sheet::full_name(st, f.head)) };
+        out.push((Kept::House(f.house), format!("⌂ {}  ({head}; since {})", news::house_name(st, f.house), f.since)));
+    }
+    let mut lives: Vec<usize> = st.chars.iter().filter(|c| c.tracked && !in_house.contains(&c.id)).map(|c| c.id).collect();
+    lives.sort_by_key(|&c| (!st.chars[c].alive, c));
+    for c in lives {
+        let ch = &st.chars[c];
+        let state = if ch.alive { format!("aged {}", ch.age(st.year)) } else { format!("died {}", ch.died.unwrap_or(0)) };
+        out.push((Kept::Life(c), format!("★ {}  ({state})", crate::sheet::full_name(st, c))));
+    }
+    out
+}
+
+/// A journal's lines, as the Tracked tab shows them.
+fn journal_lines(st: &State, c: usize, out: &mut Vec<Line<'static>>) {
+    let Some(ch) = st.chars.get(c) else { out.push(Line::from(Span::styled("  Their life has passed out of the world's memory.", Style::default().fg(MUTED)))); return };
+    let fate = if ch.alive { format!(", aged {}", ch.age(st.year)) } else { format!(" (died {}: {})", ch.died.unwrap_or(0), ch.cause.clone().unwrap_or_default()) };
+    out.push(Line::from(Span::styled(format!("{}{fate}", crate::sheet::full_name(st, c)), Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD))));
+    for (y, cat, t) in &ch.journal {
+        out.push(Line::from(vec![Span::styled(format!("{y:>5}  "), Style::default().fg(MUTED)), Span::styled(format!("[{cat}] "), Style::default().fg(cat_color(cat))), Span::styled(t.replace("**", ""), Style::default().fg(TEXT))]));
+    }
+}
+
+/// One life, as followed.
+fn life_lines(st: &State, c: usize) -> Vec<Line<'static>> {
+    let mut out = vec![];
+    journal_lines(st, c, &mut out);
+    out
+}
+
+/// A house's saga: who heads it, the reigns of its blood oldest first, then each head followed in turn, with the
+/// letter that brought them in and their life as it was followed.
+fn saga_lines(st: &State, f: &news::Follow) -> Vec<Line<'static>> {
+    let head_style = Style::default().fg(ACCENT).add_modifier(Modifier::BOLD);
+    let mut out = vec![Line::from(Span::styled(news::capital(&format!("{}, followed since year {}", news::house_name(st, f.house), f.since)), Style::default().fg(MAGENTA).add_modifier(Modifier::BOLD)))];
+    out.push(Line::from(if f.head == world::people::NONE { "No one of the house is left living: the line has ended.".to_string() }
+                        else { format!("Its head now: {}, aged {}.", crate::sheet::full_name(st, f.head), st.chars[f.head].age(st.year)) }));
+    let mut reigns: Vec<(i64, Option<i64>, usize, usize)> = vec![];
+    for (k, r) in st.realms.iter().enumerate() {
+        for g in &r.reigns { if st.chars.get(g.id).is_some_and(|c| c.house == f.house) { reigns.push((g.start, g.end, g.id, k)); } }
+    }
+    reigns.sort_by_key(|g| (g.0, g.2));
+    if !reigns.is_empty() {
         out.push(Line::from(""));
-        out.push(Line::from(Span::styled(format!("{}{fate}", crate::sheet::full_name(st, c.id)), Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD))));
-        for (y, cat, t) in c.journal.iter().rev().take(300).rev() {
-            out.push(Line::from(vec![Span::styled(format!("{y:>5}  "), Style::default().fg(MUTED)), Span::styled(format!("[{cat}] "), Style::default().fg(cat_color(cat))), Span::styled(t.replace("**", ""), Style::default().fg(TEXT))]));
+        out.push(Line::from(Span::styled(format!("REIGNS OF ITS BLOOD ({}, oldest first)", reigns.len()), head_style)));
+        for (a, b, c, k) in reigns {
+            let years = match b { Some(e) => format!("{a} to {e}"), None => format!("{a} to now") };
+            out.push(Line::from(vec![Span::styled(format!("  {years:<14}"), Style::default().fg(MUTED)), Span::styled(crate::sheet::full_name(st, c), Style::default().fg(TEXT)),
+                                     Span::styled("  of ", Style::default().fg(MUTED)), Span::styled(st.realms[k].name.clone(), Style::default().fg(TEXT))]));
         }
+    }
+    out.push(Line::from(""));
+    out.push(Line::from(Span::styled(format!("THE HEADS YOU HAVE FOLLOWED ({})", f.heads.iter().filter(|h| h.0 != world::people::NONE).count()), head_style)));
+    for (c, y, letter) in &f.heads {
+        out.push(Line::from(""));
+        out.push(Line::from(vec![Span::styled("● ", Style::default().fg(ERROR)), Span::styled(format!("{y:>4}  "), Style::default().fg(MUTED)),
+                                 Span::styled(letter.clone(), Style::default().fg(TEXT).add_modifier(Modifier::BOLD))]));
+        if *c != world::people::NONE { journal_lines(st, *c, &mut out); }
     }
     out
 }
@@ -1481,6 +1665,12 @@ mod tests {
             app.open_edit(0);
             draw_at(&mut app, w, h);
             app.modal = Modal::Confirm;
+            draw_at(&mut app, w, h);
+            app.modal = Modal::None;
+            // the finder, empty and with a query, over a world that has had no years
+            app.open_find();
+            draw_at(&mut app, w, h);
+            for c in "an".chars() { press(&mut app, KeyCode::Char(c)); }
             draw_at(&mut app, w, h);
             app.modal = Modal::None;
         }
@@ -1723,7 +1913,7 @@ mod tests {
         all.extend((0..st.chars.len()).step_by(97).map(Ref::Person));
         let t0 = Instant::now();
         for &to in &all {
-            let page = pages::build(&st, to, &ev, names);
+            let page = pages::build(&st, &s.follows(), to, &ev, names);
             assert!(page.lines.len() >= 3 && !page.title.is_empty(), "{to:?} has an empty page");
             for d in &page.doors { assert!(!d.is_empty() && d.iter().all(|&r| pages::exists(&st, r)), "{to:?} holds a door to nowhere: {d:?}"); }
             for l in &page.lines { for seg in l { assert!(seg.link.is_none_or(|k| k < page.doors.len())); } }
@@ -1908,5 +2098,137 @@ mod tests {
             let top = st.explain(world::explain::MindOf::Guild(p)).unwrap().top().unwrap().name;
             assert!(world::heroes::DEEDS.contains(&top) && line.contains(&format!("{people}: {top}")), "{line}");
         }
+    }
+
+    /// The text of the open page, line by line.
+    fn page_text(app: &App) -> Vec<String> {
+        app.page.as_ref().map(|p| p.1.lines.iter().map(|l| l.iter().map(|s| s.text.as_str()).collect::<String>()).collect()).unwrap_or_default()
+    }
+
+    /// `f` on a house's page follows the house and on a person's page the life; the Tracked tab lists both on the left
+    /// and tells the one picked on the right (the house's saga with its letters); every row opens its page; `f` on
+    /// the list stops following; and it all draws at every size, a house whose line has ended included.
+    #[test]
+    fn a_house_is_followed_from_its_page_and_told_on_the_tracked_tab() {
+        let (dir, s, mut app) = grown("follow", 40);
+        let (h, other) = { let st = s.world.lock().unwrap();
+                           let k = (0..st.realms.len()).find(|&k| !st.realms[k].extinct && st.chars[st.realms[k].ruler].house != world::people::NONE).unwrap();
+                           let h = st.chars[st.realms[k].ruler].house;
+                           (h, st.living.iter().copied().find(|&c| st.chars[c].alive && st.chars[c].house != h).unwrap()) };
+        app.open(Ref::House(h));
+        draw_at(&mut app, 80, 24);
+        assert!(page_text(&app).iter().any(|l| l.starts_with("Press f to follow this house")), "{:#?}", page_text(&app));
+        assert!(screen(&mut app, 80, 24).contains(" f  follow "), "the page's keys do not name f");
+        press(&mut app, KeyCode::Char('f'));
+        draw_at(&mut app, 80, 24);
+        let head = s.follows().first().map(|f| f.head).expect("f on a house's page followed nothing");
+        assert!(page_text(&app).iter().any(|l| l.starts_with("You follow this house")), "{:#?}", page_text(&app));
+        assert!(lk(&s.world).chars[head].tracked);
+        // and a life, from its own page
+        app.open(Ref::Person(other));
+        draw_at(&mut app, 80, 24);
+        press(&mut app, KeyCode::Char('f'));
+        assert!(lk(&s.world).chars[other].tracked, "f on a person's page did not follow them");
+        // the head struck down: the saga has a succession to tell
+        assert!(s.god("strike_down", serde_json::Map::from_iter([("c".to_string(), json!(head))])).is_ok());
+        app.acts += 1;
+        app.set_tab(7);
+        assert_eq!(app.ui.focus, "tracked-list");
+        let text = screen(&mut app, 120, 40);
+        assert_eq!(app.views.tracked_rows.first().map(|r| r.0), Some(Kept::House(h)), "{:?}", app.views.tracked_rows);
+        assert!(app.views.tracked_rows.iter().any(|r| r.0 == Kept::Life(other)), "{:?}", app.views.tracked_rows);
+        assert!(!app.views.tracked_rows.iter().any(|r| r.0 == Kept::Life(head)), "a head of a house followed is listed twice");
+        assert!(text.contains("THE HEADS YOU HAVE FOLLOWED (2)") || app.views.tracked.iter().any(|l| l.to_string().starts_with("THE HEADS YOU HAVE FOLLOWED (2)")), "{text}");
+        assert!(app.views.tracked.iter().any(|l| l.to_string().contains("was struck down by the gods")), "the saga lacks the succession letter");
+        for (w, hh) in WINDOWS { draw_at(&mut app, w, hh); press(&mut app, KeyCode::Home); draw_at(&mut app, w, hh); press(&mut app, KeyCode::End); draw_at(&mut app, w, hh); }
+        // Tab goes from the list to the story and back
+        app.set_tab(7);
+        draw_at(&mut app, 80, 24);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.ui.focus, "tracked");
+        press(&mut app, KeyCode::BackTab);
+        assert_eq!(app.ui.focus, "tracked-list");
+        // every row is a door: the person's row opens their page, and Esc comes back to the list
+        let row = app.views.tracked_rows.iter().position(|r| r.0 == Kept::Life(other)).unwrap();
+        for _ in 0..row { press(&mut app, KeyCode::Down); }
+        draw_at(&mut app, 80, 24);
+        assert_eq!(app.views.tracked_pick, Some(Kept::Life(other)));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.trail.last().map(|c| c.to), Some(Ref::Person(other)));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.ui.focus, "tracked-list");
+        press(&mut app, KeyCode::Home);
+        draw_at(&mut app, 80, 24);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.trail.last().map(|c| c.to), Some(Ref::House(h)));
+        press(&mut app, KeyCode::Esc);
+        // a house with no one left living: its line has ended, and its page and saga still draw
+        let members: Vec<usize> = { let st = lk(&s.world); st.living.iter().copied().filter(|&c| st.chars[c].alive && st.chars[c].house == h).collect() };
+        for c in members { let _ = s.god("strike_down", serde_json::Map::from_iter([("c".to_string(), json!(c))])); }
+        app.acts += 1;
+        app.views.built = [-1; TABS.len()];
+        assert_eq!(s.follows()[0].head, world::people::NONE, "the line did not end with its last member");
+        draw_at(&mut app, 80, 24);
+        assert!(app.views.tracked.iter().any(|l| l.to_string().contains("the line has ended")));
+        for (w, hh) in WINDOWS { draw_at(&mut app, w, hh); }
+        app.open(Ref::House(h));
+        for (w, hh) in WINDOWS { draw_at(&mut app, w, hh); }
+        assert!(page_text(&app).iter().any(|l| l.contains("none of its blood is left living")), "{:#?}", page_text(&app));
+        press(&mut app, KeyCode::Esc);
+        // f on the house's row stops following it
+        press(&mut app, KeyCode::Home);
+        press(&mut app, KeyCode::Char('f'));
+        assert!(s.follows().is_empty(), "f on the Tracked tab did not stop following the house");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `/` finds a person, a house, a town and a realm by name, each told apart by what it is, and Enter opens its page;
+    /// Esc closes the finder; Ctrl+f opens it while typing in a search box.
+    #[test]
+    fn the_finder_finds_a_person_a_house_a_town_and_a_realm_and_opens_each() {
+        let (dir, s, mut app) = grown("find", 40);
+        let targets = { let st = s.world.lock().unwrap();
+                        let k = (0..st.realms.len()).find(|&k| !st.realms[k].extinct && st.chars[st.realms[k].ruler].house != world::people::NONE).unwrap();
+                        let (c, h, t) = (st.realms[k].ruler, st.chars[st.realms[k].ruler].house, st.capital_of(k));
+                        [(Ref::Person(c), crate::sheet::full_name(&st, c)), (Ref::House(h), st.houses[h].name.clone()), (Ref::Town(t), st.towns[t].name.clone()), (Ref::Realm(k), st.realms[k].name.clone())] };
+        for (to, name) in targets.iter() {
+            app.set_tab(0);
+            press(&mut app, KeyCode::Char('/'));
+            assert!(matches!(app.modal, Modal::Find), "/ did not open the finder");
+            for c in name.chars() { press(&mut app, KeyCode::Char(c)); }
+            let text = screen(&mut app, 100, 30);
+            let at = app.found.0.iter().position(|f| f.0 == *to).unwrap_or_else(|| panic!("{name} ({to:?}) was not found: {:?}\n{text}", app.found));
+            let what = match to { Ref::Person(_) => "person: ", Ref::House(_) => "house of the ", Ref::Town(_) => "town of ", Ref::Realm(_) => "realm, " };
+            assert!(app.found.0[at].1.starts_with(name.as_str()) && app.found.0[at].1.contains(what), "{:?}", app.found.0[at]);
+            eprintln!("{name}: {} found; {:?}", app.found.1, app.found.0[at].1);
+            for _ in 0..at { press(&mut app, KeyCode::Down); }
+            press(&mut app, KeyCode::Enter);
+            assert!(matches!(app.modal, Modal::None), "Enter did not close the finder");
+            assert_eq!(app.trail.last().map(|c| c.to), Some(*to), "Enter did not open what was found");
+            draw_at(&mut app, 80, 24);
+            assert!(app.page.as_ref().is_some_and(|p| p.1.of == *to));
+        }
+        // from a page, at every size, and Esc closes it with the page still open
+        press(&mut app, KeyCode::Char('/'));
+        for c in targets[2].1.chars().take(3) { press(&mut app, KeyCode::Char(c)); }
+        for (w, h) in WINDOWS { draw_at(&mut app, w, h); }
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(app.modal, Modal::None) && !app.trail.is_empty());
+        // nothing found says so
+        press(&mut app, KeyCode::Char('/'));
+        for c in "zzqxj".chars() { press(&mut app, KeyCode::Char(c)); }
+        assert!(app.found.0.is_empty() && screen(&mut app, 100, 30).contains("Nothing by that name."));
+        press(&mut app, KeyCode::Enter);
+        assert!(matches!(app.modal, Modal::Find), "Enter with nothing found closed the finder");
+        press(&mut app, KeyCode::Esc);
+        // typing in the chronicle's box, / is a letter of the search and Ctrl+f still finds
+        app.set_tab(1);
+        press(&mut app, KeyCode::Char('a'));
+        assert_eq!(app.ui.focus, "in:chron");
+        press(&mut app, KeyCode::Char('/'));
+        assert!(matches!(app.modal, Modal::None) && app.ui.input("in:chron") == "a/");
+        app.key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+        assert!(matches!(app.modal, Modal::Find), "Ctrl+f did not open the finder from the search box");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
