@@ -191,6 +191,26 @@ starts there too, with "Last time: years A to B".
 
 A mouse works too. Click a row to put the cursor on it, and click it again to open it.
 
+### The map
+
+The **Map** tab fills its pane at any window size. Seats are named on the map where their names fit, and under it a
+line tells what is under the cursor: the land and what it is, the realm that holds it, what `Enter` opens, the nearest
+town and how far it is when `Enter` opens something else, and the row and column (the Wars tab gives a host's place
+the same way). Below that, a
+legend of realm colours lists the realms holding the most land first; click one to open its page.
+
+| Key | Does |
+|---|---|
+| `↑` `↓`, or a click on the map | take the map: from then on the arrows move the cursor |
+| `←` `↑` `↓` `→` | move the cursor a cell (`Shift` with an arrow: eight) |
+| `PgUp` `PgDn`, `Home` `End` | half the map up or down, to the left or right edge |
+| `Enter`, or a click on the cursor | open the town there or next to it; on open land, the realm that holds it |
+| a click on a seat's name | put the cursor on that seat; a second click opens it, even where another seat shares its cell |
+| `Esc` or `Tab` | let go of the map: `←` `→` change tab again. While years run, `Esc` stops them and `Tab` lets go |
+
+Until you take the map, `←` and `→` change tab there as everywhere else. Looking at the map changes nothing in the
+world.
+
 ### Tabs
 
 | Tab | Shows |
@@ -203,7 +223,7 @@ A mouse works too. Click a row to put the cursor on it, and click it again to op
 | **Wars** | wars and battles, past and present |
 | **People** | anyone, living or dead, with **Track**, **Untrack** and **Edit (god)** |
 | **Tracked** | everything you follow: houses and lives on the left, the story of the one picked on the right |
-| **Map** | the world, its realms and its towns |
+| **Map** | the world, its realms and their seats; a cursor opens any town or realm on it |
 | **Books** | the books the world has written about itself (see below) |
 | **Minds** | each guild, ruling house and people: what it sees, what it leans towards and why, what it has learnt |
 | **Trade** | every good's price, where it is cheapest and dearest, the busiest lanes, and what each realm sells, buys and lacks |

@@ -26,6 +26,8 @@ use crate::pages::{self, Ref};
 use crate::news::{self, Letter, Weight};
 use crate::session::{list_worlds, lk, pace_words, Opening, Session, CANCELLED, PACES, PRESETS, SIZES};
 
+mod map_tab;
+
 /// Under this the screens are not drawn at all: a notice says so (thirteen buttons need the width, the home screen and
 /// the dialogs the height).
 const MIN_COLS: u16 = 72;
@@ -111,6 +113,8 @@ struct App {
     /// in all, when there are more than are shown).
     finder: Option<pages::Finder>,
     found: (Vec<(Ref, String)>, usize),
+    /// The Map tab's cursor, and whether the map has the arrow keys.
+    map_tab: map_tab::MapTab,
 }
 
 #[derive(Default)]
@@ -135,6 +139,9 @@ struct Views {
     sheet: (usize, String),
     map: Vec<Line<'static>>,
     map_size: (u16, u16),
+    /// What the map was drawn from: its cells, their fit to the pane, the seats' names, the legend, and what the
+    /// cursor reads (kept with the map, so moving the cursor never waits on the world).
+    map_view: Option<crate::map::View>,
     book: (usize, String),
     minds: String,
     /// The Trade tab: the line above its tables, the price history of the good chosen, and its three tables.
@@ -213,7 +220,7 @@ impl App {
         let mut app = App { ui: Ui::default(), toasts: vec![], modal: Modal::None, mui: Ui::default(), worlds: list_worlds(), opening: None, s: None, tab: 0,
                             acts: 0, views: Views { built: [-1; TABS.len()], ..Default::default() }, run_started: None, god_scroll: 0, dice: god::Dice::new(), quit: false,
                             small: false, trail: vec![], page: None, names: None, names_at: None, doors: vec![], here: Default::default(), back_focus: String::new(),
-                            finder: None, found: (vec![], 0) };
+                            finder: None, found: (vec![], 0), map_tab: Default::default() };
         app.ui.cursor.insert("worlds".into(), 0);
         app
     }
@@ -236,6 +243,7 @@ impl App {
         self.views = Views { built: [-1; TABS.len()], ..Default::default() };
         self.ui = Ui::default();
         (self.trail, self.page, self.names) = (vec![], None, None);
+        self.map_tab = Default::default();
         // every table has a row cursor, so Enter opens the page of what the row names; the logs and the books are
         // readers, which make their own cursor when first drawn
         for id in ["realms", "people-list", "tracked-list", "books", "ledger", "econ", "classes", "rich", "parties", "quests", "tgoods", "tlanes", "trealms"] { self.ui.cursor.insert(id.into(), 0); }
@@ -330,6 +338,7 @@ impl App {
             }
         }
         let typing = self.ui.focus.starts_with("in:") || self.ui.open.is_some();
+        if !typing && self.map_key(k) { return; }
         if !typing {
             match k.code {
                 KeyCode::Char(c @ '1'..='9') => { self.press(&format!("fwd{}", PRESETS[(c as u8 - b'1') as usize])); return; }
@@ -360,6 +369,8 @@ impl App {
 
     fn mouse(&mut self, m: crossterm::event::MouseEvent) {
         if self.s.is_none() && self.opening.is_some() { return; }
+        // a window too small for the screens draws only a notice: nothing on it can be clicked
+        if self.small { return; }
         if !matches!(self.modal, Modal::None) {
             if let Modal::God = self.modal {
                 if matches!(m.kind, event::MouseEventKind::ScrollUp | event::MouseEventKind::ScrollDown) && self.mui.open.is_none() {
@@ -371,6 +382,7 @@ impl App {
             self.modal_act(act);
             return;
         }
+        if self.s.is_some() && self.map_click(&m) { return; }
         let act = self.ui.mouse(m);
         if self.s.is_none() { self.home_act(act) } else { self.world_act(act) }
     }
@@ -378,6 +390,7 @@ impl App {
     fn set_tab(&mut self, t: usize) {
         self.tab = t;
         (self.trail, self.page) = (vec![], None);
+        self.map_tab.held = false;
         // Every tab hands the focus to its own first pane, never to a time button: Enter after an arrow key used to
         // run a hundred years on five of the eleven tabs.
         self.ui.focus = match t { 0 => "realms", 1 => "chron", 2 => "ledger", 3 => "econ", 4 => "parties", 5 => "wars", 6 => "people-list", 7 => "tracked-list", 8 => "map", 9 => "books", 11 => "tgoods", _ => "minds" }.to_string();
@@ -1023,7 +1036,7 @@ impl App {
                     None => vec![],
                 };
             }
-            8 => { self.views.map = map_lines(&st, body.width as usize - 2, body.height as usize, self.trade_good()); self.views.map_size = (body.width, body.height); }
+            8 => self.build_map(&st, body),
             9 => {
                 let i = self.ui.cursor_of("books").min(BOOKS.len() - 1);
                 self.ui.cursor.insert("books".into(), i);
@@ -1115,10 +1128,12 @@ impl App {
         // The keys that work now, and few enough of them to fit 80 columns (eleven entries used to push quit off the end).
         let (news, find) = if matches!(self.tab, 1 | 6) && self.trail.is_empty() { ("^l", "^f") } else { ("l", "/") };
         let space = ("space", if watching { "Stop" } else if running_now { "stop" } else { "watch" });
+        let map_keys;
         let follows = self.trail.last().is_some_and(|c| matches!(c.to, Ref::House(_) | Ref::Person(_))) || (self.trail.is_empty() && self.tab == 7);
         let keys: &[(&str, &str)] = if !self.trail.is_empty() && follows { &[("enter", "open"), ("esc", "back"), ("f", "follow"), (find, "find"), space, (news, "news"), ("^q", "Quit"), ("↑↓", "line")] }
                                     else if !self.trail.is_empty() { &[("enter", "open"), ("esc", "back"), (find, "find"), space, (news, "news"), ("^q", "Quit"), ("↑↓ Home End", "line")] }
                                     else if self.tab == 1 && !running_now { &[("enter", "open"), ("[ ] { }", "decade century"), (find, "find"), space, (news, "news"), ("^q", "Quit"), ("←→", "tabs")] }
+                                    else if self.tab == map_tab::MAP && self.ui.focus == "map" && self.trail.is_empty() { map_keys = map_tab::keys(self.map_tab.held, running_now, space); &map_keys }
                                     else if running_now { &[("esc", "Stop"), space, ("- +", "pace"), (find, "find"), (news, "news"), ("←→", "tabs"), ("^q", "Quit"), ("↑↓ Home End", "scroll")] }
                                     else if follows { &[("enter", "open"), ("f", "follow or stop"), (find, "find"), space, (news, "news"), ("←→", "tabs"), ("^q", "Quit"), ("tab", "pane")] }
                                     else { &[("1-9", "advance"), space, (find, "find"), ("- +", "pace"), (news, "news"), ("←→", "tabs"), ("^q", "Quit"), ("^g", "God"), ("tab", "pane")] };
@@ -1284,13 +1299,7 @@ impl App {
                 } else { self.views.tracked.clone() };
                 self.linked(f, right, "tracked", &lines, true);
             }
-            8 => {
-                self.ui.pane(f, r, "map");
-                let mut lines = self.views.map.clone();
-                let marks = self.trade_good().map(|g| format!("$ sells {0}  ! lacks {0}  ", world::goods::GOODS[g].name)).unwrap_or_default();
-                if let Some(s) = &self.s { lines.push(Line::from(Span::styled(format!("♛ seat  ⚔ host  ▲ dragon  ◆ demon  ✸ calamity  {marks} Full map: {}", s.dir.join("maps").join("latest.png").display()), Style::default().fg(MUTED)))); }
-                for (i, l) in lines.iter().enumerate().take(r.height as usize) { f.buffer_mut().set_line(r.x + 1, r.y + i as u16, l, r.width.saturating_sub(2)); }
-            }
+            8 => self.draw_map(f, r),
             9 => {
                 let left = Rect { width: 24, ..r };
                 let items: Vec<String> = BOOKS.iter().map(|b| b.to_string()).collect();
@@ -1615,17 +1624,6 @@ fn saga_lines(st: &State, f: &news::Follow) -> Vec<Line<'static>> {
 
 /// The last `n` characters of a line of blocks (the newest years).
 fn tail(s: &str, n: usize) -> String { let len = s.chars().count(); s.chars().skip(len.saturating_sub(n)).collect() }
-
-fn map_lines(st: &State, cols: usize, rows: usize, good: Option<usize>) -> Vec<Line<'static>> {
-    let cells = crate::map::terminal(st, cols, rows.saturating_sub(1), good);
-    cells.into_iter().map(|row| Line::from(row.into_iter().map(|c| {
-        let bg = Color::Rgb(c.bottom[0], c.bottom[1], c.bottom[2]);
-        match c.symbol {
-            Some((ch, col)) => Span::styled(ch.to_string(), Style::default().fg(Color::Rgb(col[0], col[1], col[2])).bg(bg).add_modifier(Modifier::BOLD)),
-            None => Span::styled("▀", Style::default().fg(Color::Rgb(c.top[0], c.top[1], c.top[2])).bg(bg)),
-        }
-    }).collect::<Vec<_>>())).collect()
-}
 
 #[cfg(test)]
 mod tests {
