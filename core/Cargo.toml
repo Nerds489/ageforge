@@ -1,6 +1,6 @@
 [package]
 name = "ageforge_core"
-version = "0.20.0"
+version = "0.21.0"
 edition = "2021"
 description = "The Realm of Ages world: every system that runs it, year by year."
 license = "BSD-3-Clause"
