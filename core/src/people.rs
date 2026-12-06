@@ -169,7 +169,7 @@ impl Character {
         self.genetic.contains(&g)
     }
     pub fn level_cap(&self) -> u32 {
-        if self.has(gene("dragonblood")) { LEVEL_CAP_T[1] as u32 } else { LEVEL_CAP_T[0] as u32 }
+        if self.has(const { gene("dragonblood") }) { LEVEL_CAP_T[1] as u32 } else { LEVEL_CAP_T[0] as u32 }
     }
 }
 
@@ -477,7 +477,9 @@ impl Culture {
     fn innov(&self) -> impl Iterator<Item = &'static crate::tables::Innov> + '_ {
         INNOVATIONS.iter().filter(|i| self.innovations.contains(i.name))
     }
-    pub fn has(&self, flag: &str) -> bool { self.innov().any(|i| i.flags.contains(&flag)) }
+    /// Whether a known innovation carries `flag`. The table is read first and the culture's set only asked about an
+    /// innovation that carries it: the same answer, without hashing every name.
+    pub fn has(&self, flag: &str) -> bool { INNOVATIONS.iter().any(|i| i.flags.contains(&flag) && self.innovations.contains(i.name)) }
     /// A culture's summed bonus for one effect, innovations and traditions together.
     pub fn total(&self, key: &str) -> f64 {
         let j = INNOV_NUM.iter().position(|k| *k == key);
@@ -486,7 +488,10 @@ impl Culture {
     }
     pub fn best(&self, key: &str, default: f64) -> f64 {
         let j = INNOV_NUM.iter().position(|k| *k == key).unwrap();
-        self.innov().map(|i| i.num[j]).filter(|&v| v != 0.0).fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v)))).unwrap_or(default)
+        // the innovations with a value for the key, in the table's order, and of those the known ones: the same values
+        // in the same order as the known ones with a value, asking the set only about those that have one
+        INNOVATIONS.iter().filter(|i| i.num[j] != 0.0 && self.innovations.contains(i.name)).map(|i| i.num[j])
+            .fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v)))).unwrap_or(default)
     }
 }
 
@@ -689,8 +694,21 @@ impl Ruin {
     }
 }
 
-pub fn gene(name: &str) -> usize {
-    GENETIC.iter().position(|g| *g == name).expect("unknown gene")
+/// A gene's place in `GENETIC`. A `const fn`, so a name written in the code can be looked up once, when it is built
+/// (`const { gene("...") }`), and not by a search of the names at every call.
+pub const fn gene(name: &str) -> usize {
+    let mut i = 0;
+    while i < GENETIC.len() {
+        let g = GENETIC[i].as_bytes();
+        let n = name.as_bytes();
+        if g.len() == n.len() {
+            let mut j = 0;
+            while j < n.len() && g[j] == n[j] { j += 1; }
+            if j == n.len() { return i; }
+        }
+        i += 1;
+    }
+    panic!("unknown gene")
 }
 
 

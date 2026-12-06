@@ -28,8 +28,15 @@ impl State {
         own
     }
 
+    /// Whether any legacy can reach a level for this person: points of their own, or a house past its first level.
+    /// Without either, every kind's level is nought and `legacy_bonus` is nought for every key.
+    fn may_have_legacy(&self, c: &Character) -> bool {
+        !c.legacy.is_empty() || (c.house != NONE && self.houses[c.house].legacy >= HOUSE_LEGACY_LEVELS[0])
+    }
+
     pub fn legacy_bonus(&self, c: &Character, key: &str) -> f64 {
         let mut total = 0.0;
+        if !self.may_have_legacy(c) { return total; }
         for (kind, fx) in LEGACY_FX.iter().enumerate() {
             if let Some(&(_, v)) = fx.iter().find(|x| x.0 == key) {
                 let lv = self.legacy_level(c, kind);
@@ -64,8 +71,8 @@ impl State {
             match self.items[it].special { Some("tier") => apply(&mut m, TIER, 1.0), Some("guard") => apply(&mut m, 4, 2.0),
                 Some("magic") => apply(&mut m, MAGIC_K, 1.5), Some("vs_monster") => apply(&mut m, 5, 2.0), _ => {} }
         }
-        if c.has(gene("titanblood")) { apply(&mut m, PHYS, 1.3); }
-        if c.has(gene("abyssblood")) { apply(&mut m, MAGIC_K, 1.3); }
+        if c.has(const { gene("titanblood") }) { apply(&mut m, PHYS, 1.3); }
+        if c.has(const { gene("abyssblood") }) { apply(&mut m, MAGIC_K, 1.3); }
         m
     }
 
@@ -107,17 +114,19 @@ impl State {
     pub fn tier(&self, c: &Character) -> i64 {
         if self.school(c).is_none() { return -1; }
         let eff: f64 = c.classes.iter().map(|&(k, lv)| lv as f64 * CLASSES[k].magic.min(1.0)).sum();
-        let base = if c.has(gene("abyssblood")) { (eff / 9.0) as i64 } else { ((eff / 9.0) as i64).min(self.eff_talent(c) as i64) };
+        let base = if c.has(const { gene("abyssblood") }) { (eff / 9.0) as i64 } else { ((eff / 9.0) as i64).min(self.eff_talent(c) as i64) };
         let well = c.gift.is_some_and(|g| GIFTS[g] == "Mana Well") as i64;
         let tier_items = c.items.iter().filter(|&&i| self.items[i].special == Some("tier")).count() as i64;
-        let cap = if c.custom { 10 } else { TIER_CAP[c.people] as i64 + c.has(gene("starblood")) as i64 } + well + tier_items;
+        let cap = if c.custom { 10 } else { TIER_CAP[c.people] as i64 + c.has(const { gene("starblood") }) as i64 } + well + tier_items;
         let limit = self.power_gate(c, false);
         let prodigy = (!c.custom && limit >= 6) as i64; // those the world measures at the sixth gate cast one tier above their training
         (base + self.mods(c)[TIER] as i64 + well + prodigy).min(cap).min(limit).max(0)
     }
 
     pub fn skill_val(&self, c: &Character, s: usize) -> f64 {
-        (c.skills[s] + self.legacy_bonus(c, &format!("skill:{}", SKILLS[s]))).min(120.0)
+        // the key is only spelt out for someone a legacy could reach; for anyone else the bonus is nought
+        let bonus = if self.may_have_legacy(c) { self.legacy_bonus(c, &format!("skill:{}", SKILLS[s])) } else { 0.0 };
+        (c.skills[s] + bonus).min(120.0)
     }
 
     fn perk_count(c: &Character, s: usize) -> f64 { c.perks.iter().filter(|p| p.0 == s).count() as f64 }
@@ -126,7 +135,7 @@ impl State {
         let frac = c.age(self.year) as f64 / c.life.max(1.0);
         let age_pen = if c.undead { 0.0 } else { ((frac - 0.66) * 25.0).max(0.0).floor() };
         let v = c.prowess + self.legacy_bonus(c, "prowess") + crate::court::perk_value(c, "prowess") - age_pen;
-        let v = if c.has(gene("titanblood")) { v } else { v.min(PROWESS_CAP[c.people]) };
+        let v = if c.has(const { gene("titanblood") }) { v } else { v.min(PROWESS_CAP[c.people]) };
         v * (1.0 + 0.04 * c.battle_arts as f64 + if c.lost_art { 0.15 } else { 0.0 })
     }
 

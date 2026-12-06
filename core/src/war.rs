@@ -944,7 +944,8 @@ impl State {
         let n = self.realms.len();
         let (h, w) = (self.map.h, self.map.w);
         let mut pf = vec![vec![0.0f64; n]; n];
-        let mut pairs: std::collections::BTreeSet<(usize, usize)> = Default::default();
+        // every border edge's pair of towns, sorted and made unique once the map is walked (as a set would give them)
+        let mut pairs: Vec<(usize, usize)> = vec![];
         // each town's realm, side by side: the map is walked cell by cell, and a town's record is a long way to go for it
         let town_realm: Vec<usize> = self.towns.iter().map(|t| t.realm).collect();
         let realm_of = |o: i64| if o < 0 { NONE } else { town_realm[o as usize] };
@@ -958,11 +959,13 @@ impl State {
                     let (fa, fb) = (realm_of(a), realm_of(b));
                     if fa != NONE && fb != NONE && fa != fb {
                         pf[fa][fb] += 1.0; pf[fb][fa] += 1.0;
-                        pairs.insert(((a.min(b)) as usize, (a.max(b)) as usize));
+                        pairs.push(((a.min(b)) as usize, (a.max(b)) as usize));
                     }
                 }
             }
         }
+        pairs.sort_unstable();
+        pairs.dedup();
         // A realm once extinct stays so, so only those living now are paired (in the same order); one that falls
         // while the pairs are weighed is still passed over by the check below.
         let live: Vec<usize> = (0..n).filter(|&k| !self.realms[k].extinct).collect();
@@ -1020,7 +1023,7 @@ impl State {
                 }
             }
         }
-        pairs.into_iter().collect()
+        pairs
     }
 
     /// Frontier battles between towns of realms at war, with the heroes' strength behind each side (world.battles).

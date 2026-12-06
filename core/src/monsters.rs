@@ -52,10 +52,57 @@ impl State {
     // ------------------------------------------------------------ where things are
     pub fn town_distance(&mut self) {
         let (h, w) = (self.map.h, self.map.w);
-        let mut feat = Grid::new(h, w, false);
-        let mut any = false;
-        for t in self.towns.iter().filter(|t| t.alive) { feat.set(t.pos.0, t.pos.1, true); any = true; }
-        self.town_dist = if any { edt_dist(&feat) } else { Grid::new(h, w, 1e9) };
+        let now: Vec<(usize, (usize, usize))> = self.towns.iter().enumerate().filter(|(_, t)| t.alive).map(|(i, t)| (i, t.pos)).collect();
+        // When every town the grid was worked out from still stands where it stood, the towns founded since are
+        // added one by one: a cell's distance is the least over the towns of the root of a whole number of squared
+        // cells, which `edt_dist` finds exactly and the root rounds the same way, so the least of the old distance
+        // and the new town's is the distance a whole new grid would give, to the last bit. A town that fell, or a
+        // grid not known, is worked out whole as before.
+        let added = Self::towns_added(&self.scratch.dist_towns, &now);
+        match added {
+            Some(new) if self.town_dist.h == h && self.town_dist.w == w => {
+                // No cell is farther than the greatest distance on the grid, so a new town can only bring nearer the
+                // cells within that many rows and columns of it: one farther off is at least a whole row or column
+                // count away, which the root gives exactly.
+                let most = if new.is_empty() { 0.0 } else { self.town_dist.v.iter().copied().fold(0.0, f64::max) };
+                let reach = if most < (h + w) as f64 { most as usize } else { h + w };
+                for (r0, c0) in new {
+                    let (c_lo, c_hi) = (c0.saturating_sub(reach), (c0 + reach).min(w - 1));
+                    for r in r0.saturating_sub(reach)..=(r0 + reach).min(h - 1) {
+                        let dr = (r as f64 - r0 as f64).powi(2);
+                        for (c, d) in self.town_dist.v[r * w + c_lo..=r * w + c_hi].iter_mut().enumerate() {
+                            let c = c + c_lo;
+                            let x = (dr + (c as f64 - c0 as f64).powi(2)).sqrt();
+                            if x < *d { *d = x; }
+                        }
+                    }
+                }
+            }
+            _ => {
+                let mut feat = Grid::new(h, w, false);
+                let mut any = false;
+                for &(_, (r, c)) in &now { feat.set(r, c, true); any = true; }
+                self.town_dist = if any { edt_dist(&feat) } else { Grid::new(h, w, 1e9) };
+            }
+        }
+        self.scratch.dist_towns = now;
+    }
+
+    /// The places of the towns in `now` that are not in `old`, when every town of `old` is still in `now` at the same
+    /// place (both in roll order); `None` when one is gone or moved, or `old` is not known (empty).
+    fn towns_added(old: &[(usize, (usize, usize))], now: &[(usize, (usize, usize))]) -> Option<Vec<(usize, usize)>> {
+        if old.is_empty() { return None; }
+        let mut new = vec![];
+        let mut o = old.iter().peekable();
+        for &(i, pos) in now {
+            match o.peek() {
+                Some(&&(j, p)) if j == i => { if p != pos { return None; } o.next(); }
+                Some(&&(j, _)) if j < i => return None,
+                _ => new.push(pos),
+            }
+        }
+        if o.next().is_some() { return None; }
+        Some(new)
     }
 
     /// Cells of a mask far from any town (world.remote_cells): a sample, kept to the remotest share.

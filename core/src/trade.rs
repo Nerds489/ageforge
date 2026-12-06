@@ -412,7 +412,7 @@ pub struct Routes {
 }
 
 /// Within this many cells, two towns joined by a road meet without trade: market days, pilgrims, kin. It is as far as
-/// a sickness went by road before rules 17, when every town this near caught it from its neighbour.
+/// a sickness went by road before rules 18, when every town this near caught it from its neighbour.
 pub const NEAR: f64 = 12.0;
 
 /// One way a town met another this year (`Ways`).

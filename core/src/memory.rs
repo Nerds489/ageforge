@@ -57,6 +57,9 @@ pub struct Scratch {
     /// living beast of the land how near every town is to it.
     pub threat_towns: Vec<(bool, (usize, usize), i32)>,
     pub threat_rows: Vec<ThreatRow>,
+    /// `town_distance`: the standing towns (place on the roll, where) the distance grid was last worked out from, in
+    /// roll order. Empty when it is not known (a new world, or one just read).
+    pub dist_towns: Vec<(usize, (usize, usize))>,
     /// `goods_year`: the year's ways between the towns, for `plague_year` (`trade::Ways`, which says what year it is for).
     pub ways: crate::trade::Ways,
 }

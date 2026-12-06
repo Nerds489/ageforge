@@ -840,12 +840,28 @@ impl Near {
     }
 }
 
+/// Whole units with a comma every three digits; a minus sign is not a digit ("-1,234", never "-,123").
 pub fn thousands(x: f64) -> String {
     let s = format!("{:.0}", x);
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 { out.push(','); }
+    let (mut out, digits) = match s.strip_prefix('-') { Some(d) => (String::from("-"), d), None => (String::new(), s.as_str()) };
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) { out.push(','); }
         out.push(ch);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::thousands;
+
+    #[test]
+    fn a_minus_sign_is_not_a_digit() {
+        assert_eq!(thousands(-123.0), "-123");
+        assert_eq!(thousands(-1234.0), "-1,234");
+        assert_eq!(thousands(-123456.0), "-123,456");
+        assert_eq!(thousands(1234567.0), "1,234,567");
+        assert_eq!(thousands(999.4), "999");
+        assert_eq!(thousands(0.0), "0");
+    }
 }

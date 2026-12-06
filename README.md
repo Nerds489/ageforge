@@ -72,7 +72,9 @@ its people can spare.
   to the cheapest seller it has heard of, as far as eight links away, and wars, sieges, blockades, pirates and
   tolls stand in the way. Trade pays what it moved: a town gains from what it sold and bought, its market is as
   busy as the goods that pass through it, merchants live on the dealers' share of those goods, ports on the
-  carriage their ships earn, and crowns on the tolls at their gates. Prices do not yet feed or arm anyone.
+  carriage their ships earn, and crowns on the tolls at their gates. What is bought is used: grain bought eases a
+  famine, iron, horses, mana crystals and timber bought arm a realm that has none of its own, and comforts and building
+  materials lift the towns they reach.
 - **Rule:** rulers manage all of it through stewards, buildings, court officers and poor relief, and a realm that is
   badly run pays for it.
 
@@ -182,10 +184,32 @@ starts there too, with "Last time: years A to B".
 | `↑` `↓`, `PgUp` `PgDn`, `Home` `End` | move the cursor line in a table or log |
 | `Enter` | press a button, or open the page of whatever the cursor line names |
 | `Esc` or `Backspace` | on a page, go back the way you came |
+| `/` (`Ctrl+f` anywhere, even in a search box) | find any person, house, town or realm by name |
+| `f` | on a house's page, follow the house; on a person's page, follow the life; on the **Tracked** tab, the row picked. `f` again stops following |
 | `g` (`Ctrl+g` on Chronicle and People) | god mode |
 | `Ctrl+q` | quit |
 
 A mouse works too. Click a row to put the cursor on it, and click it again to open it.
+
+### The map
+
+The **Map** tab fills its pane at any window size. Seats are named on the map where their names fit, and under it a
+line tells what is under the cursor: the land and what it is, the realm that holds it, what `Enter` opens, the nearest
+town and how far it is when `Enter` opens something else, and the row and column (the Wars tab gives a host's place
+the same way). Below that, a
+legend of realm colours lists the realms holding the most land first; click one to open its page.
+
+| Key | Does |
+|---|---|
+| `↑` `↓`, or a click on the map | take the map: from then on the arrows move the cursor |
+| `←` `↑` `↓` `→` | move the cursor a cell (`Shift` with an arrow: eight) |
+| `PgUp` `PgDn`, `Home` `End` | half the map up or down, to the left or right edge |
+| `Enter`, or a click on the cursor | open the town there or next to it; on open land, the realm that holds it |
+| a click on a seat's name | put the cursor on that seat; a second click opens it, even where another seat shares its cell |
+| `Esc` or `Tab` | let go of the map: `←` `→` change tab again. While years run, `Esc` stops them and `Tab` lets go |
+
+Until you take the map, `←` and `→` change tab there as everywhere else. Looking at the map changes nothing in the
+world.
 
 ### Tabs
 
@@ -198,8 +222,8 @@ A mouse works too. Click a row to put the cursor on it, and click it again to op
 | **Guild** | heroes, their ranks and their deeds |
 | **Wars** | wars and battles, past and present |
 | **People** | anyone, living or dead, with **Track**, **Untrack** and **Edit (god)** |
-| **Tracked** | the life story of everyone you track |
-| **Map** | the world, its realms and its towns |
+| **Tracked** | everything you follow: houses and lives on the left, the story of the one picked on the right |
+| **Map** | the world, its realms and their seats; a cursor opens any town or realm on it |
 | **Books** | the books the world has written about itself (see below) |
 | **Minds** | each guild, ruling house and people: what it sees, what it leans towards and why, what it has learnt |
 | **Trade** | every good's price, where it is cheapest and dearest, the busiest lanes, and what each realm sells, buys and lacks |
@@ -213,6 +237,28 @@ A town's page has a **MARKET** section and a realm's a **TRADE** section.
 Every realm, house, town and person has a page, built from what the world holds: rulers and reigns, members, towns,
 wars, allies, kin, and the chronicle lines that name them. Names on a page link to their own pages, and a crumb trail
 shows the way you came. `Enter` on a line that names several opens a short list to choose from.
+
+### Following a house
+
+A life ends in fifty years or so; a house lasts five hundred. Press `f` on a house's page to follow it. Its head is
+tracked: a living member who holds a throne, else the eldest of its blood. When the head dies, leaves the house, or a
+kinsman takes a throne, the tracking passes to the next head (their heir of the house, else its eldest) and a letter
+says so, on the news desk and in the house's saga. With "someone I follow" ticked, a run stops there.
+
+The **Tracked** tab lists the houses you follow first, then the lives you follow. For a house, the right side holds its
+saga: the reigns of its blood, oldest first, then each head you followed, the letter that brought them in, and their
+life as it was told while you followed it. `Enter` on a row opens its page. `f` stops following. A house stops following
+its head when you stop following the house, unless you followed that person yourself.
+
+Every hand-over is written into the world's record as a tracking act, so a reopened world tracks the same people, line
+by line. A house whose last member dies stays on the list, with "the line has ended".
+
+### Finding anything
+
+Press `/` (or `Ctrl+f`) from any tab or page and type any part of a name. The finder looks through every realm, house
+and town, and every person living or worth a page. Each find says what it is, with one fact to tell namesakes apart,
+for example `Inggerd I  (person: Dwarves, born -52, of Dwarves of Barhold; rules the Chiefdom of Barhold)`. `↑` `↓` choose, `Enter` opens
+the page, and `Esc` closes the finder.
 
 ### Searching and travelling the chronicle
 
