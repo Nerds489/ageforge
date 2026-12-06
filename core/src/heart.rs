@@ -294,6 +294,16 @@ impl State {
         None
     }
 
+    /// The same target `vengeance_target` finds, read without striking the dead from the list (for a player's view).
+    pub fn vengeance_seen(&self, r: usize) -> Option<(usize, String)> {
+        if r == NONE || !self.chars.has(r) { return None; }
+        self.chars[r].vendettas.iter().find(|(v, _, _)| {
+            if !self.chars.has(*v) || !self.chars[*v].alive { return false; }
+            let vr = self.chars[*v].realm;
+            vr != self.chars[r].realm && vr < self.realms.len() && !self.realms[vr].extinct
+        }).map(|(v, _, whom)| (*v, whom.clone()))
+    }
+
     pub fn avenged(&mut self, r: usize, v: usize, whom: &str) {
         self.chars[r].vendettas.retain(|x| x.0 != v);
         self.chars[r].stress = (self.chars[r].stress - 80.0).max(0.0);

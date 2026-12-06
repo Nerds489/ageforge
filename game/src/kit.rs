@@ -213,6 +213,39 @@ impl Ui {
         }
     }
 
+    /// A box of several lines of text (its id starts `ta:`): Enter starts a new line, and the lines are wrapped to the
+    /// box, the newest shown when they outgrow it.
+    pub fn text_area(&mut self, f: &mut Frame, r: Rect, id: &str, placeholder: &str) {
+        let Some(r) = Self::boxed_on_screen(f, r) else { return };
+        self.reg(id, r, true);
+        let focus = self.focused(id);
+        boxed(f.buffer_mut(), r, if focus { ACCENT } else { Color::Rgb(70, 70, 76) }, SURFACE);
+        let v = self.input(id);
+        let inner = inner1(r);
+        let (w, h) = (inner.width.max(1) as usize, inner.height as usize);
+        let buf = f.buffer_mut();
+        if v.is_empty() {
+            for (i, l) in placeholder.split('\n').take(h).enumerate() { buf.set_stringn(inner.x, inner.y + i as u16, l, w, Style::default().fg(MUTED).bg(SURFACE)); }
+            if focus { buf.set_string(inner.x, inner.y, "▏", Style::default().fg(ACCENT).bg(SURFACE)); }
+            return;
+        }
+        // each line of the text, cut into rows as wide as the box (the last row keeps a cell for the cursor)
+        let mut rows: Vec<String> = vec![];
+        for line in v.split('\n') {
+            let cs: Vec<char> = line.chars().collect();
+            if cs.is_empty() { rows.push(String::new()); continue; }
+            for chunk in cs.chunks(w) { rows.push(chunk.iter().collect()); }
+        }
+        if rows.last().is_some_and(|l| l.chars().count() >= w) { rows.push(String::new()); }
+        let first = rows.len().saturating_sub(h);
+        for (i, l) in rows[first..].iter().enumerate() { buf.set_stringn(inner.x, inner.y + i as u16, l, w, Style::default().fg(TEXT).bg(SURFACE)); }
+        if focus {
+            let last = rows.len() - first - 1;
+            let x = inner.x + rows.last().map(|l| l.chars().count()).unwrap_or(0) as u16;
+            if x < inner.x + inner.width && last < h { buf.set_string(x, inner.y + last as u16, "▏", Style::default().fg(ACCENT).bg(SURFACE)); }
+        }
+    }
+
     pub fn select(&mut self, f: &mut Frame, r: Rect, id: &str) {
         let Some(r) = Self::boxed_on_screen(f, r) else { return };
         self.reg(id, r, true);
@@ -425,6 +458,16 @@ impl Ui {
             _ => {}
         }
         let id = self.focus.clone();
+        if id.starts_with("ta:") {
+            let v = self.inputs.entry(id.clone()).or_default();
+            match k.code {
+                KeyCode::Backspace => { v.pop(); }
+                KeyCode::Enter => v.push('\n'),
+                KeyCode::Char(c) => v.push(c),
+                _ => return Act::None,
+            }
+            return Act::Changed(id);
+        }
         if self.inputs.contains_key(&id) || id.starts_with("in:") {
             let v = self.inputs.entry(id.clone()).or_default();
             match k.code {

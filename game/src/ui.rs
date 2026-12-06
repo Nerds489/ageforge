@@ -26,6 +26,7 @@ use crate::pages::{self, Ref};
 use crate::news::{self, Letter, Weight};
 use crate::session::{list_worlds, lk, pace_words, Opening, Session, CANCELLED, PACES, PRESETS, SIZES};
 
+mod agents_tab;
 mod map_tab;
 
 /// Under this the screens are not drawn at all: a notice says so (thirteen buttons need the width, the home screen and
@@ -33,8 +34,8 @@ mod map_tab;
 const MIN_COLS: u16 = 72;
 const MIN_ROWS: u16 = 20;
 
-/// "Trade" is the twelfth and stands last, so every tab before it keeps its number.
-const TABS: [&str; 12] = ["Realms", "Chronicle", "Transactions", "Economy", "Guild", "Wars", "People", "Tracked", "Map", "Books", "Minds", "Trade"];
+/// New tabs go last, so every tab before them keeps its number: "Trade" is the twelfth, "Agents" the thirteenth.
+const TABS: [&str; 13] = ["Realms", "Chronicle", "Transactions", "Economy", "Guild", "Wars", "People", "Tracked", "Map", "Books", "Minds", "Trade", "Agents"];
 const BOOKS: [&str; 17] = ["summary.md", "realms.md", "dynasties.md", "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md",
                            "trade.md", "society.md", "works.md", "dungeons.md", "bestiary.md", "calibration.md", "tracked.md", "minds.md"];
 
@@ -64,7 +65,7 @@ fn parts(r: Rect, n: usize) -> Vec<Rect> {
 
 fn notify(t: &mut Vec<Toast>, text: impl Into<String>, error: bool) { t.push(Toast { text: text.into(), error, at: Instant::now() }); }
 
-enum Modal { None, NewWorld, Confirm, God, Edit(usize), Pick(Vec<Ref>), News, Find }
+enum Modal { None, NewWorld, Confirm, God, Edit(usize), Pick(Vec<Ref>), News, Find, Seat(Option<u64>), Orders(usize) }
 
 /// A row of the Tracked tab: a house followed, or a life.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -115,6 +116,10 @@ struct App {
     found: (Vec<(Ref, String)>, usize),
     /// The Map tab's cursor, and whether the map has the arrow keys.
     map_tab: map_tab::MapTab,
+    /// How far the seat screen and the orders screen are scrolled.
+    form_scroll: u16,
+    /// What the orders screen shows of the person being played (`State::hand_view`), as it stood when last read.
+    orders_view: Value,
 }
 
 #[derive(Default)]
@@ -153,6 +158,10 @@ struct Views {
     trealms: Vec<Vec<String>>,
     /// One line for the Guild tab: the deed each people's guild rates highest today (`world::explain`).
     guild_minds: String,
+    /// The Agents tab: each seat's id, the person it plays and its row; the story of the seat picked; when it was read.
+    seats: Vec<(u64, Option<usize>, Vec<String>)>,
+    seat_detail: Vec<String>,
+    seats_at: Option<Instant>,
     last: Option<Instant>,
     /// The chronicle tab: the filter last drawn, how many events it has weighed, the events it picked (their
     /// places in the session's list) and their lines. A frame weighs only the events that came since the last one.
@@ -220,7 +229,7 @@ impl App {
         let mut app = App { ui: Ui::default(), toasts: vec![], modal: Modal::None, mui: Ui::default(), worlds: list_worlds(), opening: None, s: None, tab: 0,
                             acts: 0, views: Views { built: [-1; TABS.len()], ..Default::default() }, run_started: None, god_scroll: 0, dice: god::Dice::new(), quit: false,
                             small: false, trail: vec![], page: None, names: None, names_at: None, doors: vec![], here: Default::default(), back_focus: String::new(),
-                            finder: None, found: (vec![], 0), map_tab: Default::default() };
+                            finder: None, found: (vec![], 0), map_tab: Default::default(), form_scroll: 0, orders_view: Value::Null };
         app.ui.cursor.insert("worlds".into(), 0);
         app
     }
@@ -246,7 +255,9 @@ impl App {
         self.map_tab = Default::default();
         // every table has a row cursor, so Enter opens the page of what the row names; the logs and the books are
         // readers, which make their own cursor when first drawn
-        for id in ["realms", "people-list", "tracked-list", "books", "ledger", "econ", "classes", "rich", "parties", "quests", "tgoods", "tlanes", "trealms"] { self.ui.cursor.insert(id.into(), 0); }
+        for id in ["realms", "people-list", "tracked-list", "books", "ledger", "econ", "classes", "rich", "parties", "quests", "tgoods", "tlanes", "trealms", "seats"] { self.ui.cursor.insert(id.into(), 0); }
+        // someone is at the keyboard: a seat of theirs that is due stops the run for its orders
+        if let Some(s) = &self.s { s.table.keyboard.store(true, Ordering::SeqCst); }
         self.ui.selects.insert("trade-good".into(), Select::new("all goods", std::iter::once(("all goods".to_string(), json!(-1), String::new()))
             .chain(world::goods::GOODS.iter().enumerate().map(|(g, d)| (d.name.to_string(), json!(g), d.class.name().to_string()))).collect()).first());
         self.ui.selects.insert("chron-cat".into(), Select::new("all kinds", std::iter::once(("all kinds".to_string(), json!("all"), String::new())).chain(CATEGORIES.iter().map(|c| (c.to_string(), json!(c), String::new()))).collect()).first());
@@ -295,6 +306,12 @@ impl App {
             if let Modal::God = self.modal {
                 if self.mui.open.is_none() && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown) {
                     self.god_scroll = if k.code == KeyCode::PageUp { self.god_scroll.saturating_sub(10) } else { self.god_scroll + 10 };
+                    return;
+                }
+            }
+            if let Modal::Seat(_) | Modal::Orders(_) = self.modal {
+                if self.mui.open.is_none() && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown) {
+                    self.form_scroll = if k.code == KeyCode::PageUp { self.form_scroll.saturating_sub(10) } else { self.form_scroll + 10 };
                     return;
                 }
             }
@@ -350,6 +367,8 @@ impl App {
                 KeyCode::Char('/') => { self.open_find(); return; }
                 // follow: the house or the person whose page is open, or the row picked on the Tracked tab
                 KeyCode::Char('f') if !self.trail.is_empty() || self.tab == 7 => { self.follow_here(); return; }
+                // the Agents tab: seat someone, give orders, edit, pause, remove
+                KeyCode::Char(c @ ('a' | 'o' | 'e' | 'p' | 'x')) if self.tab == agents_tab::AGENTS && self.trail.is_empty() => { self.agents_key(c); return; }
                 // Space watches (or stops the run), unless a button has the focus: there it presses the button
                 KeyCode::Char(' ') if !(self.ui.focus.starts_with("fwd") || matches!(self.ui.focus.as_str(), "stop" | "god" | "end" | "close" | "track" | "untrack" | "edit")) => { self.press("watch"); return; }
                 KeyCode::Left => { self.set_tab((self.tab + TABS.len() - 1) % TABS.len()); return; }
@@ -378,6 +397,12 @@ impl App {
                     return;
                 }
             }
+            if let Modal::Seat(_) | Modal::Orders(_) = self.modal {
+                if matches!(m.kind, event::MouseEventKind::ScrollUp | event::MouseEventKind::ScrollDown) && self.mui.open.is_none() {
+                    self.form_scroll = if matches!(m.kind, event::MouseEventKind::ScrollUp) { self.form_scroll.saturating_sub(3) } else { self.form_scroll + 3 };
+                    return;
+                }
+            }
             let act = self.mui.mouse(m);
             self.modal_act(act);
             return;
@@ -393,7 +418,7 @@ impl App {
         self.map_tab.held = false;
         // Every tab hands the focus to its own first pane, never to a time button: Enter after an arrow key used to
         // run a hundred years on five of the eleven tabs.
-        self.ui.focus = match t { 0 => "realms", 1 => "chron", 2 => "ledger", 3 => "econ", 4 => "parties", 5 => "wars", 6 => "people-list", 7 => "tracked-list", 8 => "map", 9 => "books", 11 => "tgoods", _ => "minds" }.to_string();
+        self.ui.focus = match t { 0 => "realms", 1 => "chron", 2 => "ledger", 3 => "econ", 4 => "parties", 5 => "wars", 6 => "people-list", 7 => "tracked-list", 8 => "map", 9 => "books", 11 => "tgoods", 12 => "seats", _ => "minds" }.to_string();
     }
 
     fn home_act(&mut self, act: Act) {
@@ -558,6 +583,7 @@ impl App {
                     "tlanes" => { let c = self.named_in_row(&self.views.tlanes, "tlanes"); self.open_from(c); }
                     "trealms" => { let c = self.realm_of_row(&self.views.trealms, "trealms"); self.open_from(c); }
                     "page" | "chron" | "wars" | "tracked" | "desk" | "tx" | "hall" | "sheet" | "book" | "minds" => { let c = self.doors_here(&id); self.open_from(c); }
+                    x if x == "seats" || x.starts_with("seat-") => self.agents_pressed(x),
                     _ => {
                         if let Some(c) = id.strip_prefix("door:").and_then(|k| k.parse::<usize>().ok()).and_then(|k| self.doors.get(k).cloned()) { self.open_from(c); }
                     }
@@ -565,14 +591,14 @@ impl App {
             }
             Act::Changed(id) => {
                 if id == "in:people" { self.ui.cursor.insert("people-list".into(), 0); self.views.built[6] = -1; }
-                if id == "people-list" || id == "books" || id == "tracked-list" { self.views.built[self.tab] = -1; }
+                if id == "people-list" || id == "books" || id == "tracked-list" || id == "seats" { self.views.built[self.tab] = -1; }
                 // another good: its towns and its lanes, from the top; the map marks it too
                 if id == "trade-good" { self.views.built[11] = -1; self.views.built[8] = -1; for t in ["tgoods", "tlanes"] { self.ui.cursor.insert(t.into(), 0); self.ui.tops.remove(t); } }
                 // a changed filter starts again at the newest entry; a year typed into the box sends the cursor there
                 if id == "chron-cat" || id == "chron-level" || id == "in:chron" { self.ui.cursor.remove("chron"); self.ui.tops.remove("chron"); }
                 if id == "in:chron" { if let (_, Some(y)) = chron_query(&self.ui.input("in:chron")) { self.views.chron_go = Some(Go::Year(y)); } }
             }
-            Act::Scrolled => { if matches!(self.ui.focus.as_str(), "people-list" | "books" | "tracked-list") { self.views.built[self.tab] = -1; } }
+            Act::Scrolled => { if matches!(self.ui.focus.as_str(), "people-list" | "books" | "tracked-list" | "seats") { self.views.built[self.tab] = -1; } }
             Act::None => {}
         }
     }
@@ -654,6 +680,16 @@ impl App {
         u.selects.insert("good".into(), Select::new("Good", god::good_opts()));
         u.selects.insert("sea".into(), Select::new("Sea", god::sea_opts(&st)));
         u.set_input("in:amt", "");
+        person_form(&mut u, realms);
+        u.focus = "ra".into();
+        self.mui = u;
+        self.god_scroll = 0;
+        self.modal = Modal::God;
+    }
+}
+
+/// The controls for making a person: god mode's, and the seat screen's for a newcomer designed by hand.
+fn person_form(u: &mut Ui, realms: Vec<god::Opt>) {
         u.set_input("in:cname", "");
         u.selects.insert("cpeople".into(), Select::new("People", god::people_opts()));
         u.selects.insert("csex".into(), Select::new("Sex", vec![("woman".into(), json!(true), String::new()), ("man".into(), json!(false), String::new())]));
@@ -673,12 +709,9 @@ impl App {
         u.selects.insert("cambition".into(), Select::new("Ambition", god::ambition_opts()));
         u.selects.insert("cpreset".into(), Select::new("Start from a preset...", god::ARCHETYPES.iter().map(|a| (a.0.to_string(), json!(a.0), format!("{} level {}", a.1, a.2))).collect()));
         u.set_input("in:cstory", "");
-        u.focus = "ra".into();
-        self.mui = u;
-        self.god_scroll = 0;
-        self.modal = Modal::God;
-    }
+}
 
+impl App {
     fn open_edit(&mut self, c: usize) {
         let s = self.s.clone().unwrap();
         let Ok(st) = s.world.try_lock() else { return };
@@ -730,6 +763,8 @@ impl App {
             }
             Modal::God => self.god_pressed(act),
             Modal::Edit(c) => self.edit_pressed(c, act),
+            Modal::Seat(id) => self.seat_pressed(id, act),
+            Modal::Orders(c) => self.orders_pressed(c, act),
             Modal::News => match act {
                 // Enter on a letter (or a click on a name in one) leaves the desk for the page of what it names
                 Act::Pressed(id) if id == "letters" || id.starts_with("door:") => {
@@ -1054,6 +1089,7 @@ impl App {
                 self.views.tlanes = crate::sheet::lane_rows(&st, good);
                 self.views.trealms = crate::sheet::trade_rows(&st);
             }
+            agents_tab::AGENTS => self.build_agents(&st),
             _ => {}
         }
         self.views.built[self.tab] = stamp;
@@ -1076,6 +1112,8 @@ impl App {
             let card = { let mut d = lk(&s.desk); std::mem::take(&mut d.fresh) && d.digest.as_ref().is_some_and(|g| g.why.is_some() || g.to - g.from >= 10) };
             if card && matches!(self.modal, Modal::None) { self.open_news(false); } else { notify(&mut self.toasts, msg, false); }
         }
+        // a run that stopped for a seat at the keyboard opens its orders
+        self.poll_your_turn();
         header(f, Rect { y: y0, height: 1, ..area }, "Realm of Ages", &s.name());
         let year = s.year_now.load(Ordering::SeqCst);
         let ended = if s.ended() { " ENDED" } else { "" };
@@ -1132,6 +1170,7 @@ impl App {
         let follows = self.trail.last().is_some_and(|c| matches!(c.to, Ref::House(_) | Ref::Person(_))) || (self.trail.is_empty() && self.tab == 7);
         let keys: &[(&str, &str)] = if !self.trail.is_empty() && follows { &[("enter", "open"), ("esc", "back"), ("f", "follow"), (find, "find"), space, (news, "news"), ("^q", "Quit"), ("↑↓", "line")] }
                                     else if !self.trail.is_empty() { &[("enter", "open"), ("esc", "back"), (find, "find"), space, (news, "news"), ("^q", "Quit"), ("↑↓ Home End", "line")] }
+                                    else if self.tab == agents_tab::AGENTS && self.trail.is_empty() && !running_now { &[("a", "seat"), ("o", "orders"), ("e", "edit"), ("p", "pause"), ("x", "remove"), ("enter", "page"), space, ("←→", "tabs"), ("^q", "Quit")] }
                                     else if self.tab == 1 && !running_now { &[("enter", "open"), ("[ ] { }", "decade century"), (find, "find"), space, (news, "news"), ("^q", "Quit"), ("←→", "tabs")] }
                                     else if self.tab == map_tab::MAP && self.ui.focus == "map" && self.trail.is_empty() { map_keys = map_tab::keys(self.map_tab.held, running_now, space); &map_keys }
                                     else if running_now { &[("esc", "Stop"), space, ("- +", "pace"), (find, "find"), (news, "news"), ("←→", "tabs"), ("^q", "Quit"), ("↑↓ Home End", "scroll")] }
@@ -1312,6 +1351,7 @@ impl App {
                 let text = self.views.minds.clone();
                 self.linked(f, r, "minds", &markdown(&text), false);
             }
+            agents_tab::AGENTS => self.draw_agents(f, r),
             _ => {}
         }
     }
@@ -1338,6 +1378,8 @@ impl App {
             }
             Modal::God => self.draw_god(f, area),
             Modal::Edit(c) => self.draw_edit(f, area, c),
+            Modal::Seat(id) => self.draw_seat(f, area, id),
+            Modal::Orders(c) => self.draw_orders(f, area, c),
             Modal::News => {
                 let Some(s) = self.s.clone() else { return };
                 let (digest, letters) = { let d = lk(&s.desk); (d.digest.clone(), d.letters.iter().cloned().collect::<Vec<Letter>>()) };
@@ -1393,10 +1435,9 @@ impl App {
         let inner = modal(f, outer, MAGENTA);
         let inner = Rect { width: inner.width.saturating_sub(2), ..inner };
         let u = &mut self.mui;
-        let bottom = (inner.y + inner.height) as i32;
         let label = |f: &mut Frame, r: Rect, t: &str, st: Style| { f.buffer_mut().set_stringn(r.x, r.y, t, r.width as usize, st.bg(SURFACE)); };
         // each row is drawn only when it is wholly in view
-        let mut rows: Vec<(u16, Box<dyn FnMut(&mut Frame, Rect, &mut Ui)>)> = vec![];
+        let mut rows: Vec<FormRow> = vec![];
         rows.push((1, Box::new(move |f, r, _| label(f, r, "GOD MODE  (every act is written into the chronicle)", Style::default().fg(MAGENTA).add_modifier(Modifier::BOLD)))));
         rows.push((1, Box::new(move |f, r, _| label(f, r, "The world", Style::default().fg(TEXT).add_modifier(Modifier::BOLD)))));
         rows.push((3, Box::new(|f, r, u| { let p = parts(r, 3); u.select(f, p[0], "ra"); u.select(f, p[1], "rb"); u.select(f, p[2], "land"); })));
@@ -1426,31 +1467,7 @@ impl App {
             &["embargo", "close", "glut", "blightl", "blights"], &[],
             &["in:cname", "cpeople", "csex", "in:cage", "crealm"], &["cclass", "in:clevel", "in:cprow", "in:ctal", "in:cgold"], &["in:cattrs", "cpers"],
             &["cgen", "clat", "chero"], &["corigin", "cambition", "cpreset", "in:cstory"], &[], &["create", "close"]];
-        let heights: Vec<i32> = rows.iter().map(|(h, _)| *h as i32).collect();
-        let total: i32 = heights.iter().map(|h| h + 1).sum();
-        let max = (total - inner.height as i32).max(0);
-        if let Some(ri) = ROW_IDS.iter().position(|ids| ids.contains(&u.focus.as_str())) {
-            let top: i32 = heights[..ri].iter().map(|h| h + 1).sum();
-            let s = self.god_scroll as i32;
-            if top < s { self.god_scroll = top as u16; }
-            if top + heights[ri] > s + inner.height as i32 { self.god_scroll = (top + heights[ri] - inner.height as i32).clamp(0, max) as u16; }
-        }
-        if self.god_scroll as i32 > max { self.god_scroll = max as u16; }
-        let mut y = inner.y as i32 - self.god_scroll as i32;
-        for (h, mut draw) in rows {
-            let h = h as i32;
-            if y >= inner.y as i32 && y + h <= bottom { draw(f, Rect { x: inner.x, y: y as u16, width: inner.width, height: h as u16 }, u); }
-            y += h + 1;
-        }
-        u.order = ROW_IDS.iter().flat_map(|ids| ids.iter().map(|x| x.to_string())).collect();
-        let max = max as u16;
-        if max > 0 {
-            let buf = f.buffer_mut();
-            let x = outer.x + outer.width - 3;
-            for yy in 0..inner.height { buf[(x, inner.y + yy)].set_symbol("│").set_style(Style::default().fg(Color::Rgb(70, 70, 70)).bg(SURFACE)); }
-            let pos = inner.y + (self.god_scroll as u32 * (inner.height as u32 - 1) / max as u32) as u16;
-            buf[(x, pos)].set_symbol("█").set_style(Style::default().fg(MAGENTA).bg(SURFACE));
-        }
+        scroll_form(f, outer, inner, rows, &ROW_IDS, &mut self.god_scroll, u, MAGENTA);
     }
 
     fn draw_edit(&mut self, f: &mut Frame, area: Rect, c: usize) {
@@ -1483,6 +1500,42 @@ impl App {
         u.button(f, rr[1], "kill", "Strike down", Variant::Error);
         u.button(f, rr[2], "raise", "Raise from the dead", Variant::Warning);
         u.button(f, rr[3], "close", "Close", Variant::Default);
+    }
+}
+
+/// A row of a tall form: its height, and what draws it.
+type FormRow<'a> = (u16, Box<dyn FnMut(&mut Frame, Rect, &mut Ui) + 'a>);
+
+/// A tall form in a modal (god mode, the seat screen): rows of controls, each drawn only when wholly in view, kept
+/// scrolled so the focused control shows, with a bar on the right when it scrolls. `ids` names each row's controls in
+/// Tab order, one entry a row, so Tab reaches a control scrolled out of view.
+#[allow(clippy::too_many_arguments)]
+fn scroll_form(f: &mut Frame, outer: Rect, inner: Rect, rows: Vec<FormRow>, ids: &[&[&str]], scroll: &mut u16, u: &mut Ui, color: Color) {
+    let bottom = (inner.y + inner.height) as i32;
+    let heights: Vec<i32> = rows.iter().map(|(h, _)| *h as i32).collect();
+    let total: i32 = heights.iter().map(|h| h + 1).sum();
+    let max = (total - inner.height as i32).max(0);
+    if let Some(ri) = ids.iter().position(|ids| ids.contains(&u.focus.as_str())).filter(|&ri| ri < heights.len()) {
+        let top: i32 = heights[..ri].iter().map(|h| h + 1).sum();
+        let s = *scroll as i32;
+        if top < s { *scroll = top as u16; }
+        if top + heights[ri] > s + inner.height as i32 { *scroll = (top + heights[ri] - inner.height as i32).clamp(0, max) as u16; }
+    }
+    if *scroll as i32 > max { *scroll = max as u16; }
+    let mut y = inner.y as i32 - *scroll as i32;
+    for (h, mut draw) in rows {
+        let h = h as i32;
+        if y >= inner.y as i32 && y + h <= bottom { draw(f, Rect { x: inner.x, y: y as u16, width: inner.width, height: h as u16 }, u); }
+        y += h + 1;
+    }
+    u.order = ids.iter().flat_map(|ids| ids.iter().map(|x| x.to_string())).collect();
+    let max = max as u16;
+    if max > 0 && inner.height > 0 {
+        let buf = f.buffer_mut();
+        let x = outer.x + outer.width - 3;
+        for yy in 0..inner.height { buf[(x, inner.y + yy)].set_symbol("│").set_style(Style::default().fg(Color::Rgb(70, 70, 70)).bg(SURFACE)); }
+        let pos = inner.y + (*scroll as u32 * (inner.height as u32 - 1) / max as u32) as u16;
+        buf[(x, pos)].set_symbol("█").set_style(Style::default().fg(color).bg(SURFACE));
     }
 }
 
@@ -1765,6 +1818,52 @@ mod tests {
     }
 
     /// The first line of the open page at or after `from` that holds a door of the kind asked for.
+    /// The Agents tab, the seat screen (new and editing) and the orders screen draw at every size, and the tab's keys
+    /// open them: a seats a program or the player, e edits the seat picked, o opens its person's orders.
+    #[test]
+    fn the_agents_tab_and_its_screens_draw_at_any_size() {
+        let (dir, s, mut app) = grown("seats", 12);
+        let mut me = crate::agents::Spec::program("Me", "", "Rule well.\nFeed the poor.");
+        me.kind = crate::agents::Kind::Keyboard;
+        let c = crate::agents::seat(&s, me, crate::agents::Pick::Living, &mut app.dice).unwrap();
+        let id = lk(&s.table.seats)[0].id;
+        for (w, h) in WINDOWS {
+            app.set_tab(agents_tab::AGENTS);
+            draw_at(&mut app, w, h);
+            app.open_seat(None);
+            draw_at(&mut app, w, h);
+            app.open_seat(Some(id));
+            draw_at(&mut app, w, h);
+            app.open_orders(c);
+            draw_at(&mut app, w, h);
+            app.modal = Modal::None;
+        }
+        app.set_tab(agents_tab::AGENTS);
+        draw_at(&mut app, 160, 48);
+        assert!(screen(&mut app, 160, 48).contains("you, at the keyboard"), "the seat is not on the tab");
+        press(&mut app, KeyCode::Char('a'));
+        assert!(matches!(app.modal, Modal::Seat(None)), "a did not open the seat screen");
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('e'));
+        assert!(matches!(app.modal, Modal::Seat(Some(x)) if x == id), "e did not open the seat to edit");
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('o'));
+        assert!(matches!(app.modal, Modal::Orders(x) if x == c), "o did not open the orders");
+        // a line in the journal, given from the screen, is an order in the record
+        app.mui.set_input("in:ojournal", "Written at the keyboard.");
+        app.orders_pressed(c, Act::Pressed("oj".into()));
+        assert_eq!(lk(&s.meta)["ops"].as_array().unwrap().last().unwrap()[1], "journal");
+        // the prompt box keeps its lines
+        app.open_seat(None);
+        app.mui.focus = "ta:sprompt".into();
+        for k in [KeyCode::Char('a'), KeyCode::Enter, KeyCode::Char('b')] { press(&mut app, k); }
+        assert_eq!(app.mui.input("ta:sprompt"), "a\nb");
+        app.modal = Modal::None;
+        drop(app);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn line_with(app: &App, from: usize, want: fn(&Ref) -> bool) -> usize {
         let page = &app.page.as_ref().expect("no page is built").1;
         (from..page.lines.len()).find(|&n| page.lines[n].iter().any(|s| s.link.is_some_and(|k| page.doors[k].iter().any(want)))).expect("the page has no such door")

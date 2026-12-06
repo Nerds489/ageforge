@@ -167,6 +167,8 @@ pub struct Session {
     pub watching: AtomicBool,
     /// How fast time runs: an index into `PACES`. It may change while years run, and the next year keeps to it.
     pub pace: AtomicUsize,
+    /// The seats playing people of this world: agent programs and the player at the keyboard (`agents`).
+    pub table: crate::agents::Table,
 }
 
 /// A world being opened: how far the replay of its record has come, and the way to call it off. The replay itself is
@@ -350,6 +352,11 @@ fn replay(st: &mut State, ops: &[Value], opening: &Opening) -> Result<usize, Str
                     (Some(act), Some(args)) => { if st.god_act(act, args).is_err() { failed += 1; } }
                     _ => return Err(format!("its record holds an act it cannot read: {op}")),
                 },
+                // an order from whoever plays a person (`world::agency`, `agents`)
+                Some("order") => match (op[1].as_str(), op[2].as_object()) {
+                    (Some(act), Some(args)) => { if st.order_act(act, args).is_err() { failed += 1; } }
+                    _ => return Err(format!("its record holds an order it cannot read: {op}")),
+                },
                 _ => return Err(format!("its record holds an entry it cannot read: {op}")),
             }
             Ok(())
@@ -399,13 +406,14 @@ pub fn verify(dir: &Path) -> Result<String, String> {
 impl Session {
     fn wrap(dir: PathBuf, meta: Value, st: State) -> Arc<Session> {
         let year = st.year;
+        let table = crate::agents::Table::load(&dir);
         let keys: Option<Vec<String>> = meta["watch"].as_array().map(|a| a.iter().filter_map(|k| k.as_str().map(String::from)).collect());
         let desk = crate::news::Desk { watch: keys.map(|k| crate::news::Watch::from_keys(&k)).unwrap_or_default(), ..Default::default() };
         Arc::new(Session { desk: Mutex::new(desk), watching: AtomicBool::new(false), pace: AtomicUsize::new(0),
                            dir, meta: Mutex::new(meta), world: Mutex::new(st), events: Mutex::new(vec![]), ev_index: Mutex::new(0), book_from: Mutex::new(0),
                            running: AtomicBool::new(false), stop: AtomicBool::new(false), done: AtomicI64::new(0), total: AtomicI64::new(0),
                            year_now: AtomicI64::new(year), message: Mutex::new(None), broken: AtomicBool::new(false), want_view: AtomicBool::new(false), books_stale: AtomicBool::new(false),
-                           snap_stale: AtomicBool::new(false), opened: Mutex::new(String::new()) })
+                           snap_stale: AtomicBool::new(false), opened: Mutex::new(String::new()), table })
     }
 
     /// A new world in the worlds folder, named after `name`.
@@ -745,6 +753,13 @@ impl Session {
             for n in 0..years {
                 if s.stop.load(Ordering::SeqCst) { break; }
                 let began = Instant::now();
+                // the seats that are due give their orders before the year runs; a seat at the keyboard stops the run
+                if let Err(why) = s.table.consult(&s) {
+                    lk(&s.desk).stopped_for = Some(why);
+                    s.stop.store(true, Ordering::SeqCst);
+                    break;
+                }
+                if s.stop.load(Ordering::SeqCst) { break; }
                 let mut st = lk(&s.world);
                 // The guard lives outside the closure, so a panic inside it neither poisons the lock nor kills the thread.
                 let year = st.year + 1;
@@ -754,6 +769,8 @@ impl Session {
                     break;
                 }
                 s.record(json!(["step", 1]));
+                // a seat whose person died this year goes on with their heir, or is emptied
+                s.table.after_year(&s, &mut st);
                 let seen = lk(&s.events).len();
                 s.flush(&st);
                 // the desk reads the year's entries; it is told the world, and changes nothing in it
@@ -894,6 +911,38 @@ impl Session {
         self.save();
         self.snap_stale.store(true, Ordering::SeqCst);
         if out.is_ok() { self.books_stale.store(true, Ordering::SeqCst); }
+        out
+    }
+
+    /// An order from whoever plays a person (`world::agency`), done to the world and written into its record. For
+    /// the screen, between runs.
+    pub fn order(&self, act: &str, args: serde_json::Map<String, Value>) -> Result<String, String> {
+        if self.running.load(Ordering::SeqCst) { return Err("wait for the years to finish".into()); }
+        if self.broken.load(Ordering::SeqCst) { return Err("this world broke during a year; reopen it first".into()); }
+        let mut st = lk(&self.world);
+        let out = self.order_on(&mut st, act, args);
+        self.flush(&st);
+        drop(st);
+        self.save();
+        self.snap_stale.store(true, Ordering::SeqCst);
+        if out.is_ok() { self.books_stale.store(true, Ordering::SeqCst); }
+        out
+    }
+
+    /// The same, with the world already held: the table gives its seats' orders this way between the years of a run.
+    /// An order that panics marks the world broken and is not recorded, as an act of the gods that panics is not.
+    pub(crate) fn order_on(&self, st: &mut State, act: &str, args: serde_json::Map<String, Value>) -> Result<String, String> {
+        if self.broken.load(Ordering::SeqCst) { return Err("this world broke during a year; reopen it first".into()); }
+        let Ok(out) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| st.order_act(act, &args))) else {
+            self.broken.store(true, Ordering::SeqCst);
+            let why = lk(&LAST_PANIC).take().unwrap_or_else(|| "unknown failure".into());
+            let text = format!("The order ({act}) broke the world ({why}). It is not in the record; reopening the world replays it to just before the order.");
+            eprintln!("{text}");
+            *lk(&self.message) = Some(text.clone());
+            return Err(text);
+        };
+        // recorded whether or not it was taken, as acts are: a refusal changes nothing, and replays as one
+        self.record(json!(["order", act, Value::Object(args)]));
         out
     }
 

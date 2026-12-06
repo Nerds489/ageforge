@@ -16,6 +16,7 @@ use numpy::{PyArray2, PyReadonlyArray1, PyReadonlyArray2, IntoPyArray};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 
+pub mod agency;
 pub mod beasts;
 pub mod tongues;
 pub mod civics;
