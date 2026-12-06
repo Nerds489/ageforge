@@ -5,7 +5,8 @@
 Ageforge runs *Realm of Ages*, a fantasy world that writes itself. Four peoples begin as scattered tribes. Over the
 centuries they become chiefdoms, kingdoms and empires, with dynasties, wars, plagues, famines, markets, magic,
 monsters and legends, and none of it is scripted. You set a world going, run it a year or a thousand at a time,
-read everything that happened, and reach in as a god whenever you like.
+read everything that happened, and reach in as a god whenever you like. You can also play someone in it, or seat
+agent programs (a language model, a strategy of your own) to play its people against each other.
 
 ```sh
 bin/realm-tui
@@ -17,6 +18,7 @@ That is the whole install. The first run builds the game, which needs a Rust too
 - [Quick start](#quick-start)
 - [What lives in a world](#what-lives-in-a-world)
 - [Playing](#playing)
+- [Agents at the table](#agents-at-the-table)
 - [Worlds on disk](#worlds-on-disk)
 - [Running without the interface](#running-without-the-interface)
 - [Measured against history](#measured-against-history)
@@ -29,7 +31,7 @@ That is the whole install. The first run builds the game, which needs a Rust too
 
 1. Run `bin/realm-tui`. Any terminal of at least 72 x 20 will do; a bigger one shows more.
 2. Choose **Start new world**, give it a name, and keep the default seed and size or pick your own.
-3. Press `5` to run a hundred years, or `Space` to let time run until something worth stopping for happens.
+3. Press `3` to run a hundred years, or `Space` to let time run until something worth stopping for happens.
 4. Read: the **Chronicle** tab for what happened, **Realms** for who holds what, **People** for anyone in particular.
    Press `Enter` on any name to open its page.
 5. Press `g` for god mode when you want to change the world's course.
@@ -227,6 +229,7 @@ world.
 | **Books** | the books the world has written about itself (see below) |
 | **Minds** | each guild, ruling house and people: what it sees, what it leans towards and why, what it has learnt |
 | **Trade** | every good's price, where it is cheapest and dearest, the busiest lanes, and what each realm sells, buys and lacks |
+| **Agents** | the seats at the table: who plays whom, how each stands, what it said, and the talk both ways ([Agents at the table](#agents-at-the-table)) |
 
 On the **Trade** tab, choose a good at the top left to see every town's price for it, the lanes it travels and its
 price through the ages. The **Map** tab then marks the towns that sell it (`$`) and the towns that go without (`!`).
@@ -305,6 +308,57 @@ Every act is written into the world's record, so a reopened world replays your i
 
 A world never ends until you end it. **End world** closes its chronicle for good. **Close** goes back to the worlds
 list, and the world waits there as you left it.
+
+---
+
+## Agents at the table
+
+People of the world can be played from outside it: by you, or by agent programs. A played person lives by the same
+rules as everyone else; what changes is who makes a handful of their choices:
+
+| Choice | Made otherwise by |
+|---|---|
+| a hero's deed each year (rest, train, hunt, delve, war, guard, study, serve, bounty) | their people's guild |
+| taking up the hero's calling | chance, pushed by their ambition |
+| the ambition their life turns on | their people's mind, at coming of age |
+| a ruler's leaning on relief, tax relief, thrift, forced loans, war and peace | their house's doctrine |
+| a ruler's war on a neighbour, and peace | the ruler's urges and the realm's relations |
+
+A war still needs a cause, contact and no truce, and a foe that is winning refuses peace: orders go through the same
+checks the world makes for anyone.
+
+**Seating someone.** On the **Agents** tab press `a`. Give the seat a name, choose who sits there (an agent program,
+or you at the keyboard), pick a program the game ships with or type any command, and choose who they play:
+- someone grown and alive, at random;
+- a newcomer with a random people, realm, calling and origin;
+- someone alive, chosen from a list;
+- a newcomer you design, with god mode's form and presets.
+
+Then say how often they are asked (every year, or every few), how long a program has to answer, and whether the seat
+goes on with their heir when they die. Last, write the **starting prompt**: who they are to be, what they want, how to
+play. A program is given it when it sits down; `@file` reads it from a file.
+
+**Playing.** Before each year the seats that are due are asked for their orders, and sooner when something changes
+for their person (a crown, a war, a wound, the road). A seat that is yours stops the run and opens the orders screen;
+give your orders and move the world on. `o` opens the orders of any seat's person, so you can overrule an agent; `e`
+edits a seat, `p` pauses it, `x` removes it.
+
+| Key (Agents tab) | Does |
+|---|---|
+| `a` | seat someone |
+| `o` | give the picked seat's person orders |
+| `e` | edit the seat: its program, prompt, timing and what happens at death |
+| `p` | pause or resume the seat (a paused seat's person keeps their standing orders) |
+| `x` | remove the seat; its person goes back to their own nature |
+| `Enter` | open the person's page |
+
+**The programs.** `tools/agents/claude_agent.py` asks Claude each turn: it needs `pip install anthropic`, and
+`ant auth login` or `ANTHROPIC_API_KEY`. `tools/agents/random_agent.py` plays at random within the rules, for trying
+the table out, and is the shortest program to copy for your own. Any program in any language can take a seat: it
+reads and writes JSON lines, as [tools/agents/PROTOCOL.md](tools/agents/PROTOCOL.md) sets out.
+
+**Replay.** Orders are written into the world's record, so a reopened world grows the same and its agents are not
+asked again about years already run. A world nobody plays grows exactly as it did before.
 
 ---
 
@@ -387,12 +441,15 @@ target/release/ageforge run --years 1000 --seed 7 --dir my-world
 | `--dir D` | `realm_run` | the world's folder |
 | `--fresh` | off | start the world in `D` again |
 | `--nudge N` | 0 | found the world with one town a part in a billion larger or smaller (see below) |
+| `--agents SEATS.json` | none | seat agent programs before the years run ([tools/agents/PROTOCOL.md](tools/agents/PROTOCOL.md#seating-agents)) |
 
 - **Resuming:** run again on the same `--dir` and the world picks up where it left off.
 - **`--fresh`:** clears only a folder that holds a world, and then only the world's own files. A folder that holds
   anything else is refused.
 - **Bad input:** a value that is not a number, a number below its floor, and an unknown command are all refused with
   exit code 1 and the reason.
+- **Followed people:** the game stops a run when someone you follow dies or takes a throne; here nobody is looking, so
+  the run goes on to the years asked for (it says each such stop as it passes).
 
 Two more commands:
 
@@ -561,6 +618,7 @@ python3 tools/reference_check.py --seeds 1 4 7 --years 300 --out realm_run/refer
 | `core/src/engine.rs` | seeding and running the years |
 | `core/src/snapshot.rs` | the snapshot format |
 | `core/src/godmode.rs` | the acts of the gods |
+| `core/src/agency.rs` | people played from outside the world: their standing orders, the orders, and what they are told |
 | `core/src/mind.rs`, `minds.rs` | the small neural network, and the houses' and peoples' minds built on it |
 | `core/src/explain.rs` | any mind told in words: `State::explain(MindOf::...)`; it reads and never draws |
 | `core/src/<system>.rs` | one module per system: `climate`, `economy`, `stewardship`, `populace`, `dynasty`, `titles`, `civics`, `governance`, `war`, `sea`, `court`, `heart`, `opinion`, `crafts`, `society`, `power`, `monsters`, `ecology`, `heroes`, `wardens`, `legends`, `beasts`, `tongues`, `shinobi`, `works`, `lives` |
@@ -570,12 +628,15 @@ python3 tools/reference_check.py --seeds 1 4 7 --years 300 --out realm_run/refer
 | `game/src/session.rs` | a world in play: running, saving and opening |
 | `game/src/news.rs` | the news desk |
 | `game/src/god.rs` | god mode, the creator and the editor |
+| `game/src/agents.rs` | the table: agent programs and the player's seats, their turns and the protocol |
+| `game/src/ui/agents_tab.rs` | the Agents tab, the seat screen and the orders screen |
 | `game/src/sheet.rs` | character sheets and the tabs' tables |
 | `game/src/pages.rs` | the pages of realms, houses, towns and people |
 | `game/src/stats.rs` | `metrics.json` and `ageforge stats` |
 | `game/src/books.rs`, `map.rs`, `events.rs` | the books, the maps, and the chronicle's kinds |
 | `realm_of_ages/` | the Python reference engine |
 | `tools/` | `ci-local.sh` and `reference_check.py` |
+| `tools/agents/` | the protocol for agent programs, and the two the game ships with |
 | `bin/realm-tui` | builds the game when its sources change, then opens it |
 
 ---

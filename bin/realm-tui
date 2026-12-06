@@ -7,4 +7,4 @@ if [ ! -x "$bin" ] || [ -n "$(find "$here/core/src" "$here/game/src" -newer "$bi
     echo "Building Ageforge..."
     (cd "$here" && cargo build --release -p ageforge) || exit 1
 fi
-AGEFORGE_WORLDS="${AGEFORGE_WORLDS:-$here/worlds}" exec "$bin" "$@"
+AGEFORGE_HOME="${AGEFORGE_HOME:-$here}" AGEFORGE_WORLDS="${AGEFORGE_WORLDS:-$here/worlds}" exec "$bin" "$@"
