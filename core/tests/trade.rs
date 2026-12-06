@@ -316,41 +316,49 @@ fn a_shut_road_raises_the_price_beyond_it() {
 /// there (seed 7 at 480 x 270, year 200: 0.20 of the base to 0.99 in twelve years, and no further).
 #[test]
 fn a_town_cut_off_grows_dear_and_a_fed_town_does_not() {
-    let mut st = world(5, 200);
-    let res = st.deposit_counts();
-    let salt = RESOURCES.iter().position(|r| r.name == GOODS[SALT].deposit).unwrap();
-    let base = GOODS[SALT].base;
-    let town = st.trade.markets.iter().filter(|m| !res[m.town].iter().any(|x| x.0 == salt) && m.bought.0[SALT] > 0.0 && m.supply.0[SALT] >= 0.9)
-        .max_by(|a, b| st.towns[a.town].pop.total_cmp(&st.towns[b.town].pop).then(b.town.cmp(&a.town))).map(|m| m.town)
-        .expect("seed 5 has a town fed with salt it bought");
-    let name = st.towns[town].name.clone();
-    st.trade.closed.push((town, st.year + 1000));
-    // each market by its town, not its place in the list: a market can close, or open, in twelve years
-    let start: Vec<(usize, f64)> = st.trade.markets.iter().map(|m| (m.town, m.price.0[SALT])).collect();
-    let before = start.iter().find(|x| x.0 == town).unwrap().1;
-    let mut fed = vec![true; start.len()];
-    let mut was = before;
-    for year in 1..=12 {
-        st.goods_year(&res);
-        let m = st.trade.markets.iter().find(|m| m.town == town).expect("the town cut off keeps its market");
-        // it eats what it held in the first year, and then has none
-        if year > 1 { assert_eq!(m.supply.0[SALT], 0.0, "year {year}: {name} is cut off and used salt"); }
-        // it climbs, and holds where it settles (its asking moves a little as what is asked of it settles)
-        assert!(m.price.0[SALT] > 0.99 * was, "year {year}: {name} is cut off and its salt fell from {was} to {}", m.price.0[SALT]);
-        was = m.price.0[SALT];
-        for (j, &(t, _)) in start.iter().enumerate() {
-            let still = st.trade.markets.iter().find(|m| m.town == t).is_some_and(|m| m.bought.0[SALT] > 0.0 && m.supply.0[SALT] >= 0.9 && m.sold.0[SALT] == 0.0);
-            if !still { fed[j] = false; }
+    // every world tried is held to the claims for the town cut off; the search moves on only from a world with no
+    // town fed with salt it bought, or fewer than three fed every year beside it, to compare (seed 5 first, the world
+    // it was written for), so the test proves something whatever the rules have made of any one world's history
+    let mut seen = Vec::new();
+    for seed in [5u64, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12] {
+        let mut st = world(seed, 200);
+        let res = st.deposit_counts();
+        let salt = RESOURCES.iter().position(|r| r.name == GOODS[SALT].deposit).unwrap();
+        let base = GOODS[SALT].base;
+        let town = st.trade.markets.iter().filter(|m| !res[m.town].iter().any(|x| x.0 == salt) && m.bought.0[SALT] > 0.0 && m.supply.0[SALT] >= 0.9)
+            .max_by(|a, b| st.towns[a.town].pop.total_cmp(&st.towns[b.town].pop).then(b.town.cmp(&a.town))).map(|m| m.town);
+        let Some(town) = town else { seen.push(format!("seed {seed}: no town fed with salt it bought")); continue };
+        let name = st.towns[town].name.clone();
+        st.trade.closed.push((town, st.year + 1000));
+        // each market by its town, not its place in the list: a market can close, or open, in twelve years
+        let start: Vec<(usize, f64)> = st.trade.markets.iter().map(|m| (m.town, m.price.0[SALT])).collect();
+        let before = start.iter().find(|x| x.0 == town).unwrap().1;
+        let mut fed = vec![true; start.len()];
+        let mut was = before;
+        for year in 1..=12 {
+            st.goods_year(&res);
+            let m = st.trade.markets.iter().find(|m| m.town == town).expect("the town cut off keeps its market");
+            // it eats what it held in the first year, and then has none
+            if year > 1 { assert_eq!(m.supply.0[SALT], 0.0, "year {year}: {name} is cut off and used salt"); }
+            // it climbs, and holds where it settles (its asking moves a little as what is asked of it settles)
+            assert!(m.price.0[SALT] > 0.99 * was, "year {year}: {name} is cut off and its salt fell from {was} to {}", m.price.0[SALT]);
+            was = m.price.0[SALT];
+            for (j, &(t, _)) in start.iter().enumerate() {
+                let still = st.trade.markets.iter().find(|m| m.town == t).is_some_and(|m| m.bought.0[SALT] > 0.0 && m.supply.0[SALT] >= 0.9 && m.sold.0[SALT] == 0.0);
+                if !still { fed[j] = false; }
+            }
         }
+        assert!(was > 1.8 * base && was > 1.5 * before, "{name} has gone twelve years without salt and pays {} times the base, against {} before", was / base, before / base);
+        let fed: Vec<(usize, f64)> = start.iter().zip(&fed).filter(|(x, &f)| f && x.0 != town).map(|(x, _)| *x).collect();
+        if fed.len() < 3 { seen.push(format!("seed {seed}: only {} towns fed with salt every year", fed.len())); continue; }
+        let price_now = |t: usize| st.trade.markets.iter().find(|m| m.town == t).unwrap().price.0[SALT];
+        let then = fed.iter().map(|x| x.1).sum::<f64>() / fed.len() as f64;
+        let now = fed.iter().map(|x| price_now(x.0)).sum::<f64>() / fed.len() as f64;
+        assert!(now <= 1.1 * then && now < base, "the {} towns fed every year pay {} times the base for salt, against {} before", fed.len(), now / base, then / base);
+        st.check_invariants().unwrap();
+        return;
     }
-    assert!(was > 1.8 * base && was > 1.5 * before, "{name} has gone twelve years without salt and pays {} times the base, against {} before", was / base, before / base);
-    let fed: Vec<(usize, f64)> = start.iter().zip(&fed).filter(|(x, &f)| f && x.0 != town).map(|(x, _)| *x).collect();
-    assert!(fed.len() >= 3, "only {} towns were fed with salt every year", fed.len());
-    let price_now = |t: usize| st.trade.markets.iter().find(|m| m.town == t).unwrap().price.0[SALT];
-    let then = fed.iter().map(|x| x.1).sum::<f64>() / fed.len() as f64;
-    let now = fed.iter().map(|x| price_now(x.0)).sum::<f64>() / fed.len() as f64;
-    assert!(now <= 1.1 * then && now < base, "the {} towns fed every year pay {} times the base for salt, against {} before", fed.len(), now / base, then / base);
-    st.check_invariants().unwrap();
+    panic!("no world had a town cut off with three fed beside it: {}", seen.join("; "));
 }
 
 /// Trade pays what it moved: every town's trade gain is its own market's sales and purchases of the year, so a town
@@ -575,50 +583,59 @@ fn a_town_supplied_with_comforts_above_the_world_is_happier_and_the_world_is_not
 #[test]
 fn coin_moves_with_trade_and_none_is_made_or_lost() {
     use _core::trade::coin_purse;
-    let mut st = world(2, 150);
-    st.cultures[0].innovations.insert("Coinage");
-    st.run_years(60);
-    let coined = st.coined();
-    let res = st.deposit_counts();
-    let n = st.towns.len();
     let coin = |st: &State| -> Vec<f64> { st.towns.iter().map(|t| t.coin.unwrap_or(0.0)).collect() };
     let gold = |st: &State| -> f64 { st.realms.iter().map(|k| k.gold).sum() };
-    // what each town held, and could pay out before it took anything in, as the market opened
-    let before = coin(&st);
-    let purse: Vec<f64> = (0..n).map(|t| coin_purse(st.towns[t].coin, st.towns[t].income)).collect();
-    let gold_before = gold(&st);
-    st.goods_year(&res);
-    let after = coin(&st);
-    let (mut limited, mut tolled, mut bartered, mut in_debt) = (0, 0, 0, 0);
-    let mut moved = 0.0f64;
-    for m in &st.trade.markets {
-        let (t, s) = (m.town, &st.towns[m.town]);
-        let scale = 1e-9 * (m.sales + m.purchases + before[t].abs() + 1.0);
-        assert!((after[t] - before[t] - m.coin).abs() <= scale, "{}'s coin moved {} where its market took in {} net", s.name, after[t] - before[t], m.coin);
-        if coined[s.realm] {
-            assert!(-m.coin <= purse[t].max(0.0) + scale, "{} paid out {} net with {} to spend", s.name, -m.coin, purse[t]);
-            if m.short > 0.0 { limited += 1; }
-            if m.tolls > 0.0 { tolled += 1; }
-        } else {
-            // it pays in kind: no toll and no coin, and what coin it takes in is for what it sold
-            assert!(m.tolls == 0.0 && m.short == 0.0, "{} barters, yet paid {} in tolls and fell {} short", s.name, m.tolls, m.short);
-            assert!(m.coin >= 0.0 && m.coin <= m.sales + scale, "{} barters, bought {} and sold {}, yet its coin moved {}", s.name, m.purchases, m.sales, m.coin);
-            if m.purchases > 0.0 { bartered += 1; }
-            if m.purchases > m.sales { in_debt += 1; }
+    // the books are checked in every world tried; the search stops at the first world that holds a coined town to its
+    // purse, takes a toll, and has a bartering town buy and one buy more than it sold, so the test proves something
+    // whatever the rules have made of any one world's history (seed 2 first, the world it was written for)
+    let mut seen = Vec::new();
+    let (mut st, coined) = 'seeds: {
+        for seed in [2u64, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] {
+            let mut st = world(seed, 150);
+            st.cultures[0].innovations.insert("Coinage");
+            st.run_years(60);
+            let coined = st.coined();
+            let res = st.deposit_counts();
+            let n = st.towns.len();
+                // what each town held, and could pay out before it took anything in, as the market opened
+                let before = coin(&st);
+                let purse: Vec<f64> = (0..n).map(|t| coin_purse(st.towns[t].coin, st.towns[t].income)).collect();
+                let gold_before = gold(&st);
+                st.goods_year(&res);
+                let after = coin(&st);
+                let (mut limited, mut tolled, mut bartered, mut in_debt) = (0, 0, 0, 0);
+                let mut moved = 0.0f64;
+                for m in &st.trade.markets {
+                    let (t, s) = (m.town, &st.towns[m.town]);
+                    let scale = 1e-9 * (m.sales + m.purchases + before[t].abs() + 1.0);
+                    assert!((after[t] - before[t] - m.coin).abs() <= scale, "{}'s coin moved {} where its market took in {} net", s.name, after[t] - before[t], m.coin);
+                    if coined[s.realm] {
+                        assert!(-m.coin <= purse[t].max(0.0) + scale, "{} paid out {} net with {} to spend", s.name, -m.coin, purse[t]);
+                        if m.short > 0.0 { limited += 1; }
+                        if m.tolls > 0.0 { tolled += 1; }
+                    } else {
+                        // it pays in kind: no toll and no coin, and what coin it takes in is for what it sold
+                        assert!(m.tolls == 0.0 && m.short == 0.0, "{} barters, yet paid {} in tolls and fell {} short", s.name, m.tolls, m.short);
+                        assert!(m.coin >= 0.0 && m.coin <= m.sales + scale, "{} barters, bought {} and sold {}, yet its coin moved {}", s.name, m.purchases, m.sales, m.coin);
+                        if m.purchases > 0.0 { bartered += 1; }
+                        if m.purchases > m.sales { in_debt += 1; }
+                    }
+                    moved += m.sales;
+                }
+                // every coin that left a town went to another or to a crown as a toll: once the crowns have taken them, nothing
+                let customs: f64 = st.trade.realms.iter().map(|r| r.customs).sum();
+                let tolls: f64 = st.trade.markets.iter().map(|m| m.tolls).sum();
+                let towns_moved: f64 = (0..n).map(|t| after[t] - before[t]).sum();
+                assert!((customs - tolls).abs() <= 1e-9 * (moved + 1.0), "the towns paid {tolls} in tolls and the crowns are owed {customs}");
+                assert!((towns_moved + tolls).abs() <= 1e-9 * (moved + 1.0), "the towns' coin moved {towns_moved} on {moved} of sales, with {tolls} in tolls");
+                st.trade_year();
+                let world_moved = coin(&st).iter().sum::<f64>() - before.iter().sum::<f64>() + gold(&st) - gold_before;
+                assert!(world_moved.abs() <= 1e-9 * (moved + 1.0), "the world's coin and gold moved {world_moved} on {moved} of sales");
+            if limited > 0 && tolled > 0 && bartered > 0 && in_debt > 0 { break 'seeds (st, coined); }
+            seen.push(format!("seed {seed}: {limited} held to their purse, {tolled} tolled, {bartered} bartered, {in_debt} in debt"));
         }
-        moved += m.sales;
-    }
-    // every coin that left a town went to another or to a crown as a toll: once the crowns have taken them, nothing
-    let customs: f64 = st.trade.realms.iter().map(|r| r.customs).sum();
-    let tolls: f64 = st.trade.markets.iter().map(|m| m.tolls).sum();
-    let towns_moved: f64 = (0..n).map(|t| after[t] - before[t]).sum();
-    assert!((customs - tolls).abs() <= 1e-9 * (moved + 1.0), "the towns paid {tolls} in tolls and the crowns are owed {customs}");
-    assert!((towns_moved + tolls).abs() <= 1e-9 * (moved + 1.0), "the towns' coin moved {towns_moved} on {moved} of sales, with {tolls} in tolls");
-    st.trade_year();
-    let world_moved = coin(&st).iter().sum::<f64>() - before.iter().sum::<f64>() + gold(&st) - gold_before;
-    assert!(world_moved.abs() <= 1e-9 * (moved + 1.0), "the world's coin and gold moved {world_moved} on {moved} of sales");
-    assert!(limited > 0 && tolled > 0 && bartered > 0 && in_debt > 0,
-            "{limited} coined towns were held to their purse, {tolled} paid tolls, {bartered} towns that barter bought and {in_debt} bought more than they sold: the test proved nothing");
+        panic!("no world proved anything: {}", seen.join("; "));
+    };
     // the great market: a city with coin pays its sellers what its purse has left, and its sellers take it. Here it
     // owes for a million loads from each, more than any purse holds, so it pays all it has left and the rest comes
     // unpaid. A city that barters pays nothing
