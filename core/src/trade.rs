@@ -518,15 +518,16 @@ fn thrift(rel: f64, need: bool) -> f64 {
     if need { (1.05 - 0.05 * rel).clamp(0.7, 1.0) } else { (1.25 - 0.25 * rel).clamp(0.4, 1.0) }
 }
 
-/// How much of a market's want that went without its price reads as cover it does not hold (rules 20). A market is
+/// How much of a market's want that went without its price reads as cover it does not hold (rules 20, a half since
+/// rules 21). A market is
 /// short by the share of what was meant to be used of it this year that was not: its own people's want, filled or
 /// not for any reason (no seller heard of, none to spare, no room on the road, no coin, lost on the way), and the want
 /// of every town that sent to it, of which only what went without because it had none to spare counts as its own
-/// shortage. Its cover reads a quarter of that share less, so a town cut off from a necessity it buys is twice as dear
-/// as one that holds nothing and lacks nothing, and a comfort a quarter dearer. Read at the curve's own scale (one,
-/// where a tenth short is a third dearer) the year's trade at three hundred years rose above rules 19's spread, and at
-/// a half the trade of every year did (`PORT.md`, rules 20).
-const SHORT_READ: f64 = 0.25;
+/// shortage. Its cover reads half of that share less, so a town cut off from a necessity it buys is five and a half
+/// times as dear as one that holds nothing and lacks nothing, and a comfort two thirds dearer. Rules 20 read a quarter,
+/// which kept the trade of every year inside rules 19's spread; a half leaves it a little above, and lowers the unmet
+/// want of salt below it (`PORT.md`, rules 20 and 21).
+const SHORT_READ: f64 = 0.5;
 
 /// What a town of a realm that strikes coin may spend in the year's market before it sells anything: its coin and
 /// its credit (`CREDIT` of last year's income), less what it owes.

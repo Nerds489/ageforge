@@ -1112,6 +1112,24 @@ The golden world (seed 3, 40 years at 120 x 68) grows differently and is stored 
 `budget.rs` reads the markets at 16.4% and 16.5% of the rest of the year over seeds 1 to 7 (budget 22%; rules 19 read
 16.2% to 17.9%): the three working columns are one pass over the towns and goods.
 
+### Prices read half their unmet want (rules 21, 0.21.0)
+
+Rules 20 read a quarter of a market's shortage as cover it does not hold (`SHORT_READ`); rules 21 reads a half, the
+operator's choice of the two the measurement left open. A town wholly cut off from a necessity it buys now reads about
+five and a half times its base (2.05 under rules 20), a comfort two thirds over its base.
+
+Measured as rules 20 was, against rules 19 (12 seeds, 300 years at 480 x 270, medians plain / nudge 1 / nudge 2, pairs
+higher of 36): trade a year 214.1 / 232.2 / 226.3 against 211.0 / 184.2 / 204.1 (20 of 36), a little above rules 19's
+spread; trade at year 300 304.8 / 348.2 / 334.4 against 308.5 / 314.7 / 290.2 (19 of 36), inside; growth, food per
+head, clergy and great towns inside; the unmet share of salt 0.628 / 0.623 / 0.627 against 0.643 to 0.649, below the
+spread (9 of 36 higher); the spread of grain prices between towns below; salt's mean price 3.5 times rules 19's.
+Pooled over the 36 pairs trade a year rises about 8% at either constant: the rise is buyers leaving the swamped
+resellers (rules 20 above), not the size of the read. At 1,000 years trade's share of town income is 2.85 / 2.85 /
+2.80% on seed 1 (2.27 / 1.52 / 3.02 under rules 19) and 5.99 / 4.97 / 3.28% on seed 2 (3.67 / 2.37 / 4.28). The cut-off
+town of seed 7 that read 2.43 times its base at a quarter reads 5.64 at a half.
+
+The golden world and the books on record are stored again.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.
