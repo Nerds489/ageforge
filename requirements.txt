@@ -1,2 +1,4 @@
-numpy>=2.0
-scipy>=1.13
+# For the Python reference engine (realm_of_ages/) and tools/reference_check.py only; the game needs no Python.
+# Exact versions: tools/reference_check.py --seeds 1 --years 100 passed with these on Python 3.12 (6 December 2026).
+numpy==2.5.5
+scipy==1.18.1
