@@ -356,7 +356,9 @@ fn walk(st: &State, id: usize, depth: usize, max_depth: usize, rulers: &BTreeSet
     }
     // "born 123", "123 to 177", "-83 to 56": a hyphen between years reads as a sum once a year is before the founding
     let life = match (c.alive, c.died) { (false, Some(d)) => format!("{} to {d}", c.born), _ => format!("born {}", c.born) };
-    let sp = if c.spouse != NONE && c.spouse < st.chars.len() { Some(full_name(&st.chars[c.spouse])) } else { None };
+    // every spouse, in the order wed: "m. A, then B"
+    let wed: Vec<String> = c.former.iter().chain(std::iter::once(&c.spouse)).filter(|&&s| s != NONE && s < st.chars.len()).map(|&s| full_name(&st.chars[s])).collect();
+    let sp = if wed.is_empty() { None } else { Some(wed.join(", then ")) };
     let mut extra = vec![];
     if c.hero || c.renown >= 100.0 { extra.push(format!("renown {}", nf(c.renown))); }
     let mut rare: Vec<&str> = c.genetic.iter().map(|&g| GENETIC[g]).filter(|t| ["dragonblood", "starblood", "genius", "spellborn"].contains(t) || t.starts_with("half-")).collect();
@@ -930,6 +932,16 @@ pub fn calibration_bands(st: &State) -> Vec<Band> {
     let share = |n: usize| if born > 0 { 100.0 * n as f64 / born as f64 } else { f64::NAN };
     let ages: Vec<i64> = human.iter().filter(|c| !c.alive && span(c) >= 20).map(|c| span(c)).collect();
     let mothers: Vec<usize> = human.iter().filter(|c| c.female && c.spouse != NONE && !c.alive && span(c) > 44).map(|c| c.children.len()).collect();
+    // the marriages of the cohort's women, each counted once at the bride: a remarriage when she or her husband had
+    // been wed before (her place in her own list of spouses, or hers in his, is not the first)
+    let order = |c: &Character, s: usize| if c.spouse == s { Some(c.former.len()) } else { c.former.iter().position(|&f| f == s) };
+    let (mut weddings, mut again) = (0usize, 0usize);
+    for w in human.iter().filter(|c| c.female && c.spouse != NONE) {
+        for (i, &h) in w.former.iter().chain(std::iter::once(&w.spouse)).enumerate() {
+            weddings += 1;
+            if i > 0 || st.chars.get(h).and_then(|m| order(m, w.id)).is_some_and(|j| j > 0) { again += 1; }
+        }
+    }
     let mean = |v: &[f64]| if v.is_empty() { f64::NAN } else { v.iter().sum::<f64>() / v.len() as f64 };
     let towns: Vec<&world::people::Town> = st.towns.iter().filter(|t| t.alive && t.jobs.iter().sum::<f64>() > 0.0).collect();
     // a death in childbirth is set against the births it happened among: every child born to a human mother after
@@ -943,6 +955,7 @@ pub fn calibration_bands(st: &State) -> Vec<Band> {
         b("deaths_before_15_pct", "Deaths before 15, %", share(human.iter().filter(|c| !c.alive && span(c) < 15).count()), 38.0, 55.0, born),
         b("age_at_death_from_20", "Mean age at death, for those reaching 20", mean(&ages.iter().map(|&a| a as f64).collect::<Vec<_>>()), 44.0, 52.0, ages.len()),
         b("children_per_mother", "Children per married woman (completed)", mean(&mothers.iter().map(|&n| n as f64).collect::<Vec<_>>()), 4.5, 7.0, mothers.len()),
+        b("remarriage_pct", "Remarriages (a widow or widower weds), % of marriages", if weddings > 0 { 100.0 * again as f64 / weddings as f64 } else { f64::NAN }, 20.0, 35.0, weddings),
         b("childbed_deaths_pct", "Deaths in childbirth, % of births", if births > 0 { 100.0 * childbed as f64 / births as f64 } else { f64::NAN }, 1.0, 1.7, births),
         b("land_workers_pct", "Share of workers on the land, %", land, 55.0, 90.0, towns.len()),
     ]
@@ -1075,7 +1088,8 @@ fn calibration(st: &State) -> Vec<String> {
         "- The land: a town reaps at most 1.15 times its need (a harvest needs hands; the rest lies fallow), so food grown per head follows the people, not the acres.".into(),
         "- Child mortality: 27% in the first year, 4.5% a year to five, 1.1% a year to fifteen.".into(),
         "- Adult mortality: 0.8% a year plus 0.4% growing about 8.5% a year past thirty (doubling every eight years).".into(),
-        "- Marital fertility: 50% a year for a married woman, halving in her last fertile years and falling 8% with each child.".into(),
+        "- Marital fertility: 50% a year for a married woman, halving in her last fertile years and falling 8% with each child, by any husband.".into(),
+        "- Remarriage: a widower may wed again from the year after the death, as readily as one never wed to 44 and less to nought at 60; a widow after a year's mourning, at 60% of those odds to 30, less to nought at 44, and a fifth less for each child she is still raising. A reigning widow or widower with no child weds as readily as one never wed.".into(),
         "- Childbirth: 1.2% of births kill the mother.".into(),
         "- Harvests: a smooth regional field with 13% spread; an eruption that takes summers away about one year in fifty somewhere.".into(),
         "- Famine: a shortfall of up to a tenth after the granary is borne; of what is short beyond that, 15% die, and the hungry migrate.".into(),

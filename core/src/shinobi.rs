@@ -119,11 +119,12 @@ impl State {
                 && [c.father, c.mother].iter().any(|&p| p != NONE && self.chars[p].clan == cl)).map(|c| c.id).collect();
             for k in kids { if self.clans[cl].members.len() < CLAN_CAP { let ps: Vec<usize> = vec![]; self.initiate(cl, k, false, &ps); } }
             for m in self.clans[cl].members.clone() {
-                if self.chars[m].spouse == NONE && self.chars[m].adult(y) && self.rng.random() < 0.05 {
+                let w = self.wed_odds(m);
+                if w > 0.0 && self.chars[m].adult(y) && self.rng.random() < 0.05 * w {
                     let (realm, born, fem) = (self.chars[m].realm, self.chars[m].born, self.chars[m].female);
                     let b = born + self.rng.integers(-5, 6);
                     let mate = self.make_character(realm, b, Some(!fem), NONE, NONE, NONE);
-                    self.chars[m].spouse = mate; self.chars[mate].spouse = m;
+                    self.wed(m, mate);
                     self.heart_on_marriage(m, mate);
                 }
             }

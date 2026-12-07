@@ -42,10 +42,10 @@ Close the game whenever you like. The world is saved, and opening it again bring
 
 ## What lives in a world
 
-**People and dynasties.** Thousands of named characters are born, grow up, marry, love, grieve, scheme and die.
-Royal houses carry lineages, claims, heirs, regencies, cadet branches and inherited legacies. Genetic traits and rare
-power bloodlines run in families. Personality drives every decision, and stress, happiness and health are tied
-together.
+**People and dynasties.** Thousands of named characters are born, grow up, marry (and, widowed, marry again), love,
+grieve, scheme and die. Royal houses carry lineages, claims, heirs, regencies, cadet branches and inherited legacies.
+Genetic traits and rare power bloodlines run in families. Personality drives every decision, and stress, happiness and
+health are tied together.
 
 **Lives with a reason.** Every child is born with an origin drawn from the world around them: a famine year, a
 plague, a war, a ruling house, a hero parent, a temple, a workbench, a harbour, the poorest street. Coming of age,
@@ -538,7 +538,8 @@ give the same report. With fewer than eight seeds it is too narrow, and the repo
 
 Every world writes `calibration.md`, which sets its numbers beside ranges taken from the historical record of
 pre-modern societies. A measure that falls outside its range is marked.
-- **Births and deaths:** infant deaths, deaths before 15, age at death, children per woman and deaths in childbirth.
+- **Births and deaths:** infant deaths, deaths before 15, age at death, children per woman, remarriages and deaths in
+  childbirth.
 - **People and land:** growth, food grown per head, the share of people on the land, people in large towns, and
   clergy.
 - **Plague, famine and unrest:** pestilence deaths and returns, famines and risings.

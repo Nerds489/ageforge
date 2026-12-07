@@ -670,6 +670,11 @@ fn person(pen: &mut Pen, c: usize, events: &[Event]) {
     pen.field("Father", vec![at(ch.father, Ref::Person)]);
     pen.field("Mother", vec![at(ch.mother, Ref::Person)]);
     pen.field("Spouse", vec![at(ch.spouse, Ref::Person)]);
+    if !ch.former.is_empty() {
+        let mut v = vec![];
+        for (i, &f) in ch.former.iter().enumerate() { if i > 0 { v.push(dim(", ")); } v.push(P::D(Ref::Person(f))); }
+        pen.field("Wed before", v);
+    }
     if !ch.children.is_empty() {
         pen.head(&format!("CHILDREN ({})", ch.children.len()));
         for &kid in ch.children.iter().take(24) {

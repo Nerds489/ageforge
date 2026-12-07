@@ -1183,6 +1183,126 @@ summary). `tests/titles.rs` (core) holds the table against an independent readin
 rise in seeds 1 to 4; `game/tests/titles.rs` scans the books of seeds 1 to 4 over 300 years at 120 x 68 for any title
 beside a realm that does not carry it.
 
+### Widows and widowers remarry (rules 23, 0.23.0)
+
+**Nobody married twice.** A death never cleared `spouse`, so a widow or widower still read as married, and every
+place that makes a marriage (`dynasty.rs` `marriages` and `find_match`, love matches in `heart.rs`, tribes in
+`tongues.rs`, clans in `shinobi.rs`) asked for `spouse == NONE`. A widow's fertility ended with her husband, and a
+widowed king without a son waited for the line to fail. In pre-modern Europe a quarter to a third of marriages had a
+widowed bride or groom (about 30% in England in the later sixteenth century, falling to about 10% by the
+nineteenth: Wrigley and Schofield 1981; Schofield and Wrigley 1981); widowers remarried more often and sooner than
+widows; the chance fell with age, for women steeply, and a widow's young children cut it where a widower's did not
+(Knodel 1988; Wrigley et al. 1997). These are cited from memory in the research notes and not re-opened; none sets a
+test band on its own. Marriage is for named characters only: the populace is counted by town and has no marriages,
+so this step moves the notables (houses, heirs, successions) and their births, not the towns' people.
+
+**Now the widowed may wed again** (`State::wed_odds`). It is the yearly odds of a marriage against one never wed: 1
+for the never wed, nought while the spouse lives, and for the widowed:
+- **mourning:** a widower from the year after the death (`WIDOWER_MOURNS`), a widow from the second (`WIDOW_MOURNS`:
+  a full year, then the year's turn);
+- **a widower:** `WIDOWER` = 1, as readily as one never wed, to the end of a woman's fertile years (44 for humans),
+  falling to nought at four fifths of the lifespan (60);
+- **a widow:** `WIDOW` = 0.6 to the middle of her fertile years (30), falling to nought at their end (44), and
+  `WIDOW_CHILD` = 0.8 of that for each living child she is still raising;
+- **rank:** a reigning widow or widower with no living child of their people weds as readily as one never wed: the
+  crown needs an heir.
+Ages scale with each people's `ADULT`, `FERTILE_END` and `LIFESPAN`; mourning is in years for every people. The
+court's yearly draw is `0.45 * wed_odds`, one draw as before, so a never-married courtier draws as under rules 20.
+A widowed mate in `find_match`'s pool stands only on a draw under her or his own odds. Tribes and clans wed at
+`0.05 * wed_odds`, and lovers marry when both have odds above nought. Every draw is the world's own generator,
+where the site already drew. A made-up bride for a remarrying widower is about eight years younger than he and young
+enough to bear (`(age - 8).min(FERTILE_END - 8)`, with the same -5 to 5 draw).
+
+**The record.** `State::wed` moves a dead spouse into the new saved field `Character.former` (earlier spouses, in the
+order wed) and sets both spouses; every marriage, the gods' included, goes through it. A god who raises the dead
+moves a spouse who has wed again since into the risen one's `former`, and the risen are free to wed. `find_match`
+now refuses close kin (`close_kin`: parent and child, siblings, step-parent and step-child): a widowed queen mother
+stands in her son's pool of nobles, being of her own birth house, and the house test alone would have let them wed.
+The chronicle tells a remarriage as a heart entry, major when a ruler is one of the two ("**Marries again.** King
+Henald I, a widower of 1 year, weds Mara"); both lives read "Marries again: ...". The family trees read "m. Annys,
+then Gwenissa", the person page gains "Wed before", and the character sheet "(wed before to ...)".
+
+**Houses and succession: no new law.** A child's house is still the higher-prestige parent's. A step-child gains no
+claim: father and mother are unchanged, and the court and the lines of succession follow blood. Under primogeniture
+the first marriage's children, being older, come first and the second's after them. A widow who inherited (the
+spouse is heir when no child lives, `heir_of`) carries what she holds into the second marriage and leaves it to her
+eldest child of either: the effect of a dower, with no dower. **Left out:** dower and jointure as property, a widow's
+wardship of her children, a house's claim through a widow, the crown's sale of widows' marriages, and remarriage in
+the populace.
+
+**Fertility: 0.92 a child kept.** Rules 13 raised it from 0.9 because "no one remarries". Two variants were measured
+(36 worlds each): A put it back to 0.9 with gentler widowed odds (widower 0.5, widow 0.35), and children per married
+woman fell below rules 20's spread on two nudges (4.59 / 5.17 / 4.73, higher in 11 of 36), with remarriages only
+16-20% of marriages. B keeps 0.92 with the odds above: children per married woman 5.05 / 5.02 / 5.18 against
+5.19 / 5.15 / 5.21, inside, and remarriages a quarter. The children a remarried widow bears are offset by the young
+brides of older widowers, widowed early in their turn. B is the rule.
+
+**A new calibration band**, held by `worlds_stay_inside_the_calibration_bands`: "Remarriages (a widow or widower
+weds), % of marriages", 20-35: the cohort's women's marriages, each counted once at the bride, a remarriage when she
+or her husband had been wed before.
+
+**What moved, against rules 20.** Twelve seeds at 300 years (480 x 270), medians plain / nudge 1 / nudge 2, and in
+how many of the 36 worlds rules 23 reads higher than its twin. Houses alive and widowhoods are read from `world.snap`;
+successions are counted from the chronicle's crowning lines, a century:
+
+| Measure | Rules 20 | Rules 23 | Higher in |
+|---|---|---|---|
+| Remarriages, % of marriages (the band's cohort) | 0 / 0 / 0 | 24.0 / 24.4 / 25.3 | 36 of 36 |
+| The same over every human bride | 0 / 0 / 0 | 22.8 / 23.8 / 23.0 | 36 of 36 |
+| Children per married woman (completed) | 5.19 / 5.15 / 5.21 | 5.05 / 5.02 / 5.18 | 18 of 36 |
+| Growth, % a year | 0.478 / 0.459 / 0.472 | 0.485 / 0.450 / 0.465 | 15 of 36 |
+| Food per head | 1.030 / 1.031 / 1.052 | 1.019 / 1.003 / 1.014 | 13 of 36 |
+| Houses alive at year 300 | 102 / 120 / 113 | 141 / 140 / 138 | 27 of 36 |
+| Houses ended, a century | 277 / 306 / 285 | 338 / 338 / 328 | 31 of 36 |
+| People of note born | 9,944 / 11,086 / 10,102 | 12,328 / 12,012 / 11,922 | 34 of 36 |
+| Successions, a century | 200 / 220 / 208 | 219 / 214 / 222 | 24 of 36 |
+| by right of birth | 13.3 / 10.0 / 12.5 | 9.3 / 8.2 / 8.8 | 12 of 36 |
+| as eldest of the house | 2.2 / 6.3 / 6.5 | 7.3 / 1.3 / 10.5 | 19 of 36 |
+| by strength of arm | 29.2 / 32.7 / 27.7 | 32.5 / 32.3 / 27.2 | 19 of 36 |
+| chosen by the great | 29.8 / 31.8 / 30.2 | 30.2 / 36.3 / 39.8 | 24 of 36 |
+| raised up when the line failed | 5.3 / 6.7 / 6.2 | 6.0 / 5.5 / 5.3 | 13 of 36 |
+| a nobody raised up | 10.0 / 11.3 / 12.2 | 5.0 / 5.5 / 5.8 | 0 of 36 |
+| Contested successions (a war for the throne), a century | 11.0 / 13.0 / 12.7 | 18.0 / 16.7 / 16.5 | 24 of 36 |
+| New dynasties, a century | 64.3 / 67.0 / 63.5 | 60.8 / 64.3 / 63.7 | 17 of 36 |
+| Clergy, % of people | 1.23 / 1.25 / 1.20 | 1.26 / 1.28 / 1.14 | 17 of 36 |
+| People in towns over 10,000, % | 5.9 / 5.3 / 2.9 | 5.6 / 5.8 / 5.2 | 21 of 36 |
+
+Remarriages are a quarter of marriages, inside the band and the record. Among human notables widowed in years 50 to
+250, 42% of widows under 30 wed again, 12% at 30-39, 1% at 40-44 and none older; 58% of widowers under 40, 34% at
+40-49, 12% at 50-59 and none at 60 or more. The order is the record's; the levels are lower than it, because only a
+court seeks matches: a widowed noble outside one weds when a court picks them, or for love. Children per married
+woman, growth, clergy and great towns are inside rules 20's spread. Food per head lies just below it on all three
+medians, but its paired mean is 0.985 of its twin (95% 0.961 to 1.011) and it stays inside its band (0.9-1.05): read
+as chance (a measure is flagged one time in ten with nothing changed). The rest is what remarriage does to the
+notables. There are 17% more of them, and so more houses, alive and ended: a widower's made-up bride founds a house.
+Successions by "a nobody raised up" halve (lower in every pair), because a realm whose line has failed now has nobles
+to choose from. Contested successions rise from about 12 to about 17 a century (8% of successions; intel-003 puts
+20-40% outside primogeniture), because the extra nobles include ambitious claimants. Fewer crownings are by right of
+birth: realms founded are up 5% (95% 0.95 to 1.16), and a new realm starts under a tribal law. Rulers murdered read
+0.91 / 0.99 / 0.94 per 100 years of rule against 0.83 / 0.83 / 0.84 (19 of 36 higher, 95% 0.98 to 1.24). `stats
+--spread` flags 20 measures. Eleven have paired intervals clear of no change, all of them the notables and what
+they make or tell: people born 1.17 and alive 1.19, houses 1.18, works 1.14, heart entries 1.48 (the remarriages),
+lives 1.16, chronicle entries 1.07. Houses with minds fall 0.93: the extra houses are young made-up ones, which have
+no mind yet. Trade's share of town income falls 0.95 (0.90 to 1.00). The other nine (towns, markets, trade links,
+sieges won, monsters, magic, food per head, rulers murdered and the people's events) have paired means within 10% of
+their twins, on intervals that span no change.
+
+The golden world (seed 3, 40 years at 120 x 68) grows differently and is stored again, as are the books on record
+and the snapshot's layout (format 14). `dynasty.rs` holds three tests:
+`the_widowed_of_an_age_marry_again_within_a_span` (seed 2 at 240 x 135: 37 courtiers widowed young, none of the
+widows weds within her year, and 34 of the 35 still alive or wed wed again in twelve years, each told in the
+chronicle; the test asks for half); `the_widowed_past_the_age_do_not_marry_again` (seed 3: none of the 5 widowed past
+the age weds in fifteen years); `the_children_of_a_second_marriage_inherit_after_the_first` (a young king, his line so
+far dead, a son by his first wife: the court weds him again, the second wife's child is of the birth rule's house, the
+son is heir under primogeniture and `heir_of`, and the second marriage's child once the son is dead; a step-mother
+cannot wed her step-son).
+
+Two tests read worlds the new history moved. `a_town_cut_off_grows_dear_and_a_fed_town_does_not` read the markets by
+their place in the list, and on seed 5 a market closed during the twelve years, so the places no longer named the same
+towns (it failed out of bounds); it now reads each market by its town, and holds as before.
+`members_of_a_league_trade_with_each_other_untaxed` found no lane between two members by sea on seeds 1 to 8 by year
+360; it now looks on seeds 9 to 16 after them, and finds one.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.

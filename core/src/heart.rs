@@ -196,10 +196,14 @@ impl State {
                 let (s1, s2) = (self.rng.uniform(60.0, 100.0), self.rng.uniform(60.0, 100.0));
                 self.love(a, b, kind, s1); self.love(b, a, kind, s2);
                 let minor = !(self.chars[a].ruled.is_some() || self.chars[b].ruled.is_some());
-                if self.chars[a].spouse == NONE && self.chars[b].spouse == NONE {
-                    self.chars[a].spouse = b; self.chars[b].spouse = a;
+                // both free to wed: never wed, or widowed and out of mourning (`wed_odds`)
+                if self.wed_odds(a) > 0.0 && self.wed_odds(b) > 0.0 {
+                    // a widow or widower who weds for love marries again, and the chronicle says so
+                    let widowed = |x: usize| { let s = self.chars[x].spouse; s != NONE && !self.chars[s].alive };
+                    let again = if widowed(a) || widowed(b) { "**Marries again.** " } else { "" };
+                    self.wed(a, b);
                     self.heart_on_marriage(a, b);
-                    let text = format!("{} and {} marry for love.", self.who(a), self.who(b));
+                    let text = format!("{again}{} and {} marry for love.", self.who(a), self.who(b));
                     self.say("heart", text, minor);
                     continue;
                 }

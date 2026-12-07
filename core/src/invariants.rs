@@ -58,6 +58,7 @@ impl State {
                 if !opt(x, nc) { return Err(format!("year {y}: {} (person {i}) has {what} {x} of {nc}", c.name)); }
             }
             if let Some(&k) = c.children.iter().find(|&&k| k >= nc) { return Err(format!("year {y}: {} (person {i}) has child {k} of {nc}", c.name)); }
+            if let Some(&f) = c.former.iter().find(|&&f| f >= nc || f == c.spouse) { return Err(format!("year {y}: {} (person {i}) has earlier spouse {f} of {nc}, or wed to them still", c.name)); }
             if !opt(c.home, nt) { return Err(format!("year {y}: {} (person {i}) is at home in town {} of {nt}", c.name, c.home)); }
             if !c.gold.is_finite() { return Err(format!("year {y}: {} (person {i}) has gold {}", c.name, c.gold)); }
         }

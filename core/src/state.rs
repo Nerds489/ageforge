@@ -502,7 +502,7 @@ impl State {
             last_peace: -99, ki: 0.0, currents: vec![], sarts: vec![], srank: 0, missions: 0, pirate: false, ship: (String::new(), 0, 0), haven: 0,
             infamy: 0.0, marque: NONE, resume: vec![], guilds: vec![], guild_rank: None, extra: [0.0; 6], alive: true, died: None, cause: None, home: NONE,
             gold: 0.0, origin: "", origin_story: String::new(), birthplace: NONE, ambition: "", ambition_met: None, ambition_judged: false, ambition_seen: 0, orphan: false,
-            orphaned_by: NONE, tracked: false, journal: vec![], in_trust: vec![],
+            orphaned_by: NONE, tracked: false, journal: vec![], in_trust: vec![], former: vec![],
         };
         // a gift (arcana.maybe_gift)
         if self.rng.random() < GIFT_CHANCE[0] {

@@ -760,7 +760,9 @@ pub fn sheet(st: &State, cid: usize) -> String {
     if !parents.is_empty() { fam.push(format!("child of {}", parents.join(" and "))); }
     if c.spouse != NONE && c.spouse < st.chars.len() {
         let sp = &st.chars[c.spouse];
-        fam.push(format!("married {}{}", full_of(sp), house_name(st, sp.house).map(|h| format!(" of {h}")).unwrap_or_default()));
+        let before: Vec<String> = c.former.iter().filter(|&&f| f < st.chars.len()).map(|&f| full_name(st, f)).collect();
+        let first = if before.is_empty() { String::new() } else { format!(" (wed before to {})", before.join(", then ")) };
+        fam.push(format!("married {}{}{first}", full_of(sp), house_name(st, sp.house).map(|h| format!(" of {h}")).unwrap_or_default()));
     }
     if !c.children.is_empty() {
         let kids: Vec<String> = c.children.iter().filter(|&&k| k < st.chars.len()).map(|&k| full_name(st, k)).collect();
