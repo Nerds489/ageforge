@@ -25,7 +25,7 @@ fn world(seed: u64, years: i64) -> State {
 fn held(st: &State) -> [f64; G] { std::array::from_fn(|g| st.trade.markets.iter().map(|m| m.stock.0[g]).sum()) }
 
 /// The table is data and nothing reads it wrongly: every good has its own name, a deposit that `tables.rs` still
-/// holds (so a regenerated table cannot orphan a good), and numbers in range.
+/// holds (so an edit to that table cannot orphan a good), and numbers in range.
 #[test]
 fn the_goods_table_is_sound() {
     for (g, d) in GOODS.iter().enumerate() {

@@ -145,6 +145,8 @@ pub struct State {
     pub mind_rng: Pcg64,
     /// Each realm's policy this year, read from its ruling house's mind (`minds::POLICY`); zero is the old rules.
     pub policy: Vec<[f64; crate::minds::POLICY_N]>,
+    /// The people played from outside the world, by person, and the orders they stand under (`agency`).
+    pub hands: crate::agency::Hands,
     /// What each people has learned about which ambitions its young can reach (`minds::AmbitionMind`).
     pub ambition_minds: Vec<crate::minds::AmbitionMind>,
     /// Doctrines that turned: (year, house, realm, what changed).

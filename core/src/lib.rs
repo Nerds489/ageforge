@@ -1,9 +1,9 @@
-//! The Realm of Ages world. `engine` founds and runs it; the game (`game/`) plays it; with the `python` feature it is
-//! also the Python extension `realm_of_ages._core`, which the reference engine's checks use.
+//! The Realm of Ages world. `engine` founds and runs it; the game (`game/`) plays it.
 //!
-//! Most systems have a Python twin in `realm_of_ages/`, and `tools/reference_check.py` compares the two engines'
-//! statistics over several seeds (`PORT.md` lists the systems that exist only here). Random numbers come from
-//! `rng::Pcg64`, the same generator NumPy's PCG64 uses, seeded the same way (`tests/rng.rs` holds known answers).
+//! The world was ported from the Python engine in `realm_of_ages/`, which is frozen at the tag `python-twin-final`
+//! and no longer changes with it (`PORT.md`, "The Python twin is frozen"); its data tables (`tables`) are now edited
+//! here by hand. Random numbers come from `rng::Pcg64`, the same generator NumPy's PCG64 uses, seeded the same way
+//! (`tests/rng.rs` holds known answers), so a seed grows the world it always has.
 
 /// The version of the rules a world grows under. A save records it, and a build refuses to replay a world grown
 /// under other rules, because the replay would grow a different history. Anything that changes how a seed grows
@@ -11,11 +11,7 @@
 /// `tests/world.rs` holds the fingerprint of a world for this version and fails when the two disagree.
 pub const RULES_VERSION: i64 = 25;
 
-#[cfg(feature = "python")]
-use numpy::{PyArray2, PyReadonlyArray1, PyReadonlyArray2, IntoPyArray};
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
-
+pub mod agency;
 pub mod beasts;
 pub mod tongues;
 pub mod civics;
@@ -30,8 +26,6 @@ pub mod heroes;
 pub mod monsters;
 pub mod ecology;
 pub mod dynasty;
-#[cfg(feature = "python")]
-pub mod export;
 pub mod geography;
 pub mod godmode;
 pub mod goods;
@@ -63,37 +57,11 @@ pub mod metrics;
 pub mod mind;
 pub mod minds;
 pub mod explain;
-#[cfg(feature = "python")]
-pub mod world;
 pub mod engine;
 
 /// Which town's territory each map cell falls in: every town casts influence over a disc whose radius grows with
 /// its population, stronger near the town and for a seat; the strongest influence takes the cell (the earlier town
 /// on a tie). Sea cells are taken only within two leagues of a town. Returns the owner grid (-1 for no one).
-#[cfg(feature = "python")]
-#[pyfunction]
-fn territory<'py>(
-    py: Python<'py>,
-    terrain: PyReadonlyArray2<'py, i64>,
-    ocean: i64,
-    rows: PyReadonlyArray1<'py, i64>,
-    cols: PyReadonlyArray1<'py, i64>,
-    pops: PyReadonlyArray1<'py, f64>,
-    capital: PyReadonlyArray1<'py, bool>,
-) -> PyResult<Bound<'py, PyArray2<i64>>> {
-    let terrain = terrain.as_array();
-    let (h, w) = (terrain.shape()[0], terrain.shape()[1]);
-    let (rows, cols, pops, capital) = (rows.as_slice()?, cols.as_slice()?, pops.as_slice()?, capital.as_slice()?);
-    let towns: Vec<(usize, usize, f64, bool)> =
-        (0..rows.len()).map(|k| (rows[k] as usize, cols[k] as usize, pops[k], capital[k])).collect();
-    let owner = territory_of(h, w, |r, c| terrain[[r, c]] == ocean, &towns);
-    let (h, w) = (h as i64, w as i64);
-    let arr = numpy::ndarray::Array2::from_shape_vec((h as usize, w as usize), owner)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-    Ok(arr.into_pyarray(py))
-}
-
-/// The territory rule itself, for Python's call above and for the Rust world.
 pub fn territory_of(h: usize, w: usize, is_ocean: impl Fn(usize, usize) -> bool,
                     towns: &[(usize, usize, f64, bool)]) -> Vec<i64> {
     let (h, w) = (h as i64, w as i64);
@@ -138,13 +106,4 @@ pub fn territory_of(h: usize, w: usize, is_ocean: impl Fn(usize, usize) -> bool,
 /// "the open sea" -> "Open Sea": a title for a place.
 pub fn place_title(s: &str) -> String {
     s.split(' ').map(|w| { let mut c = w.chars(); match c.next() { Some(f) => f.to_uppercase().collect::<String>() + c.as_str(), None => String::new() } }).collect::<Vec<_>>().join(" ")
-}
-
-#[cfg(feature = "python")]
-#[pymodule]
-fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(territory, m)?)?;
-    m.add_function(wrap_pyfunction!(rng::pcg64_doubles, m)?)?;
-    m.add_class::<world::World>()?;
-    Ok(())
 }
