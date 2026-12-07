@@ -54,6 +54,9 @@ pub struct Hand {
     pub plot: bool,
 }
 
+/// The seats of a realm's council, in the order `Realm::council` holds them.
+pub const COUNCIL_SEATS: [&str; 6] = ["marshal", "steward", "spymaster", "court mage", "loremaster", "admiral"];
+
 /// How many years must pass before a played person can set their heart on another ambition.
 pub const AMBITION_YEARS: i64 = 10;
 /// How many outcomes of orders a hand keeps.
@@ -367,6 +370,11 @@ impl State {
                                  "latest": h.log.iter().rev().take(8).map(|(y, t)| json!([y, t])).collect::<Vec<_>>()});
         }
         v["journal"] = json!(ch.journal.iter().rev().take(12).map(|(y, cat, t)| json!([y, cat, t])).collect::<Vec<_>>());
+        // the seats they hold at a court now, and every office they have held (a played person is appointed like anyone)
+        let now: Vec<String> = (0..self.realms.len()).filter(|&k| self.active(k)).flat_map(|k| {
+            self.realms[k].council.iter().enumerate().filter(|(_, &s)| s == c).map(move |(i, _)| (i, k)).collect::<Vec<_>>()
+        }).map(|(i, k)| format!("{} of {}", COUNCIL_SEATS[i], self.realms[k].name)).collect();
+        v["offices"] = json!({"now": now, "held": ch.titles.iter().rev().take(10).rev().collect::<Vec<_>>()});
         // the oldest line shown is the head of their story (where they come from) when the whole of it fits
         v["journal_from_birth"] = json!(ch.journal.len() <= 12 && !ch.journal.is_empty());
         v

@@ -144,6 +144,8 @@ pub fn view(st: &State, c: usize, v: &Value) -> Value {
     }
     let stance = v["orders"]["stance"].as_str().map(|s| match s { "flee" => "slip away and flee into exile", "fight" => "fight your way free", _ => "submit to it" }).unwrap_or("answer as your nature bids");
     out["if_they_come_for_you"] = json!(stance);
+    out["seats_you_hold"] = v["offices"]["now"].clone();
+    out["offices_you_have_held"] = v["offices"]["held"].clone();
     out["plotting_against_your_ruler"] = json!(v["orders"]["plotting"].as_bool().unwrap_or(false));
     out["what_you_may_do"] = json!({
         "work": if v["options"]["deed"].is_null() { Value::Null } else { json!(world::heroes::DEEDS.iter().map(|d| json!([d, deed_phrase(d)])).collect::<Vec<_>>()) },
@@ -192,6 +194,10 @@ pub fn dispatch(year: i64, view: &Value, memories: &[Value], news: &[Value], out
         let g: Vec<String> = view["the_guild_would_send_you_to"].as_array().into_iter().flatten().map(s).collect();
         if !g.is_empty() { l.push(format!("The heroes' guild would have you {}.", g.join(", or "))); }
     }
+    let seats: Vec<String> = view["seats_you_hold"].as_array().into_iter().flatten().map(s).collect();
+    if !seats.is_empty() { l.push(format!("You sit on the council as {}.", seats.join(", and as "))); }
+    let held: Vec<String> = view["offices_you_have_held"].as_array().into_iter().flatten().map(s).collect();
+    if !held.is_empty() { l.push(format!("Offices you have held: {}.", held.join("; "))); }
     l.push(format!("Should the powerful ever come to kill you, you will {}.", s(&view["if_they_come_for_you"])));
     if view["plotting_against_your_ruler"].as_bool() == Some(true) { l.push(format!("You are plotting against {}.", s(&view["realm_ruler"]))); }
     if let Some(r) = view.get("you_rule") {
