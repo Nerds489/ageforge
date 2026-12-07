@@ -48,12 +48,13 @@ fn crossing(st: &State, realm: &[usize], a: usize, b: usize) -> usize {
 /// items and books are searched for over a few seeds, since whether a small world's realms trade enough to have
 /// partners with something to sell is the seed's own history. Books need a treatise, chronicle or epic, which few
 /// small worlds write in three centuries (none of seeds 1 to 3 at 120 x 68; at 240 x 135 seed 2 carried one abroad 39
-/// times under rules 17 and none under rules 18, where seeds 3 and 4 carry one 38 and 77 times), so the search goes
-/// on to those worlds and ends at the first that carries one.
+/// times under rules 17 and none under rules 18, where seeds 3 and 4 carry one 38 and 77 times; under rules 25 seeds
+/// 2 to 7 carry none and seed 8 carries one 26 times), so the search goes on to those worlds and ends at the first
+/// that carries one.
 #[test]
 fn at_most_one_lot_of_a_kind_moves_between_two_realms_a_year() {
     let (mut kinds, mut runs) = ([0usize; 4], 0);
-    for (w, h, seed) in [(W, H, 1u64), (W, H, 2), (240, 135, 2), (240, 135, 3), (240, 135, 4)] {
+    for (w, h, seed) in [(W, H, 1u64), (W, H, 2), (240, 135, 2), (240, 135, 3), (240, 135, 4), (240, 135, 5), (240, 135, 6), (240, 135, 7), (240, 135, 8)] {
         let mut st = world_of(w, h, seed, 0);
         runs += 1;
         for _ in 0..300 {

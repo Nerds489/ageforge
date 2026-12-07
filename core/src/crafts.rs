@@ -33,6 +33,17 @@ pub const HOUSE_ROBBED: f64 = 0.5;
 /// A soulstone a crown sells to another costs this much, times three for each tier (`buy_soulstone`).
 pub const STONE_PRICE: f64 = 50.0;
 
+/// Plain Iron needs iron held or supplied, as Steel and Silversteel do (rules 25): a realm with neither forges Bronze,
+/// the floor of `MATERIALS`, which needs nothing. Kept here beside the generated `NEEDS_MATERIAL` (made from the Python
+/// engine's tables, which do not gate Iron) until that table is owned by hand.
+pub const IRON_NEEDS: (usize, &str) = (1, "iron");
+
+/// The resource a metal needs held or supplied (`Realm::has_resource`), if any: `IRON_NEEDS`, then `NEEDS_MATERIAL`.
+pub fn material_needs(i: usize) -> Option<&'static str> {
+    if i == IRON_NEEDS.0 { return Some(IRON_NEEDS.1); }
+    NEEDS_MATERIAL.iter().find(|x| x.0 == i).map(|x| x.1)
+}
+
 pub fn rarity_of(bonus: f64) -> usize {
     [0.08, 0.15, 0.28, 0.45, 0.75].iter().position(|&t| bonus < t).unwrap_or(5)
 }
@@ -103,11 +114,12 @@ impl State {
         let k = self.chars[smith].realm;
         let sk = self.skill_val(&self.chars[smith], skill_ix("Smithing"));
         let mat_cap = self.cultures[self.chars[smith].people].best("material", 1.0) as usize;
-        // the metal is the realm's own or bought in: a seat supplied with iron makes Steel without a mine (rules 12)
+        // the metal is the realm's own or bought in: a seat supplied with iron makes Steel without a mine (rules 12),
+        // and a realm with no iron at all forges Bronze (rules 25)
         let realm = &self.realms[k];
-        let ok = |i: usize| match NEEDS_MATERIAL.iter().find(|x| x.0 == i) {
+        let ok = |i: usize| match material_needs(i) {
             None => true,
-            Some(&(_, need)) => realm.has_resource(need) || (need == "dragonbone fossils" && realm.dragonbone > 0),
+            Some(need) => realm.has_resource(need) || (need == "dragonbone fossils" && realm.dragonbone > 0),
         };
         let mut avail: Vec<usize> = (0..MATERIALS.len()).filter(|&i| sk >= MATERIALS[i].1 && i <= mat_cap && ok(i)).collect();
         if avail.is_empty() { avail.push(0); }

@@ -1413,6 +1413,93 @@ keys its towns by id (a town that fell after the markets' year shifted the marke
 to 728 against 688 to 812 over the seven worlds) and the rest of the year is about a tenth cheaper on rules 24's
 smaller worlds, so the share rose with no new cost in the market. One reading of six touched the limit.
 
+### Plain Iron needs iron (rules 25, 0.25.0)
+
+**Plain Iron needed nothing.** `craft` opens a metal to a smith by skill, by the people's material cap and by
+`NEEDS_MATERIAL`, which gated Steel and Silversteel on iron and the finer metals on brightsilver, adamantine ore and
+dragonbone, but not Iron itself. So a realm with no iron on its land and none bought armed as well as any other, and
+neither an iron road nor an embargo touched the commonest arms. Twelve seeds at 480 x 270 under rules 20: about half
+the standing realms hold no iron and are not supplied with it (median share 0.57 at year 100, 0.50 at year 300).
+Nothing in the markets read smiths either, so iron's want was its people's alone.
+
+**Now plain Iron needs iron held or supplied** (`crafts.rs` `IRON_NEEDS`, read with `NEEDS_MATERIAL` through
+`material_needs`; `Realm::has_resource` as before: a deposit, or the seat supplied last year). A realm with neither
+forges Bronze, the floor of `MATERIALS`, which needs nothing: copper and tin are no gate anywhere and every realm needs
+a metal it can always forge. The pick among open metals makes the same draw as before, so no draw is added.
+`IRON_NEEDS` lives in `crafts.rs` and not in `tables.rs`, which `gen_tables.py` still makes from the Python engine's
+tables (the tables check fails on a hand edit); it folds into `NEEDS_MATERIAL` once that table is owned by hand.
+
+**And the smiths send for it** (`trade.rs` `IRON_A_PIECE`): a realm's seat wants a load of iron for each piece its
+smiths forged last year (`Realm.made`, already in the snapshot), on top of its people's want and half again at war
+like the rest of it. Pieces in any metal count, Bronze too, or a realm fallen to Bronze would stop asking and never get
+its iron back. That bid is what lets an iron road or an embargo reach the arms: it is the same want whose half met
+makes a seat supplied.
+
+**Cut off, a realm keeps what it forged.** Every piece keeps its metal. The supply is last year's and a year of iron in
+store still counts, so a cut bites the year after the store runs short; from then the smiths forge Bronze and
+`Realm.arms` falls by the smoothing it always had, a tenth of the way to what was forged in each year something was: a
+plain-Iron realm (0.7) reads as Bronze (under 0.5) in four forging years, has lost half its edge in seven and nine
+tenths in twenty-two, and climbs back at the same pace when its iron returns. War raises the seat's iron want half
+again, so a seat just supplied can lose its iron by going to war, as it could lose Steel since rules 12. Nothing new is
+saved: the snapshot format and `LAYOUT` are unchanged.
+
+**What moved, against rules 20.** Twelve seeds at 300 years (480 x 270), medians plain / nudge 1 / nudge 2, and in how
+many of the 36 worlds rules 25 reads higher than its twin. A realm's arms tier is `Realm.arms` rounded (0 Bronze, 1
+Iron, 2 Steel); realms are those standing with a town; battles are the frontier battles, the better-armed side the
+one whose `Realm.arms` is higher by 0.05 or more.
+
+| Measure | Rules 20 | Rules 25 | Higher in |
+|---|---|---|---|
+| Realms at Bronze, share, year 100 | 0.28 / 0.27 / 0.31 | 0.67 / 0.70 / 0.68 | 36 of 36 |
+| at Iron, year 100 | 0.71 / 0.73 / 0.65 | 0.33 / 0.30 / 0.32 | 0 of 36 |
+| at Bronze, year 300 | 0.16 / 0.14 / 0.18 | 0.55 / 0.58 / 0.56 | 36 of 36 |
+| at Iron, year 300 | 0.57 / 0.65 / 0.65 | 0.28 / 0.19 / 0.22 | 2 of 36 |
+| at Steel and above, year 300 | 0.22 / 0.18 / 0.16 | 0.14 / 0.21 / 0.20 | 17 of 36 |
+| Arms of realms without iron, year 300 | 0.73 / 0.72 / 0.69 | 0.19 / 0.19 / 0.18 | 0 of 36 |
+| Realms without iron, share, year 100 | 0.57 / 0.51 / 0.50 | 0.58 / 0.57 / 0.59 | 22 of 36 |
+| the same, year 300 | 0.50 / 0.54 / 0.54 | 0.55 / 0.59 / 0.56 | 22 of 36 |
+| the same, mean of years 101 to 300 | 0.50 / 0.54 / 0.52 | 0.48 / 0.50 / 0.48 | 21 of 36 |
+| Iron wanted a year, loads, mean of years 101 to 300 | 1,165 / 1,128 / 1,056 | 1,205 / 1,266 / 1,210 | 27 of 36 |
+| Iron sold between towns a year, loads, the same | 369 / 361 / 389 | 401 / 394 / 390 | 25 of 36 |
+| Iron's world price, gold a load, the same | 0.0313 / 0.0313 / 0.0312 | 0.0306 / 0.0312 / 0.0310 | 15 of 36 |
+| Iron's price at seats with no iron deposit, year 300, times the base | 1.14 / 1.18 / 1.19 | 1.19 / 1.21 / 1.19 | 18 of 36 |
+| Iron's median town price, year 300, times the base | 1.12 / 1.12 / 1.10 | 1.15 / 1.14 / 1.13 | 21 of 36 |
+| Battles won by the better-armed side | 0.49 / 0.50 / 0.50 | 0.51 / 0.51 / 0.52 | 24 of 36 |
+| Battles with a better-armed side, share | 0.84 / 0.82 / 0.81 | 0.70 / 0.67 / 0.72 | 7 of 36 |
+| A side's strength in battle, mean | 766 / 732 / 709 | 749 / 727 / 761 | 15 of 36 |
+| Field host, % of people | 0.57 / 0.72 / 0.70 | 0.69 / 0.66 / 0.59 | 17 of 36 |
+| Wars declared | 532 / 541 / 513 | 539 / 553 / 565 | 22 of 36 |
+| Battles | 3,480 / 3,722 / 3,395 | 3,647 / 3,860 / 4,148 | 25 of 36 |
+| Realms fallen (founded less standing) | 141 / 139 / 134 | 135 / 136 / 140 | 22 of 36 |
+| Growth, % a year | 0.478 / 0.460 / 0.472 | 0.438 / 0.489 / 0.477 | 20 of 36 |
+| Trade a year, gold, over the run | 220.7 / 210.6 / 225.9 | 216.9 / 213.3 / 198.6 | 17 of 36 |
+| Trade at year 300 | 340 / 301 / 320 | 317 / 342 / 324 | 17 of 36 |
+
+Half the realms now arm in Bronze where a sixth to a third did, and a realm without iron reads 0.2 where it read 0.7.
+Iron is wanted and sold more, and the seats that buy it pay a little more, but the world's price does not move: the
+bid is at the seats only and adds a few per cent to a want that is mostly people's. Wars, battles, realms fallen,
+growth and trade stay inside rules 20's spread. `ageforge stats --spread` moves 7 measures of about a hundred (chance
+alone moves about ten); among the pairs, towns and markets are 3% more (interval clear of none), people living 10%,
+battles 8%, crowns in debt 41% (medians 5 to 6.5 a world, then 7 to 8.5), and children a mother 4% fewer (5.2 to 5.0, below the spread).
+The battle term is small by design (`1 + 0.04 * arms`, at most 2.8% between Bronze and Iron against a die of 0.6 to
+1.4), so the better-armed side wins barely more often, and fewer battles have one.
+
+**A larger bid was tried and dropped.** Three loads a piece made the price plain (world price 0.0313 to 0.0337 over
+years 101 to 300, higher in 32 of 36) but put growth above rules 20's spread (0.515 / 0.525 / 0.488, paired 8% up,
+interval 4.5% to 12%), and a larger seat want is a larger half to meet, so more realms went without iron (0.54 to 0.58).
+
+**Books carried abroad fall by a third** (works.md "a copy is carried by merchants" over the 36 worlds: 2,233 to 1,493;
+worlds with none, 8 to 16). `books_abroad` reads only the year's 128 busiest lanes (`LANES`), and the seats' iron bought
+from their own realms' mines crowds cross-realm lanes out of that list. `tests/lots.rs` searches on to seed 8 at 240 x
+135 for a book carried abroad (seeds 2 to 7 carry none under rules 25).
+
+`tests/arms.rs` holds the rule: in every year of three worlds a realm with no iron forges only Bronze and realms with
+iron forge Iron; a realm without iron whose seat the gods glut with iron is supplied the next year and forges Iron; and
+under the gods' embargo with every other realm, a realm armed from bought iron loses it and its arms follow nine tenths
+of the year before exactly in each forging year, its old pieces keeping their metal (seed 2: the Hold of Burdum, cut
+off 24 years, 0.68 to 0.05). The golden world grows differently and is stored again, as are the books on record: the
+same events in its chronicle, small numbers elsewhere, and iron in trade.md wanted 55 loads instead of 41.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.
