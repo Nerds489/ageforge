@@ -1763,7 +1763,7 @@ mod tests {
         }
         let ran_out = !s.running.load(Ordering::SeqCst);
         s.stop.store(true, Ordering::SeqCst);
-        while s.running.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(20)); }
+        crate::session::wait_for_years(&s);
         let reached = s.year_now.load(Ordering::SeqCst);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(!ran_out, "the run ended at year {reached} before the Wars tab was handed the world {HAND_OVERS} times");
@@ -1778,7 +1778,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let s = Session::create(&dir, "dead", 3, 96, 54).unwrap();
         s.advance(30, false);
-        while s.running.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(20)); }
+        crate::session::wait_for_years(&s);
         let st = s.world.lock().unwrap();
         let (dead, line) = people_list(&st, "dead:").into_iter().find(|(c, _)| !st.chars[*c].alive).expect("no dead in the dead: list");
         assert!(line.contains(&format!("died {}", st.chars[dead].died.unwrap_or(0))), "{line}");
@@ -1808,7 +1808,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let s = Session::create(&dir, tag, 3, 240, 135).unwrap();
         s.advance(years, false);
-        while s.running.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(20)); }
+        crate::session::wait_for_years(&s);
         let mut app = App::new();
         app.enter_world(s.clone());
         draw_at(&mut app, 80, 24);

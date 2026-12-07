@@ -111,6 +111,16 @@ impl State {
     }
 
     /// The highest tier of magic this person can cast: training capped by talent, plus gifts, within the gate.
+    ///
+    /// The Mana Well gift is counted twice, in the sum and in the cap, and that is intended. In the sum it is a tier
+    /// beyond what training and talent give; in the cap it lifts the people's ceiling (`TIER_CAP`, one more with
+    /// starblood) by the same one, so that tier is not clipped away at the ceiling. With x the uncapped sum, the
+    /// result is min(min(x, cap) + 1, gate) against min(x, cap, gate) without the Well: one tier more, below the
+    /// ceiling or at it, so a holder at the ceiling casts one tier above it. The power gate (`power_gate`) is not
+    /// raised and still binds: the Well gives a tier, not the talent and level the fourth to sixth tiers ask, so a
+    /// holder already at the gate gains nothing. No world changed when this was written down. Each item that raises
+    /// magic a tier works the same way (one in `mods`, one in `tier_items`); a branch mastered to four ranks adds to
+    /// the sum only, so it stops at the ceiling.
     pub fn tier(&self, c: &Character) -> i64 {
         if self.school(c).is_none() { return -1; }
         let eff: f64 = c.classes.iter().map(|&(k, lv)| lv as f64 * CLASSES[k].magic.min(1.0)).sum();

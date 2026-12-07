@@ -1,5 +1,5 @@
-//! The world itself, with no front end: founding a world from a seed, and running it year by year. The Python
-//! extension (`world.rs`) and the game (`game/`) both drive the world through this.
+//! The world itself, with no front end: founding a world from a seed, and running it year by year. The game
+//! (`game/`) drives the world through this.
 
 use std::collections::HashSet;
 use std::time::Instant;
