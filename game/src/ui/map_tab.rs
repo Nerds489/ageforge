@@ -232,7 +232,6 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
-    use std::time::Duration;
 
     /// From no window at all to a large one, by way of the default 80 x 24 and the sizes either side of each limit.
     const WINDOWS: [(u16, u16); 12] = [(0, 0), (1, 1), (20, 5), (52, 10), (71, 30), (72, 19), (72, 20), (80, 24), (80, 29), (100, 30), (160, 48), (200, 60)];
@@ -260,7 +259,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let s = Session::create(&dir, tag, 3, w, h).unwrap();
         s.advance(years, false);
-        while s.running.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(20)); }
+        crate::session::wait_for_years(&s);
         let mut app = App::new();
         app.enter_world(s.clone());
         draw(&mut app, 160, 48);

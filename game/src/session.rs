@@ -167,6 +167,8 @@ pub struct Session {
     pub watching: AtomicBool,
     /// How fast time runs: an index into `PACES`. It may change while years run, and the next year keeps to it.
     pub pace: AtomicUsize,
+    /// The seats playing people of this world: agent programs and the player at the keyboard (`agents`).
+    pub table: crate::agents::Table,
 }
 
 /// A world being opened: how far the replay of its record has come, and the way to call it off. The replay itself is
@@ -199,6 +201,29 @@ pub fn worlds_root() -> PathBuf {
 /// source tree where there was none.
 #[cfg(test)]
 pub fn worlds_root() -> PathBuf { std::env::temp_dir().join("ageforge-test-worlds") }
+
+/// Under test, the longest a test waits for a run of years to end. The runs the tests start take a few seconds at
+/// most; the limit is for a years thread that never finishes, which would otherwise hold its test, and a CI runner,
+/// until the job's own limit. It is wide because a test machine can be loaded several times over.
+#[cfg(test)]
+pub const TEST_RUN_LIMIT: Duration = Duration::from_secs(120);
+
+/// Under test: wait for the years thread to finish. Past `TEST_RUN_LIMIT` the run is asked to stop and the test
+/// fails, naming the year the world had reached.
+#[cfg(test)]
+pub fn wait_for_years(s: &Session) { wait_for_years_within(s, TEST_RUN_LIMIT) }
+
+#[cfg(test)]
+fn wait_for_years_within(s: &Session, limit: Duration) {
+    let t0 = Instant::now();
+    while s.running.load(Ordering::SeqCst) {
+        if t0.elapsed() > limit {
+            s.stop.store(true, Ordering::SeqCst);
+            panic!("the years were still running after {} s, at year {}", limit.as_secs_f64(), s.year_now.load(Ordering::SeqCst));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
 
 pub fn slug(name: &str) -> String {
     let s: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
@@ -350,6 +375,11 @@ fn replay(st: &mut State, ops: &[Value], opening: &Opening) -> Result<usize, Str
                     (Some(act), Some(args)) => { if st.god_act(act, args).is_err() { failed += 1; } }
                     _ => return Err(format!("its record holds an act it cannot read: {op}")),
                 },
+                // an order from whoever plays a person (`world::agency`, `agents`)
+                Some("order") => match (op[1].as_str(), op[2].as_object()) {
+                    (Some(act), Some(args)) => { if st.order_act(act, args).is_err() { failed += 1; } }
+                    _ => return Err(format!("its record holds an order it cannot read: {op}")),
+                },
                 _ => return Err(format!("its record holds an entry it cannot read: {op}")),
             }
             Ok(())
@@ -399,13 +429,14 @@ pub fn verify(dir: &Path) -> Result<String, String> {
 impl Session {
     fn wrap(dir: PathBuf, meta: Value, st: State) -> Arc<Session> {
         let year = st.year;
+        let table = crate::agents::Table::load(&dir);
         let keys: Option<Vec<String>> = meta["watch"].as_array().map(|a| a.iter().filter_map(|k| k.as_str().map(String::from)).collect());
         let desk = crate::news::Desk { watch: keys.map(|k| crate::news::Watch::from_keys(&k)).unwrap_or_default(), ..Default::default() };
         Arc::new(Session { desk: Mutex::new(desk), watching: AtomicBool::new(false), pace: AtomicUsize::new(0),
                            dir, meta: Mutex::new(meta), world: Mutex::new(st), events: Mutex::new(vec![]), ev_index: Mutex::new(0), book_from: Mutex::new(0),
                            running: AtomicBool::new(false), stop: AtomicBool::new(false), done: AtomicI64::new(0), total: AtomicI64::new(0),
                            year_now: AtomicI64::new(year), message: Mutex::new(None), broken: AtomicBool::new(false), want_view: AtomicBool::new(false), books_stale: AtomicBool::new(false),
-                           snap_stale: AtomicBool::new(false), opened: Mutex::new(String::new()) })
+                           snap_stale: AtomicBool::new(false), opened: Mutex::new(String::new()), table })
     }
 
     /// A new world in the worlds folder, named after `name`.
@@ -745,6 +776,13 @@ impl Session {
             for n in 0..years {
                 if s.stop.load(Ordering::SeqCst) { break; }
                 let began = Instant::now();
+                // the seats that are due give their orders before the year runs; a seat at the keyboard stops the run
+                if let Err(why) = s.table.consult(&s) {
+                    lk(&s.desk).stopped_for = Some(why);
+                    s.stop.store(true, Ordering::SeqCst);
+                    break;
+                }
+                if s.stop.load(Ordering::SeqCst) { break; }
                 let mut st = lk(&s.world);
                 // The guard lives outside the closure, so a panic inside it neither poisons the lock nor kills the thread.
                 let year = st.year + 1;
@@ -754,6 +792,8 @@ impl Session {
                     break;
                 }
                 s.record(json!(["step", 1]));
+                // a seat whose person died this year goes on with their heir, or is emptied
+                s.table.after_year(&s, &mut st);
                 let seen = lk(&s.events).len();
                 s.flush(&st);
                 // the desk reads the year's entries; it is told the world, and changes nothing in it
@@ -897,6 +937,38 @@ impl Session {
         out
     }
 
+    /// An order from whoever plays a person (`world::agency`), done to the world and written into its record. For
+    /// the screen, between runs.
+    pub fn order(&self, act: &str, args: serde_json::Map<String, Value>) -> Result<String, String> {
+        if self.running.load(Ordering::SeqCst) { return Err("wait for the years to finish".into()); }
+        if self.broken.load(Ordering::SeqCst) { return Err("this world broke during a year; reopen it first".into()); }
+        let mut st = lk(&self.world);
+        let out = self.order_on(&mut st, act, args);
+        self.flush(&st);
+        drop(st);
+        self.save();
+        self.snap_stale.store(true, Ordering::SeqCst);
+        if out.is_ok() { self.books_stale.store(true, Ordering::SeqCst); }
+        out
+    }
+
+    /// The same, with the world already held: the table gives its seats' orders this way between the years of a run.
+    /// An order that panics marks the world broken and is not recorded, as an act of the gods that panics is not.
+    pub(crate) fn order_on(&self, st: &mut State, act: &str, args: serde_json::Map<String, Value>) -> Result<String, String> {
+        if self.broken.load(Ordering::SeqCst) { return Err("this world broke during a year; reopen it first".into()); }
+        let Ok(out) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| st.order_act(act, &args))) else {
+            self.broken.store(true, Ordering::SeqCst);
+            let why = lk(&LAST_PANIC).take().unwrap_or_else(|| "unknown failure".into());
+            let text = format!("The order ({act}) broke the world ({why}). It is not in the record; reopening the world replays it to just before the order.");
+            eprintln!("{text}");
+            *lk(&self.message) = Some(text.clone());
+            return Err(text);
+        };
+        // recorded whether or not it was taken, as acts are: a refusal changes nothing, and replays as one
+        self.record(json!(["order", act, Value::Object(args)]));
+        out
+    }
+
     pub fn end(&self) {
         let year = self.year_now.load(Ordering::SeqCst);
         let mut a = serde_json::Map::new();
@@ -979,10 +1051,27 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    fn wait(s: &Arc<Session>) { while s.running.load(Ordering::SeqCst) { std::thread::sleep(std::time::Duration::from_millis(20)); } }
+    fn wait(s: &Arc<Session>) { wait_for_years(s) }
 
     fn print(st: &State) -> (Vec<(i64, bool, String)>, Vec<u64>, usize) {
         (st.log.clone(), st.towns.iter().map(|t| t.pop.to_bits()).collect(), st.chars.len())
+    }
+
+    /// A run that never ends fails the test waiting on it at the limit, and is asked to stop, instead of holding the
+    /// test (and CI) until the job's own limit.
+    #[test]
+    fn a_run_that_never_ends_fails_its_wait() {
+        let dir = scratch("never-ends");
+        let s = Session::create(&dir, "never", 3, 64, 36).unwrap();
+        s.running.store(true, Ordering::SeqCst); // as a years thread that never finishes leaves it
+        let waited = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| wait_for_years_within(&s, Duration::from_millis(50))));
+        let stop_asked = s.stop.load(Ordering::SeqCst);
+        s.running.store(false, Ordering::SeqCst);
+        s.stop.store(false, Ordering::SeqCst);
+        drop(s);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(waited.is_err(), "a run that never ends was waited on without limit");
+        assert!(stop_asked, "the wait gave up without asking the run to stop");
     }
 
     /// Seed 24 on a 16 x 16 map leaves no land for any people: founding it divided by zero and left a half-made
@@ -1407,8 +1496,13 @@ mod tests {
         s.set_watch(crate::news::Watch { on: crate::news::STOPS.iter().map(|x| x.0).collect() });
         while s.year_now.load(Ordering::SeqCst) < 45 {
             s.advance(i64::MAX / 4, true);
+            let t0 = Instant::now();
             while s.running.load(Ordering::SeqCst) {
                 if s.year_now.load(Ordering::SeqCst) >= 45 { s.stop.store(true, Ordering::SeqCst); }
+                if t0.elapsed() > TEST_RUN_LIMIT {
+                    s.stop.store(true, Ordering::SeqCst);
+                    panic!("a watched run was still going after {} s, at year {}", TEST_RUN_LIMIT.as_secs(), s.year_now.load(Ordering::SeqCst));
+                }
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
             assert!(!s.broken.load(Ordering::SeqCst), "the world broke: {:?}", lk(&s.message));

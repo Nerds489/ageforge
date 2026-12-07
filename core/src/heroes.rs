@@ -378,6 +378,13 @@ impl State {
             let p = self.chars[h].people;
             let x = self.hero_inputs(h, home);
             let a = self.guild_act(p, &x);
+            // a played hero goes where their hand sends them; the guild has drawn its dice all the same (`agency`)
+            let ordered = self.hand_deed(h);
+            let a = ordered.unwrap_or(a);
+            if self.hands.contains_key(&h) {
+                let t = format!("{} to {}.", if ordered.is_some() { "Went as ordered" } else { "Their guild sent them" }, crate::agency::deed_words(DEEDS[a]));
+                self.hand_note(h, t);
+            }
             self.hero_guilds[p].acts[a] += 1;
             self.chars[h].pending = Some((x, a, self.chars[h].renown));
             self.acted.push(h);
