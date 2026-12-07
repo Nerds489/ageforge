@@ -285,30 +285,45 @@ fn a_still_world_has_still_prices() {
 /// is 2.05 times the base against 0.97, and a fifth dearer in 33 towns.
 #[test]
 fn a_shut_road_raises_the_price_beyond_it() {
-    // (rules 27: seed 7's salt was plentiful enough at year 200 that its greatest seller's roads shut moved the price
-    // elsewhere by 1%; seed 1's by 2.6%, a fifth or more in 31 towns)
-    let open = world(1, 200);
-    let res = open.deposit_counts();
+    // Every world of the first eight whose greatest salt seller carries a quarter or more of the salt sold between
+    // towns. Shutting that seller's roads must leave salt no cheaper in the rest of the world and a fifth dearer in at
+    // least three towns, and across those worlds the price elsewhere must rise a fifth at the median. (Until rules 28
+    // this looked at one seed and asked a rise of 2% in the price weighted by people; rules 19 and 27 each moved it to
+    // another seed when its seller's share fell. Measured on twelve seeds under rules 28: ten have such a seller; the
+    // weighted price rose from 1.006 to 7.4 times, by under 1% only where the great towns dig salt of their own, and
+    // 14 to 52 towns paid a fifth more in every one.)
     let salt = RESOURCES.iter().position(|r| r.name == GOODS[SALT].deposit).unwrap();
-    // the salt town that sold the most salt to other towns this year
-    let seller = open.trade.markets.iter().filter(|m| res[m.town].iter().any(|x| x.0 == salt) && m.sold.0[SALT] > 0.0)
-        .max_by(|a, b| a.sold.0[SALT].total_cmp(&b.sold.0[SALT])).map(|m| m.town).expect("seed 1 has a town that sells salt");
-    let (mut open, mut shut) = (open, world(1, 200));
-    shut.trade.closed.push((seller, shut.year + 1000));
-    for _ in 0..12 { open.goods_year(&res); shut.goods_year(&res); }
-    let price = |st: &State| -> (f64, f64) {
-        let (mut sum, mut people, mut most) = (0.0, 0.0, 0.0f64);
-        for m in st.trade.markets.iter().filter(|m| m.town != seller && m.price.0[SALT] > 0.0) { let p = st.towns[m.town].pop; sum += p * m.price.0[SALT]; people += p; most = most.max(m.price.0[SALT]); }
-        (sum / f64::max(people, 1.0), most)
-    };
-    let (was, now) = (price(&open).0, price(&shut).0);
-    assert!(now > 1.02 * was, "with the roads of {} shut, salt is {now} a load in the rest of the world against {was}", open.towns[seller].name);
-    let dearer = open.trade.markets.iter().zip(&shut.trade.markets).filter(|(a, b)| a.town != seller && a.price.0[SALT] > 0.0 && b.price.0[SALT] > 1.2 * a.price.0[SALT]).count();
-    assert!(dearer >= 3, "salt is a fifth dearer in only {dearer} towns");
-    // and the closing ends: the gods' word runs out, and it is forgotten
-    shut.trade.closed[0].1 = shut.year - 1;
-    shut.goods_year(&res);
-    assert!(shut.trade.closed.is_empty());
+    let mut ratios = vec![];
+    for seed in 1u64..=8 {
+        let open = world(seed, 200);
+        let res = open.deposit_counts();
+        let total: f64 = open.trade.markets.iter().map(|m| m.sold.0[SALT]).sum();
+        let Some(m) = open.trade.markets.iter().filter(|m| res[m.town].iter().any(|x| x.0 == salt) && m.sold.0[SALT] > 0.0)
+            .max_by(|a, b| a.sold.0[SALT].total_cmp(&b.sold.0[SALT])) else { continue };
+        if m.sold.0[SALT] < 0.25 * total { continue; }
+        let seller = m.town;
+        let (mut open, mut shut) = (open, world(seed, 200));
+        shut.trade.closed.push((seller, shut.year + 1000));
+        for _ in 0..12 { open.goods_year(&res); shut.goods_year(&res); }
+        let price = |st: &State| -> f64 {
+            let (mut sum, mut people) = (0.0, 0.0);
+            for m in st.trade.markets.iter().filter(|m| m.town != seller && m.price.0[SALT] > 0.0) { let p = st.towns[m.town].pop; sum += p * m.price.0[SALT]; people += p; }
+            sum / f64::max(people, 1.0)
+        };
+        let (was, now) = (price(&open), price(&shut));
+        assert!(now >= was, "seed {seed}: with the roads of {} shut, salt is {now} a load in the rest of the world against {was}", open.towns[seller].name);
+        let dearer = open.trade.markets.iter().zip(&shut.trade.markets).filter(|(a, b)| a.town != seller && a.price.0[SALT] > 0.0 && b.price.0[SALT] > 1.2 * a.price.0[SALT]).count();
+        assert!(dearer >= 3, "seed {seed}: salt is a fifth dearer in only {dearer} towns");
+        ratios.push(now / was);
+        // and the closing ends: the gods' word runs out, and it is forgotten
+        shut.trade.closed[0].1 = shut.year - 1;
+        shut.goods_year(&res);
+        assert!(shut.trade.closed.is_empty());
+    }
+    assert!(ratios.len() >= 3, "only {} of eight worlds have a salt seller with a quarter of the trade", ratios.len());
+    ratios.sort_by(|a, b| a.total_cmp(b));
+    let median = ratios[ratios.len() / 2];
+    assert!(median > 1.2, "across {} worlds the price beyond a shut road rose only {median} times at the median: {ratios:?}", ratios.len());
 }
 
 /// Prices read the want that went without (rules 20): shut every road and quay of the largest town that buys its salt
