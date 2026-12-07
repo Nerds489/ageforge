@@ -1671,3 +1671,28 @@ behaviour.
 - **Fixed in Rust:** **dead code in factions** (`titles.factions_year`): the faction's strength is scaled by its leader's martial
   skill and by how long its grievances have hardened, but only after `ratio` is computed, and `fp` is never read
   again, so neither has any effect. Rust now scales before the ratio.
+
+### Deaths and the strong (rules 27, 0.27.0)
+
+**A killing deed never looked at whom it killed.** An execution for a plot, a purge, the watch's gallows, a deposing,
+bounty hunters and the gallows of a crushed rising were each a roll that ended a life whatever its strength; a
+commander's death in battle, a sinking flagship and a lost succession war were fixed chances. Only fights (monsters,
+duels, battles' hit points, the shinobi's needle) weighed strength. An agent played an elven archmage of the tenth
+circle (combat rating 121,068, against a crown's force near 1,500) and she was executed in her 47th year for a plot she
+never made: plots were attributed by nature to every famous ambitious courtier, played people included
+(`research/2026-12-07-ithriel/`).
+
+**Now every killing deed weighs the victim's strength against the force sent** (`fates.rs`). The chance of coming
+through is the strength ratio squared over one more:
+- an arrest for death sends the crown's force (`crown_force`: 250 retainers, 40 for each measure of the army, and the
+  marshal's own rating); the victim submits, flees (their strength doubled) or fights, and one who flees goes into
+  exile in another realm, giving up their council seat, duchies and lordships; one who fights free stays and the ruler
+  loses face; a deposed ruler who comes through keeps only their life (`come_for`);
+- an attempt in the dark (a plotter, a regent, the Quiet Hand) weighs the victim against the killer's strength times
+  twelve (`attempt_on`); the shinobi's needle already weighed strength and is unchanged;
+- a death in the field (a commander, a ruler leading the host, a succession war's loser, an admiral, a shinobi on a
+  mission) is divided by one plus the square of the strength over 500 (`peril`).
+
+Unplayed people answer by temperament: the brave and the wrathful fight; the craven, the paranoid and the ambitious
+flee; the rest submit. A played person answers as their hand says (the order `stance`) and plots only by choice (the
+order `plot`). Fortune (age, illness, childbirth, plague, storms, curses) is unchanged.

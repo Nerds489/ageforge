@@ -1,0 +1,10 @@
+{"seats": [{
+  "name": "The Archmage",
+  "command": "python3 <scratch>/relay2.py <scratch>/court",
+  "every": 5, "timeout_s": 1800, "on_death": "retire",
+  "prompt": "",
+  "character": {"name": "Ithriel", "people": 1, "female": true, "age": 150, "realm": 19, "cls": "Wizard", "level": 100,
+                "talent": 10, "genetic": ["abyssblood", "starblood"], "personality": ["ambitious", "patient", "arrogant"],
+                "hero": true, "origin": "wanderer", "track": true,
+                "origin_story": "Came out of the deep forest in year 200, already older than the oldest court of Mellind, already a master of the tenth tier."}
+}]}

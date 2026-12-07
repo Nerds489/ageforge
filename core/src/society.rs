@@ -205,7 +205,8 @@ impl State {
         let attack = self.skill_val(cc, skill_ix("Sneak")) + self.skill_val(cc, skill_ix("Blade")) / 2.0 + self.skill_val(cc, skill_ix("Alchemy")) / 3.0;
         self.use_skill(c, skill_ix("Sneak"), 2.0);
         self.use_skill(c, skill_ix("Blade"), 1.0);
-        if self.rng.random() < attack / (attack + defence + 60.0) {
+        let cf = self.cr(&self.chars[c], true);
+        if self.rng.random() < attack / (attack + defence + 60.0) && !self.attempt_on(tgt, cf, ", by the Quiet Hand") {
             let rev = self.realms[tp].income * self.realms[tp].tax_now;
             let fee = ((if tgt != tr { 0.3 } else { 1.0 }) * rev).max(5.0);
             if self.realms[client].gold < fee { return; }
@@ -219,7 +220,7 @@ impl State {
             let by = self.realms[client].ruler;
             self.kill_by(tgt, "was murdered by the Quiet Hand".into(), true, by);
             self.realms[tp].security += 40.0;
-        } else if self.rng.random() < 0.3 {
+        } else if self.rng.random() < 0.3 && self.come_for(c, tp, false) == crate::fates::Fate::Dies {
             let t = format!("An assassin of the Quiet Hand, {}, is taken in the act and hanged.", self.who(c));
             self.say("crime", t, true);
             self.kill(c, "was hanged after a failed contract".into());
@@ -235,7 +236,8 @@ impl State {
         if self.rng.random() >= watch { return; }
         let r = self.realms[self.towns[home].realm].ruler;
         let bounty = self.chars[c].bounty;
-        if (r != NONE && self.chars[r].has_trait("cruel")) || bounty > 1500.0 {
+        let kr = self.towns[home].realm;
+        if ((r != NONE && self.chars[r].has_trait("cruel")) || bounty > 1500.0) && self.come_for(c, kr, false) == crate::fates::Fate::Dies {
             let wanted = if bounty >= 1.0 { format!(", wanted for {} gold,", crate::economy::thousands(bounty)) } else { String::new() };
             let t = format!("{}{wanted} is taken by the watch of {} and hanged.", self.who(c), self.towns[home].name);
             self.say("crime", t, bounty < 1000.0);

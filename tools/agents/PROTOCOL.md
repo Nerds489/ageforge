@@ -128,6 +128,8 @@ The person is the seat's own: an order needs no `c`, and cannot name anyone else
 | `war` | `on`: a realm's id, or its name | as ruler, declare war: it needs contact, no truce or alliance, a grown ruler and a cause (a claim, vengeance, a holy war, something the realm lacks, conquest, or bad blood for a border war) |
 | `peace` | `with`: a realm's id, or its name | as ruler, offer peace in a war: a foe that is winning and not weary refuses |
 | `journal` | `text` | a line in their own journal (300 characters at most), kept in the world's books |
+| `stance` | `stance`: `submit`, `flee` or `fight`, or null | how they answer when the powerful come to kill them (an execution, a purge, the gallows, a deposing, hunters): their strength against the force sent decides whether flight or a fight succeeds ([Deaths and the strong](#deaths-and-the-strong)) |
+| `plot` | `on`: true or false | plot against their ruler, or stop. A played person never plots unless they choose to |
 
 ## Turns and time
 
@@ -142,6 +144,20 @@ The person is the seat's own: an order needs no `c`, and cannot name anyone else
   and the orders screen opens. Without someone at the keyboard (`ageforge run`) such a seat is passed over.
 - **When their person dies** the seat goes on with their heir (whoever took their throne, if of their house; else
   their eldest living child, the grown first; never someone another seat plays), or is emptied, as the seat was set.
+
+## Deaths and the strong
+
+Since rules 27 every deed of killing weighs the victim's strength (the combat rating fights use) against the force
+sent: an execution, a purge, a hanging, a deposing, bounty hunters and the gallows of a crushed rising against the
+realm's men under arms and its marshal; a plotter's knife, a regent's pillow, the Quiet Hand and a shinobi's needle
+against the killer's strength, with surprise; a battle, a sinking flagship or a mission against the field. The chance
+of coming through is the strength ratio squared over one more: an ordinary person, a tenth of a crown's force, almost
+never does; an equal has an even chance to fight free and a better one to flee; a legend a hundred times the force
+nearly always does. A played person answers as their `stance` says; everyone else by temperament (the brave and the
+wrathful fight, the craven, the paranoid and the ambitious flee, the rest submit). One who flees goes into exile in
+another realm and gives up their seat at court, their duchies and their lordships; a deposed ruler who comes through
+keeps their life, not the throne. Age, illness, childbirth, plague, storms and curses are fortune, and fortune is
+blind to strength.
 
 ## The private journal
 

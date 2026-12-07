@@ -1,0 +1,38 @@
+YEAR 206.
+You are Ithriel (Elf Knight 100), 156 years old, of the Elves. Level 100 (Wizard 30, Archmage 6, Knight 64). Health 5.5 of 10; wounds: 100.0 of 100 vigour left. Gold 191.1. Renown 35.0. Stress 0.0.
+Your magic reaches the tenth circle.
+You live in Mellind, in the Sylvan Court of Mellind (a kingdom of the Elves), ruled by Lorion, 7 towns.
+What your heart is set on: knowledge (achieved).
+You walk the hero's road. Your chosen work each year: serve the crown at court.
+The guild of heroes would send you to: serve the crown at court (685.82), rest and mend (673.2), study (605.26), hunt bounties (546.56).
+
+WHAT HAS HAPPENED TO YOU OF LATE:
+  50: Came out of the deep forest in year 200, already older than the oldest court of Mellind, already a master of the tenth tier.
+  200: The gods turn their eyes on them, aged 150.
+  200: From now on, The Archmage makes their choices.
+  200: Sets their heart on knowledge, to understand how the world works.
+  200: Year 200. I came out of the forest to find a kingdom shrunk, a new king on a middling throne, and a war already fought for the sake of chained beasts. The courtiers of Mellind have never seen the spells I cast; they look at me as one looks at weather. I will not rule them, nor serve them. Not yet. I
+  201: Ambition fulfilled: They have learned what they set out to learn.
+  201: Year 201. One year's reading and the mages of Aelloth, defeated, have handed me their college. Old Laeloth stepped down and names me her successor; the court of Mellind did not ask and could not stop it. So the first thing my power buys me is a seat in the house of my realm's enemies. Very well. I w
+WHAT IS SAID IN THE REALM:
+  202: Ithriel (Elf Knight 100) completes the Ash Seal quest: Cull the wolves preying on the flocks of Aelloth.
+  203: No iron reaches the court of the Sylvan Court of Mellind at Mellind; its smiths go short. The ports of the Horde of Bolkraggrub are blockaded.
+  203: Ithriel (Elf Knight 100) completes the Ash Seal quest: Cull the wolves preying on the flocks of Yseorien.
+  204: Ithriel (Elf Knight 100) completes the Ash Seal quest: Cull the wolves preying on the flocks of Yselind.
+  205: A new party, the Wandering Vow: Elaielle (Elf Druid 10), Saeeth (Elf Wizard 8), Ithriel (Elf Knight 100).
+WHAT CAME OF YOUR LAST DECREE:
+  Ithriel goes to serve the crown each year until told otherwise.
+  It could not be done: Ithriel set their heart on something new in year 200; not again before year 210
+  Ithriel leans for it on relief (it holds once they rule).
+  Ithriel leans a little for it on tax relief (it holds once they rule).
+  Ithriel leans for it on thrift (it holds once they rule).
+  Ithriel leans against it on forced loans (it holds once they rule).
+  Ithriel leans strongly against it on war (it holds once they rule).
+  Ithriel leans strongly for it on peace (it holds once they rule).
+
+WHAT YOU MAY DECIDE NOW:
+  "work": your work each year, one of: "rest" (rest and mend); "train" (train); "hunt" (hunt the nearest beast or monster); "delve" (delve into the nearest ruin); "war" (fight in your realm's wars); "guard" (guard your town); "study" (study); "serve" (serve the crown at court); "bounty" (hunt bounties); or "guild" to go where the guild sends you.
+  "leanings": your will on matters of rule should you ever rule (same keys as a ruler: "relief", "tax relief", "thrift", "forced loans", "war", "peace"), from -1 to 1.
+  "journal": a line in your own journal.
+  "words": what you say aloud, if anything.
+  "wait_years": how many years may pass before you are next consulted (0 for next year; you are consulted sooner if something great befalls you).

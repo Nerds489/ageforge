@@ -235,6 +235,8 @@ impl State {
         let victims: Vec<usize> = self.adults_of(k, NONE).into_iter().filter(|&c| c != r && self.chars[c].house != NONE && !self.chars[c].undead && self.chars[c].house != rh).collect();
         if victims.is_empty() { return; }
         let v = victims[self.rng.integers(0, victims.len() as i64) as usize];
+        // the strong are not always dragged out (`fates`)
+        if self.come_for(v, k, false) != crate::fates::Fate::Dies { self.add_tyranny(r, 8.0, "the purges"); self.realms[k].fear_until = self.year + 10; return; }
         let text = format!("{} purges the court: {} is dragged out and put to death.", self.who(r), self.who(v));
         self.say("politics", text, false);
         self.remember_kin(v, r, "purged my kin", -60.0);
@@ -272,7 +274,7 @@ impl State {
         self.say("politics", text, false);
         let win = self.civil_war_of(k, r, rival);
         if win == rival {
-            if self.chars[r].alive { self.kill_by(r, format!("was overthrown for {why}"), true, NONE); }
+            if self.chars[r].alive && self.come_for(r, k, true) == crate::fates::Fate::Dies { self.kill_by(r, format!("was overthrown for {why}"), true, NONE); }
             self.end_reign(k, &format!("overthrown for {why}"));
             self.crown(k, rival, &format!("overthrowing a ruler hated for {why}"));
         } else {

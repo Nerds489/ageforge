@@ -336,6 +336,9 @@ impl App {
             .filter_map(|w| Some((w["name"].as_str()?.chars().take(40).collect(), w["with"].clone(), if w["would_take_peace"].as_bool() == Some(true) { "would take peace now".into() } else { "would refuse it now".into() }))).collect()).unwrap_or_default();
         u.selects.insert("opeace".into(), Select::new(if peace.is_empty() { "no war to end" } else { "Offer peace to..." }, peace));
         u.set_input("in:ojournal", "");
+        let stance_now = v["orders"]["stance"].clone();
+        u.selects.insert("ostance".into(), Select::new("If they come for them", std::iter::once(("as their nature bids".to_string(), Value::Null, String::new()))
+            .chain(world::fates::ANSWERS.iter().map(|a| (a.to_string(), json!(a), String::new()))).collect()).with(stance_now));
         u.focus = keep.unwrap_or_else(|| "odeed".into());
         self.mui = u;
         self.orders_view = v;
@@ -364,6 +367,8 @@ impl App {
             "ow" => match u.sel("owar") { Some(o) => vec![("war", m(vec![("on", o)]))], None => { notify(&mut self.toasts, "Pick a realm first.", true); return } },
             "ope" => match u.sel("opeace") { Some(o) => vec![("peace", m(vec![("with", o)]))], None => { notify(&mut self.toasts, "Pick a war first.", true); return } },
             "oj" => { let t = u.input("in:ojournal"); if t.trim().is_empty() { notify(&mut self.toasts, "Write a line first.", true); return; } vec![("journal", m(vec![("text", json!(t))]))] }
+            "os" => vec![("stance", m(vec![("stance", u.sel("ostance").unwrap_or(Value::Null))]))],
+            "opl" => vec![("plot", m(vec![("on", json!(self.orders_view["orders"]["plotting"].as_bool() != Some(true)))]))],
             _ => return,
         };
         if orders.is_empty() { notify(&mut self.toasts, "No leaning was changed.", false); return; }
@@ -419,6 +424,12 @@ impl App {
             u.select(f, p[0], "owar"); u.button(f, p[1], "ow", "Declare war", Variant::Error);
             u.select(f, p[2], "opeace"); u.button(f, p[3], "ope", "Offer peace", Variant::Default);
         }))); ids.push(&["owar", "ow", "opeace", "ope"]);
+        let plotting = v["orders"]["plotting"].as_bool() == Some(true);
+        rows.push((3, Box::new(move |f, r, u| {
+            let p = parts(r, 4);
+            u.select(f, p[0], "ostance"); u.button(f, p[1], "os", "Set their answer", Variant::Default);
+            u.button(f, p[2], "opl", if plotting { "Stop plotting" } else { "Plot against the ruler" }, if plotting { Variant::Warning } else { Variant::Default });
+        }))); ids.push(&["ostance", "os", "opl"]);
         rows.push((3, Box::new(|f, r, u| {
             let p = parts(r, 4);
             u.text_input(f, Rect { width: p[0].width * 2 + 1, ..p[0] }, "in:ojournal", "a line in their journal, in their voice");

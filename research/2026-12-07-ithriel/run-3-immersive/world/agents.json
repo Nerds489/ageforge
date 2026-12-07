@@ -1,0 +1,17 @@
+{
+  "protocol": 1,
+  "seats": [
+    {
+      "command": "python3 <scratch>/relay3.py <scratch>/hall",
+      "every": 1,
+      "immersive": true,
+      "kind": "program",
+      "name": "Ithriel",
+      "on_death": "retire",
+      "paused": false,
+      "person": null,
+      "prompt": "",
+      "timeout_s": 3600
+    }
+  ]
+}

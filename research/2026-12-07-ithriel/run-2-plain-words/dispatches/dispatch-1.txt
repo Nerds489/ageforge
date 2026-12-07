@@ -1,0 +1,35 @@
+YEAR 200.
+You are Ithriel (Elf Knight 100), 150 years old, of the Elves. Level 100 (Wizard 30, Archmage 6, Knight 64). Health 5.2 of 10; wounds: 100.0 of 100 vigour left. Gold 0.0. Renown 0.0. Stress 0.0.
+Your magic reaches the tenth circle.
+You live in Mellind, in the Sylvan Court of Mellind (a kingdom of the Elves), ruled by Lorion, 7 towns.
+What your heart is set on: nothing yet.
+You walk the hero's road. Your chosen work each year: whatever the guild asks of you.
+The guild of heroes would send you to: fight in your realm's wars (92.7), study (90.06), hunt bounties (89.82), guard your town (89.5).
+
+WHAT HAS HAPPENED TO YOU OF LATE:
+  50: Came out of the deep forest in year 200, already older than the oldest court of Mellind, already a master of the tenth tier.
+  200: The gods turn their eyes on them, aged 150.
+  200: From now on, The Archmage makes their choices.
+WHAT IS SAID IN THE REALM:
+  190: The High Court of Mellind has lost its kingdoms; it is the Sylvan Court of Mellind now.
+  191: **A new dynasty.** Lorion I of the Line of Ilidell is crowned Elf-King of the Sylvan Court of Mellind, chosen by the great of the realm (legitimacy 62).
+  197: **War.** Elf-King Lorion I of the Sylvan Court of Mellind declares war on the Sylvan Court of Aelloth, wanting the war beasts that the Duchy of Yseorien holds. The road that brought salt from Aelloth to Mellind is cut, and three others with it.
+  199: **The Sylvan Court of Aelloth loses the war for war beasts brought by the Sylvan Court of Mellind.** After 2 years, the Sylvan Court of Mellind takes the Duchy of Yseorien (2 towns).
+  200: **God.** Ithriel gains the trait abyssblood.
+  200: **God.** Ithriel gains the trait starblood.
+  200: **Ithriel (Elf Wizard 27) casts Shattering Gale**, the first fifth-tier spell in the history of the world.
+  200: Ithriel (Elf Archmage 30) reaches level 30 and becomes an Archmage.
+  200: **Ithriel (Elf Archmage 30) casts Starfall Lance**, the first sixth-tier spell in the history of the world.
+  200: **Ithriel (Elf Knight 36) casts Time's Stillness**, the first seventh-tier spell in the history of the world.
+  200: **Ithriel (Elf Knight 60) casts Ninefold Ruin**, the first eighth-tier spell in the history of the world.
+  200: **Ithriel (Elf Knight 66) casts Sky-Breaker Meteor**, the first ninth-tier spell in the history of the world.
+  200: **Ithriel (Elf Knight 96) casts Dawn Unending**, the first tenth-tier spell in the history of the world.
+  200: **God.** Ithriel, a Elven woman of 150, is set down in the Sylvan Court of Mellind by the gods' hand.
+
+WHAT YOU MAY DECIDE NOW:
+  "work": your work each year, one of: "rest" (rest and mend); "train" (train); "hunt" (hunt the nearest beast or monster); "delve" (delve into the nearest ruin); "war" (fight in your realm's wars); "guard" (guard your town); "study" (study); "serve" (serve the crown at court); "bounty" (hunt bounties); or "guild" to go where the guild sends you.
+  "heart": what your heart is set on, one of: "glory", "wealth", "knowledge", "faith", "power", "love", "home", "vengeance" (once in ten years).
+  "leanings": your will on matters of rule should you ever rule (same keys as a ruler: "relief", "tax relief", "thrift", "forced loans", "war", "peace"), from -1 to 1.
+  "journal": a line in your own journal.
+  "words": what you say aloud, if anything.
+  "wait_years": how many years may pass before you are next consulted (0 for next year; you are consulted sooner if something great befalls you).

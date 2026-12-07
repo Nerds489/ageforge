@@ -1,0 +1,10 @@
+{
+  "type": "orders",
+  "orders": [
+    {"do": "ambition", "ambition": "knowledge"},
+    {"do": "deed", "deed": "study"},
+    {"do": "journal", "text": "Year 200. I am Ithriel, and I have walked out of the deep forest into a kingdom younger than the shawl I wear. They call me archmage; the word is a child's word for what I am. The tenth tier is mine alone, and what I want from the next century is not glory and not a throne, but to understand how the world is stitched together. Starblood and abyssblood under my skin. I will study. I will watch Mellind."}
+  ],
+  "say": "I settle in Mellind under King Lorion and set myself to study. Knowledge first; the rest can wait.",
+  "sleep": 5
+}

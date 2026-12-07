@@ -23,7 +23,7 @@ use crate::grid::Grid;
 use crate::state::State;
 
 /// The layout a snapshot is written in. Raise it with every change to the lists at the foot of this file.
-pub const SNAPSHOT_FORMAT: u32 = 15;
+pub const SNAPSHOT_FORMAT: u32 = 16;
 /// The oldest layout this build still reads.
 pub const MIN_FORMAT: u32 = 1;
 
@@ -418,7 +418,7 @@ snap_structs! {
         sizes, w
     }
     crate::agency::Hand {
-        seat, since, deed, policy, ambition_set, log
+        seat, since, deed, policy, ambition_set, log, stance (since 16 = None), plot (since 16 = false)
     }
     crate::minds::HouseMind {
         policy, council, matches, generation, lineage, born, history, reigns

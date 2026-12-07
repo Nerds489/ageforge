@@ -1,0 +1,20 @@
+The year is 200.
+You are Ithriel, 150 years old, of the Elves; Wizard, Archmage. In your craft you are beyond any living rival.
+Your sorcery reaches the tenth circle.
+You are in middling health, unhurt; without a coin to your name, unknown beyond your own door, at peace with yourself, neither glad nor sorrowful.
+You live in Yseorien, in the Sylvan Court of Yseorien of the Elves, ruled by Ithlas.
+Your heart is set on nothing yet.
+You walk the hero's road; each year you go wherever the heroes' guild sends you.
+The heroes' guild would have you guard your town, or serve the crown at court, or train, or hunt the bounties posted on the wicked.
+
+What has befallen you of late:
+  Of old: Came out of the deep forest in the two hundredth year, older than the oldest court of Yseorien, already the master of the tenth circle of magic.
+
+What is said in the realm:
+  159: War. Elf-King Ithlas I of the Sylvan Court of Yseorien declares war on the Sylvan Court of Eriloth, a war of conquest for the Duchy of Yseorien.
+  162: The host of the Sylvan Court of Yseorien takes Eriloth, seat of the Sylvan Court of Eriloth, after a siege.
+  182: War. Elf-King Ithlas I of the Sylvan Court of Yseorien declares war on the Elven March of Aelloth over the Duchy of Thathas, which the old titles give them. The road that brought wine from Iliwen to Yseorien is cut, and four others with it.
+  185: The war over a de jure claim of the Sylvan Court of Yseorien against the Elven March of Aelloth is won after 3 years: the Sylvan Court of Yseorien takes the Duchy of Thathas (1 town).
+  200: Ithriel grows in power and becomes an Archmage.
+  200: Ithriel casts Starfall Lance, the first sixth-tier spell in the history of the world.
+  200: Ithriel casts Time's Stillness, the first seventh-tier spell in the history of the world.

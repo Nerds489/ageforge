@@ -1,0 +1,270 @@
+{
+ "every": 5,
+ "news": [
+  [
+   202,
+   "heroes",
+   "Ithriel (Elf Knight 100) completes the Ash Seal quest: Cull the wolves preying on the flocks of Aelloth."
+  ],
+  [
+   203,
+   "trade",
+   "No iron reaches the court of the Sylvan Court of Mellind at Mellind; its smiths go short. The ports of the Horde of Bolkraggrub are blockaded."
+  ],
+  [
+   203,
+   "heroes",
+   "Ithriel (Elf Knight 100) completes the Ash Seal quest: Cull the wolves preying on the flocks of Yseorien."
+  ],
+  [
+   204,
+   "heroes",
+   "Ithriel (Elf Knight 100) completes the Ash Seal quest: Cull the wolves preying on the flocks of Yselind."
+  ],
+  [
+   205,
+   "heroes",
+   "A new party, the Lantern Shields: Elaielle (Elf Druid 10), Saeeth (Elf Wizard 8), Ithriel (Elf Knight 100)."
+  ]
+ ],
+ "timeout_s": 1800,
+ "turn": 7,
+ "type": "turn",
+ "year": 206,
+ "you": {
+  "age": 156,
+  "alive": true,
+  "ambition": {
+   "met": 201,
+   "now": "knowledge"
+  },
+  "children": 0,
+  "classes": [
+   "Wizard 30",
+   "Archmage 6",
+   "Knight 64"
+  ],
+  "gold": 53.2,
+  "happiness": 3.7,
+  "health": 5.5,
+  "hero": true,
+  "hero_view": {
+   "deed_ordered": "study",
+   "deeds": [
+    [
+     "rest",
+     "rest and mend"
+    ],
+    [
+     "train",
+     "train"
+    ],
+    [
+     "hunt",
+     "hunt the nearest monster"
+    ],
+    [
+     "delve",
+     "delve into the nearest ruin"
+    ],
+    [
+     "war",
+     "fight in the realm's wars"
+    ],
+    [
+     "guard",
+     "guard their town"
+    ],
+    [
+     "study",
+     "study"
+    ],
+    [
+     "serve",
+     "serve the crown"
+    ],
+    [
+     "bounty",
+     "hunt bounties"
+    ]
+   ],
+   "guild_advice": [
+    [
+     "serve",
+     29.79
+    ],
+    [
+     "train",
+     28.65
+    ],
+    [
+     "study",
+     28.29
+    ],
+    [
+     "hunt",
+     28.22
+    ],
+    [
+     "guard",
+     26.57
+    ],
+    [
+     "bounty",
+     26.11
+    ],
+    [
+     "war",
+     25.7
+    ],
+    [
+     "rest",
+     25.51
+    ],
+    [
+     "delve",
+     21.92
+    ]
+   ],
+   "last_deed": null
+  },
+  "home": "Mellind",
+  "hp": 100.0,
+  "id": 7127,
+  "inborn": [
+   "abyssblood",
+   "starblood"
+  ],
+  "journal": [
+   [
+    201,
+    "thoughts",
+    "Year 201. Aelloth's College has named me Guildmaster. The old Laeloth had the courtesy to step aside before I had to ask; the war between Aelloth and Mellind seems not to touch the College's politeness. I will keep the seat. A library is worth more than a crown and costs less."
+   ],
+   [
+    201,
+    "lives",
+    "Ambition fulfilled: They have learned what they set out to learn."
+   ],
+   [
+    200,
+    "thoughts",
+    "Year 200. I am Ithriel, and I have walked out of the deep forest into a kingdom younger than the shawl I wear. They call me archmage; the word is a child's word for what I am. The tenth tier is mine alone, and what I want from the next century is not glory and not a throne, but to understand how the"
+   ],
+   [
+    200,
+    "lives",
+    "Sets their heart on knowledge, to understand how the world works."
+   ],
+   [
+    200,
+    "lives",
+    "From now on, The Archmage makes their choices."
+   ],
+   [
+    200,
+    "god",
+    "The gods turn their eyes on them, aged 150."
+   ],
+   [
+    50,
+    "lives",
+    "Came out of the deep forest in year 200, already older than the oldest court of Mellind, already a master of the tenth tier."
+   ]
+  ],
+  "level": 100,
+  "magic_tier": 10,
+  "name": "Ithriel (Elf Knight 100)",
+  "options": {
+   "ambition": null,
+   "deed": [
+    "rest",
+    "train",
+    "hunt",
+    "delve",
+    "war",
+    "guard",
+    "study",
+    "serve",
+    "bounty"
+   ],
+   "journal": true,
+   "policy": [
+    "relief",
+    "tax relief",
+    "thrift",
+    "forced loans",
+    "war",
+    "peace"
+   ],
+   "road": false
+  },
+  "orders": {
+   "deed": "study",
+   "latest": [
+    [
+     206,
+     "Went as ordered to study."
+    ],
+    [
+     205,
+     "Went as ordered to study."
+    ],
+    [
+     204,
+     "Went as ordered to study."
+    ],
+    [
+     203,
+     "Went as ordered to study."
+    ],
+    [
+     202,
+     "Went as ordered to study."
+    ],
+    [
+     201,
+     "Went as ordered to study."
+    ],
+    [
+     200,
+     "Ithriel goes to study each year until told otherwise."
+    ],
+    [
+     200,
+     "Ithriel sets their heart on knowledge, to understand how the world works."
+    ]
+   ],
+   "policy": {
+    "forced loans": null,
+    "peace": null,
+    "relief": null,
+    "tax relief": null,
+    "thrift": null,
+    "war": null
+   },
+   "seat": "The Archmage",
+   "since": 200
+  },
+  "origin": "wanderer",
+  "people": "Elves",
+  "personality": [
+   "ambitious",
+   "patient",
+   "arrogant"
+  ],
+  "realm": {
+   "id": 19,
+   "name": "the Sylvan Court of Mellind",
+   "people": "Elves",
+   "rank": "kingdom",
+   "ruler": "Lorion",
+   "towns": 7
+  },
+  "renown": 10.0,
+  "sex": "woman",
+  "spouse": "",
+  "stress": 0.0,
+  "year": 206
+ }
+}

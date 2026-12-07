@@ -37,7 +37,7 @@ pub const PROTOCOL: u64 = 1;
 /// The seats of a world, beside its record.
 pub const FILE: &str = "agents.json";
 /// What a program may order. Seating and unseating are the table's own.
-pub const AGENT_ORDERS: [&str; 7] = ["deed", "policy", "road", "ambition", "war", "peace", "journal"];
+pub const AGENT_ORDERS: [&str; 9] = ["deed", "policy", "road", "ambition", "war", "peace", "journal", "stance", "plot"];
 /// The most orders one answer may give.
 pub const MAX_ORDERS: usize = 12;
 /// The most years a program may ask to be left alone (`sleep`).
@@ -446,6 +446,8 @@ impl Table {
                     "work": world::heroes::DEEDS.iter().map(|d| json!([d, crate::immersion::deed_phrase(d)])).collect::<Vec<_>>(),
                     "matters_of_rule": world::minds::POLICY.iter().map(|q| json!([q, crate::immersion::question_phrase(q)])).collect::<Vec<_>>(),
                     "heart": world::lives::AMBITIONS.iter().map(|a| json!([a.0, a.1])).collect::<Vec<_>>(),
+                    "if_they_come_for_you": world::fates::ANSWERS,
+                    "plot_against_your_ruler": [true, false],
                 },
                 "answer": {"type": "orders", "orders": [{"do": "deed", "deed": "study"}, {"do": "war", "on": "the name of a realm"}],
                            "say": "what you say aloud (optional)", "private": "what you write for yourself alone (optional)", "sleep": 0},

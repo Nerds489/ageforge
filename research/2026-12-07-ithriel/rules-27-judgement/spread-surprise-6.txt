@@ -1,0 +1,103 @@
+BASE = base (36 worlds), CAND = cand (36 worlds)
+rules: BASE [26], CAND [27]
+n0 is the plain world and n1, n2 ... the nudged ones (ageforge run --nudge N); each column is the median over the seeds every column has the measure for (seeds: how many). The spread is from the lowest baseline median to the highest. moved: above or below when every candidate median lies above or below the spread. Then each candidate world against its baseline twin (same seed, size, year and nudge).
+on x: mean is B over A, geometric; on x+1: the same of one more than each, where some world has none; on b-a: the mean of B less A, where a measure can fall below nought. 95%: a bootstrap of the mean that resamples seeds, a seed's plain and nudged worlds together (4000 resamples, a fixed seed of its own); flag: up or down when the whole interval lies above or below no change; higher, lower, same: in how many of the pairs B's number is above, below or equal to A's
+
+== 480 x 270, year 300: baseline n0 12, n1 12, n2 12; candidate n0 12, n1 12, n2 12; 36 paired
+by chance alone, with 3 baseline and 3 candidate medians, a measure is flagged moved 1 time in 10: read a flag with its paired interval, or grow more nudges a side
+parted from the plain world (told other events), baseline: n1 in 12 of 12, n2 in 12 of 12
+parted from the plain world (told other events), candidate: n1 in 12 of 12, n2 in 12 of 12
+
+number                       base n0     base n1     base n2        from          to     cand n0     cand n1     cand n2 seeds moved   on      mean  95% from    95% to flag     higher
+bankruptcies                   1.500       1.000       1.000       1.000       1.500       1.000       1.000       1.500    12        x+1    0.9156    0.6910    1.1501        12 of 36
+battles                         3909        3632        3564        3564        3909        3526        3230        3218    12 below    x    0.9316    0.8514    1.0122        11 of 36
+calamities                    0.5000           0           0           0      0.5000           0       1.000           0    12        x+1    1.0785    0.8838    1.3075        12 of 36
+chronicle_entries              23242       21547       21421       21421       23242       20976       21107       21049    12 below    x    0.9640    0.9223    1.0034        15 of 36
+dungeon_delves                 41.50       37.00       38.50       37.00       41.50       36.00       33.50       34.50    12 below    x    0.9051    0.7809    1.0685        12 of 36
+epidemics                      8.500       8.500       10.00       8.500       10.00       8.000       10.00       8.500    12          x    0.9497    0.7153    1.2637        15 of 36
+famines                        9.500       7.500       7.000       7.000       9.500       9.000       7.500       11.00    12          x    1.0029    0.7890    1.2051        17 of 36
+havens                         4.000       4.000       4.000       4.000       4.000       4.000       4.000       4.000    12          x    1.0000    1.0000    1.0000         0 of 36
+heroes_alive                   40.00       37.00       34.50       34.50       40.00       33.50       36.50       35.50    12          x    0.9368    0.8760    1.0013        11 of 36
+highest_level                  31.00       32.00       31.50       31.00       32.00       33.50       31.00       33.00    12          x    1.0270    1.0076    1.0496   up   19 of 36
+houses                          1072        1068        1074        1068        1074        1060        1046        1012    12 below    x    0.9690    0.9286    1.0128        14 of 36
+houses_with_minds              217.5       206.0       196.0       196.0       217.5       204.0       192.5       185.0    12          x    0.9335    0.8795    1.0041        13 of 36
+items                          24934       24534       23654       23654       24934       22892       22409       24112    12          x    0.9395    0.8933    0.9878 down   11 of 36
+largest_town                    9417       11767        9646        9417       11767        9021       10791       10188    12          x    0.9087    0.8241    0.9991 down   13 of 36
+markets                        569.0       551.5       535.0       535.0       569.0       549.0       531.0       539.0    12          x    0.9895    0.9489    1.0265        12 of 36
+mined                          667.6       364.1       543.5       364.1       667.6       558.9       632.2       532.7    12        x+1    1.0424    0.7456    1.4406        19 of 36
+monsters_alive                 153.5       157.5       149.5       149.5       157.5       155.5       159.0       160.0    12          x    1.0156    0.9848    1.0448        22 of 36
+monsters_ever                  454.5       437.5       435.5       435.5       454.5       455.5       454.5       456.0    12          x    1.0272    1.0035    1.0515   up   24 of 36
+monsters_slain                 145.0       146.5       143.5       143.5       146.5       165.0       157.5       152.5    12 above    x    1.0521    0.9830    1.1239        23 of 36
+myths                          23.50       24.00       21.50       21.50       24.00       24.50       26.50       26.00    12 above    x    1.0500    0.9018    1.2290        17 of 36
+naval_battles                  768.5       544.0       602.0       544.0       768.5       561.5       595.5       614.5    12          x    0.9011    0.7590    1.0586        14 of 36
+people_alive                    1036        1145        1024        1024        1145       941.5       963.5        1007    12 below    x    0.9302    0.8648    1.0085        15 of 36
+people_born                    11801       11510       11544       11510       11801       11610       11512       11098    12          x    0.9756    0.9398    1.0133        14 of 36
+people_gold                   169195      149304      152042      149304      169195      143877      141710      159530    12          x    0.9314    0.8291    1.0576        11 of 36
+pirates                        92.00       87.00       90.50       87.00       92.00       92.50       95.00       89.00    12          x    1.0240    0.9799    1.0622        22 of 36
+population                    221852      221361      216427      216427      221852      211068      222039      205059    12          x    0.9515    0.8866    1.0265        11 of 36
+realm_debtors                  8.000       7.000       9.000       7.000       9.000       8.000       7.000       8.000    12          x    0.9651    0.7987    1.1725        14 of 36
+realm_gold                      3090        3459        3515        3090        3515        3641        5608        3524    12 above    x    1.2622    0.9667    1.8129        19 of 36
+realms                         31.50       29.50       27.00       27.00       31.50       26.50       28.00       28.00    12          x    0.9041    0.8182    0.9914 down   14 of 36
+realms_founded                 178.0       169.5       168.0       168.0       178.0       163.0       157.0       162.5    12 below    x    0.9142    0.8249    1.0079        15 of 36
+religions                      22.50       23.00       23.00       22.50       23.00       18.50       20.00       22.00    12 below    x    0.8523    0.7633    0.9465 down    8 of 36
+risings                        17.50       19.50       16.00       16.00       19.50       23.50       24.00       23.50    12 above    x    1.2248    0.9685    1.5408        21 of 36
+sieges_won                     536.0       457.0       471.0       457.0       536.0       415.0       450.5       439.5    12 below    x    0.9371    0.8552    1.0280        15 of 36
+town_wealth                   272005      259491      278769      259491      278769      272466      284009      270262    12          x    0.9941    0.9356    1.0520        16 of 36
+towns                          569.5       552.0       536.0       536.0       569.5       549.5       531.5       539.5    12          x    0.9904    0.9515    1.0283        12 of 36
+towns_founded                  691.0       684.0       652.5       652.5       691.0       662.5       646.5       667.5    12          x    0.9789    0.9446    1.0089        15 of 36
+trade_links                     1396        1358        1334        1334        1396        1370        1322        1340    12          x    0.9905    0.9541    1.0237        16 of 36
+trade_links_shut               121.5       108.0       114.5       108.0       121.5       129.0       113.5       97.50    12          x    1.0106    0.8725    1.1750        16 of 36
+trade_loads_sold               13749       14172       13608       13608       14172       12680       13795       13661    12          x    0.9391    0.8669    1.0259        16 of 36
+trade_share_of_income        0.05021     0.04818     0.04209     0.04209     0.05021     0.04158     0.04161     0.04548    12          x    0.9642    0.8809    1.0670        17 of 36
+trade_supply_comforts         0.4421      0.4630      0.4723      0.4421      0.4723      0.4480      0.4453      0.4495    12          x    0.9930    0.9674    1.0198        14 of 36
+trade_supply_strategic        0.2442      0.2409      0.2455      0.2409      0.2455      0.2307      0.2348      0.2352    12 below    x    0.9663    0.9377    0.9937 down   13 of 36
+trade_supply_wares             1.000       1.000       1.000       1.000       1.000       1.000       1.000       1.000    12          x    0.9995    0.9983    1.0004         1 of 36
+trade_value                    313.9       288.7       278.0       278.0       313.9       278.2       265.6       289.5    12          x    0.9419    0.8492    1.0617        14 of 36
+wars_declared                  561.5       520.0       502.5       502.5       561.5       469.5       483.0       502.0    12 below    x    0.9144    0.8493    0.9768 down   11 of 36
+wars_open                      25.00       21.50       19.00       19.00       25.00       19.00       22.50       17.50    12          x    0.8914    0.7230    1.0796        12 of 36
+works                          267.5       250.5       232.5       232.5       267.5       233.5       223.5       244.0    12          x    0.9518    0.9019    1.0123        12 of 36
+world_tier                     5.000       5.000       4.000       4.000       5.000       5.000       5.000       5.000    12          x    1.0251    0.9425    1.1081        12 of 36
+year                           300.0       300.0       300.0       300.0       300.0       300.0       300.0       300.0    12          x    1.0000    1.0000    1.0000         0 of 36
+
+calibration band             base n0     base n1     base n2        from          to     cand n0     cand n1     cand n2 seeds moved   on      mean  95% from    95% to flag     higher
+age_at_death_from_20           48.00       47.71       47.76       47.71       48.00       48.32       47.40       48.34    12          x    1.0017    0.9929    1.0114        19 of 36
+childbed_deaths_pct            1.113       1.121       1.172       1.113       1.172       1.110       1.140       1.215    12          x    1.0293    0.9353    1.1257        18 of 36
+children_per_mother            5.010       5.032       5.088       5.010       5.088       5.177       5.315       5.035    12          x    1.0269    0.9863    1.0713        20 of 36
+clergy_pct                     1.259       1.268       1.208       1.208       1.268       1.267       1.295       1.193    12          x    0.9921    0.9739    1.0118        16 of 36
+deaths_before_15_pct           48.46       49.09       47.80       47.80       49.09       48.58       48.79       47.60    12          x    0.9908    0.9771    1.0047        13 of 36
+field_host_pct                0.6363      0.5831      0.6493      0.5831      0.6493      0.6352      0.6333      0.6618    12          x    1.0100    0.9256    1.0949        19 of 36
+food_per_head                  1.035       1.022       1.024       1.022       1.035       1.002       1.027       1.041    12          x    0.9956    0.9749    1.0132        15 of 36
+growth_pct                    0.4365      0.4288      0.4370      0.4288      0.4370      0.4223      0.4450      0.4137    12          x    0.9647    0.9057    1.0346        11 of 36
+infant_deaths_pct              27.22       26.93       27.03       26.93       27.22       27.47       27.09       27.20    12          x    1.0026    0.9845    1.0191        21 of 36
+land_workers_pct               71.62       71.09       70.19       70.19       71.62       70.52       71.35       70.81    12          x    0.9960    0.9823    1.0070        16 of 36
+largest_host_pct               1.218       1.616       1.351       1.218       1.616       1.394       1.629       1.762    12          x    1.0842    0.9019    1.2907        23 of 36
+pestilence_deaths_pct          44.23       49.11       54.73       44.23       54.73       49.10       54.71       50.46     1          x    1.0004    0.9064    1.0632          5 of 8
+remarriage_pct                 24.48       23.55       22.73       22.73       24.48       22.84       23.51       23.13    12          x    0.9557    0.8923    1.0212        13 of 36
+rulers_murdered               0.9579      0.8710      0.9688      0.8710      0.9688      0.8792      0.9075      0.9407    12          x    0.9586    0.8852    1.0381        12 of 36
+urban_pct                          0       5.850       2.612           0       5.850           0       4.683       2.216    12        x+1    0.8417    0.5329    1.2588         9 of 36
+first_return_deaths_pct        14.25       25.39       11.05       11.05       25.39       26.50       14.16       17.32     1          x    1.1961    1.1534    1.3535   up     4 of 6
+later_return_deaths_pct        9.492       7.719       5.429       5.429       9.492       7.849       7.776       11.24     1          x    1.0093    0.7057    1.1992          2 of 5
+second_return_deaths_pct       16.91       2.632       16.49       2.632       16.91       17.50       13.90       9.678     1          x    1.1072    0.2659    1.9513          3 of 5
+
+events told                  base n0     base n1     base n2        from          to     cand n0     cand n1     cand n2 seeds moved   on      mean  95% from    95% to flag     higher
+crime                           1021        1054       952.5       952.5        1054       990.0       952.5        1036    12          x    0.9865    0.9210    1.0480        18 of 36
+culture                        605.0       574.0       559.0       559.0       605.0       565.5       572.5       552.5    12          x    0.9710    0.9405    1.0090        15 of 36
+economy                         1426        1292        1346        1292        1426        1478        1324        1378    12          x    0.9935    0.9553    1.0331        20 of 36
+faith                          121.0       95.00       98.00       95.00       121.0       89.50       82.00       94.00    12 below    x    0.8845    0.7467    1.0418        15 of 36
+god                                0           0           0           0           0           0           0           0    12        x+1    1.0000    1.0000    1.0000         0 of 36
+heart                           1834        1830        1827        1827        1834        1740        1758        1774    12 below    x    0.9733    0.9284    1.0178        12 of 36
+heroes                          3212        3254        3092        3092        3254        3128        3209        3092    12          x    0.9986    0.9525    1.0483        18 of 36
+lives                          918.0       949.5       898.0       898.0       949.5       894.5       901.5       890.0    12          x    0.9685    0.9228    1.0135        15 of 36
+magic                          92.50       101.0       94.00       92.50       101.0       94.50       102.0       100.5    12          x    1.0630    0.9709    1.1769        23 of 36
+major                           5108        4680        4480        4480        5108        4580        4624        4602    12          x    0.9718    0.9202    1.0231        18 of 36
+minor                          18076       16901       16969       16901       18076       16439       16498       16380    12 below    x    0.9619    0.9229    1.0006        15 of 36
+misc                               0           0           0           0           0           0           0           0    12        x+1    1.0000    1.0000    1.0000         0 of 36
+monsters                       141.0       147.0       149.0       141.0       149.0       148.0       135.5       138.5    12          x    0.9541    0.8829    1.0299        14 of 36
+nature                         607.0       595.5       598.5       595.5       607.0       599.5       585.0       611.5    12          x    0.9823    0.9149    1.0505        17 of 36
+people                         316.0       325.0       305.0       305.0       325.0       321.0       304.5       294.0    12          x    0.9867    0.9532    1.0185        12 of 36
+politics                        4280        4038        4008        4008        4280        4036        3955        4094    12          x    0.9670    0.9237    1.0117        15 of 36
+sea                             1592        1158        1270        1158        1592        1324        1266        1320    12          x    0.9511    0.8405    1.0540        15 of 36
+trade                          547.0       563.0       541.5       541.5       563.0       537.0       510.5       543.5    12          x    0.9482    0.9146    0.9808 down   10 of 36
+war                             6144        5560        5588        5560        6144        5249        5150        5340    12 below    x    0.9293    0.8581    0.9989 down   11 of 36
+
+18 measures moved: battles (below, 480 x 270 year 300), chronicle_entries (below, 480 x 270 year 300), dungeon_delves (below, 480 x 270 year 300), houses (below, 480 x 270 year 300), monsters_slain (above, 480 x 270 year 300), myths (above, 480 x 270 year 300), people_alive (below, 480 x 270 year 300), realm_gold (above, 480 x 270 year 300), realms_founded (below, 480 x 270 year 300), religions (below, 480 x 270 year 300), risings (above, 480 x 270 year 300), sieges_won (below, 480 x 270 year 300), trade_supply_strategic (below, 480 x 270 year 300), wars_declared (below, 480 x 270 year 300), faith (below, 480 x 270 year 300), heart (below, 480 x 270 year 300), minor (below, 480 x 270 year 300), war (below, 480 x 270 year 300)

@@ -9,7 +9,7 @@
 /// under other rules, because the replay would grow a different history. Anything that changes how a seed grows
 /// (a rule, a number, the order or count of random draws) changes the world, so it must raise this number;
 /// `tests/world.rs` holds the fingerprint of a world for this version and fails when the two disagree.
-pub const RULES_VERSION: i64 = 26;
+pub const RULES_VERSION: i64 = 27;
 
 pub mod agency;
 pub mod beasts;
@@ -58,6 +58,7 @@ pub mod mind;
 pub mod minds;
 pub mod explain;
 pub mod engine;
+pub mod fates;
 
 /// Which town's territory each map cell falls in: every town casts influence over a disc whose radius grows with
 /// its population, stronger near the town and for a seat; the strongest influence takes the cell (the earlier town

@@ -365,7 +365,8 @@ impl State {
             "outlaw" => {
                 let c = q.target.1;
                 if self.chars[c].alive {
-                    if self.rng.random() < 0.5 { self.kill_by(c, "was brought in dead by bounty hunters".into(), true, NONE); }
+                    let k = self.chars[c].realm;
+                    if self.rng.random() < 0.5 { if self.come_for(c, k, false) == crate::fates::Fate::Dies { self.kill_by(c, "was brought in dead by bounty hunters".into(), true, NONE); } }
                     else { self.chars[c].jailed_until = self.year + self.rng.integers(5, 20); }
                     self.chars[c].bounty = 0.0;
                     self.chars[c].posted = 0.0;

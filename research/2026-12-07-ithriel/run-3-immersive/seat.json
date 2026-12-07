@@ -1,0 +1,46 @@
+{
+ "seats": [
+  {
+   "name": "Ithriel",
+   "command": "python3 <scratch>/relay3.py <scratch>/hall",
+   "immersive": true,
+   "every": 5,
+   "timeout_s": 3600,
+   "on_death": "retire",
+   "prompt": "",
+   "character": {
+    "name": "Ithriel",
+    "people": 1,
+    "female": true,
+    "age": 150,
+    "realm": 17,
+    "cls": "Wizard",
+    "level": 100,
+    "talent": 10,
+    "genetic": [
+     "abyssblood",
+     "starblood"
+    ],
+    "personality": [
+     "ambitious",
+     "patient",
+     "arrogant"
+    ],
+    "hero": true,
+    "origin": "wanderer",
+    "track": true,
+    "origin_story": "Came out of the deep forest in the two hundredth year, older than the oldest court of Yseorien, already the master of the tenth circle of magic.",
+    "classes": [
+     [
+      "Wizard",
+      64
+     ],
+     [
+      "Archmage",
+      36
+     ]
+    ]
+   }
+  }
+ ]
+}

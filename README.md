@@ -324,6 +324,8 @@ rules as everyone else; what changes is who makes a handful of their choices:
 | the ambition their life turns on | their people's mind, at coming of age |
 | a ruler's leaning on relief, tax relief, thrift, forced loans, war and peace | their house's doctrine |
 | a ruler's war on a neighbour, and peace | the ruler's urges and the realm's relations |
+| how they answer when the powerful come to kill them: submit, flee into exile, or fight | their temperament |
+| whether they plot against their ruler | their nature (a played person never plots unless they choose to) |
 
 A war still needs a cause, contact and no truce, and a foe that is winning refuses peace: orders go through the same
 checks the world makes for anyone.

@@ -48,6 +48,10 @@ pub struct Hand {
     pub ambition_set: i64,
     /// What came of the latest orders, newest last (at most `HAND_LOG` of them).
     pub log: Vec<(i64, String)>,
+    /// How they answer when the powerful come to kill them (a place in `fates::ANSWERS`), or `None` for their nature.
+    pub stance: Option<u8>,
+    /// Whether they plot against their ruler. A played person plots only when their hand says so (`dynasty::plots`).
+    pub plot: bool,
 }
 
 /// How many years must pass before a played person can set their heart on another ambition.
@@ -58,7 +62,7 @@ pub const HAND_LOG: usize = 60;
 pub const JOURNAL_CHARS: usize = 300;
 
 /// The acts `order_act` takes, each with the arguments it needs.
-pub const ORDERS: [(&str, &str); 9] = [
+pub const ORDERS: [(&str, &str); 11] = [
     ("take", "c, seat: begin playing person c, under the seat's name"),
     ("release", "c: stop playing them; their own nature and their people's minds choose again"),
     ("deed", "c, deed: the deed a hero goes to each year (one of DEEDS), or null to leave it to their guild"),
@@ -68,11 +72,13 @@ pub const ORDERS: [(&str, &str); 9] = [
     ("war", "c, on: as ruler, declare war on realm `on` (needs a cause, contact and no truce)"),
     ("peace", "c, with: as ruler, offer peace to realm `with` (it is taken or refused on how the war stands)"),
     ("journal", "c, text: a line in their own journal"),
+    ("stance", "c, stance: how they answer when the powerful come to kill them: submit, flee or fight (null for their nature)"),
+    ("plot", "c, on: whether they plot against their ruler (a played person never plots unless they choose to)"),
 ];
 
 impl Hand {
     pub fn new(seat: &str, year: i64) -> Hand {
-        Hand { seat: seat.chars().take(60).collect(), since: year, deed: None, policy: [None; POLICY_N], ambition_set: i64::MIN, log: vec![] }
+        Hand { seat: seat.chars().take(60).collect(), since: year, deed: None, policy: [None; POLICY_N], ambition_set: i64::MIN, log: vec![], stance: None, plot: false }
     }
 }
 
@@ -250,6 +256,24 @@ impl State {
                 self.life(c, "thoughts", text);
                 Ok(String::new())
             }
+            "stance" => {
+                let c = self.played(a)?;
+                let s: Option<String> = match a.get("stance") { Some(Value::Null) | None => None, Some(_) => Some(get(a, "stance")?) };
+                let v = match s.as_deref() {
+                    None => None,
+                    Some(x) => Some(crate::fates::ANSWERS.iter().position(|w| *w == x).ok_or_else(|| format!("unknown stance {x}; it is submit, flee or fight"))? as u8),
+                };
+                self.hands.get_mut(&c).unwrap().stance = v;
+                let t = match v { Some(i) => format!("If the powerful come for {}, they will {}.", self.chars[c].name, crate::fates::ANSWERS[i as usize]), None => format!("If the powerful come for {}, they will answer as their nature bids.", self.chars[c].name) };
+                Ok(self.hand_note(c, t))
+            }
+            "plot" => {
+                let c = self.played(a)?;
+                let on: bool = get(a, "on")?;
+                self.hands.get_mut(&c).unwrap().plot = on;
+                let t = if on { format!("{} plots against their ruler.", self.chars[c].name) } else { format!("{} plots against no one.", self.chars[c].name) };
+                Ok(self.hand_note(c, t))
+            }
             _ => Err(format!("there is no order {act}; the orders are {}", ORDERS.iter().map(|o| o.0).collect::<Vec<_>>().join(", "))),
         }
     }
@@ -334,10 +358,11 @@ impl State {
             "deed": if ch.hero { json!(DEEDS) } else { Value::Null },
             "road": !ch.hero && ch.adult(y) && self.realm_ruled_by(c).is_none(),
             "ambition": if can_ambition { json!(crate::lives::AMBITIONS.iter().map(|a| json!([a.0, a.1])).collect::<Vec<_>>()) } else { Value::Null },
-            "policy": json!(POLICY), "journal": true,
+            "policy": json!(POLICY), "journal": true, "stance": json!(crate::fates::ANSWERS), "plot": true,
         });
         if let Some(h) = hand {
             v["orders"] = json!({"seat": h.seat, "since": h.since, "deed": h.deed.map(|d| DEEDS[d as usize]),
+                                 "stance": h.stance.map(|s| crate::fates::ANSWERS[s as usize]), "plotting": h.plot,
                                  "policy": POLICY.iter().zip(h.policy.iter()).map(|(q, l)| (q.to_string(), json!(l))).collect::<Map<String, Value>>(),
                                  "latest": h.log.iter().rev().take(8).map(|(y, t)| json!([y, t])).collect::<Vec<_>>()});
         }
