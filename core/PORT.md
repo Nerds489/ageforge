@@ -1,13 +1,15 @@
 # The Rust engine
 
 The game is all Rust: `core/` is the world (its state and every rule that changes it, year by year) and `game/` is
-the terminal game, the maps and the books. The original Python engine in `realm_of_ages/` stays as a reference, and
-`tools/reference_check.py` compares the two engines' statistics. The history below records how the port was done:
-the interface it describes is the one the Python engine used while it still ran the game.
+the terminal game, the maps and the books. The original Python engine in `realm_of_ages/` is frozen at the tag
+`python-twin-final` (see "The Python twin is frozen" below), and `tools/reference_check.py` still compares the two
+engines' statistics, by hand. The history below records how the port was done: the interface it describes is the one
+the Python engine used while it still ran the game.
 
 ## Architecture (during the port)
 
-- `core/` builds the Python extension `realm_of_ages._core` (`bin/build-core`), which the reference checks still use.
+- `core/` built the Python extension `realm_of_ages._core` (`bin/build-core`), which the reference checks used until
+  the freeze removed it.
 - `_core.World` owns everything: the map and climate grids, towns, realms, cultures, characters, houses, monsters,
   ruins, guild, clans, ledgers, the event log, and the random generator (`rng::Pcg64`, NumPy's PCG64).
 - Python talks to it through a narrow interface:
@@ -49,7 +51,8 @@ A slice is done when its numbers sit inside the Python engine's own seed-to-seed
 
 | 8 | The game in Rust: the terminal interface, god mode, the character creator and editor, the books, the maps and saving (`game/`), with no Python at all | tui, session, bridge, godmode, output | done. NumPy's seed sequence ported (`engine::seed_state`, checked on 8 seeds), so every seed grows the same world as before; the pure Rust world and the Python extension give the same 300 years event for event. 300 years with every book and three maps in 4.5 s |
 
-The Python engine stays in the tree as the reference the port is checked against; the game no longer runs it.
+The Python engine stays in the tree as the reference the port was checked against; the game no longer runs it, and
+since the freeze nothing in it changes.
 
 ## Checking the port again
 
@@ -67,6 +70,39 @@ Since then, rules 3 brought wars level with Python (every realm pair is weighed)
 had missed: courtiers who leave the court to seek glory (`princes_errant`) and the chronicle's lines for a people's
 first towns and every twenty-fifth. Still below Python, and not explained by a documented difference: crime events
 (about half), magic events (about half to two thirds), and lives events (about 0.6).
+
+## The Python twin is frozen
+
+By the operator's decision of 6 December 2026 (option D of the architecture review: freeze now, retire at a stated
+trigger), the Python engine is frozen at the tag `python-twin-final`, the last commit on which `core/src/tables.rs`
+was generated from it and CI held the two equal. From the commit after it:
+
+- **`core/src/tables.rs` is edited by hand.** It is Rust's own data now and may differ from the Python data wherever it
+  is changed. `core/gen_tables.py` stays in the tree as the record of how the tables were made. Nothing runs it, and
+  it refuses to write without `--overwrite`, since its output would undo every hand edit since the tag.
+- **CI's `tables` job is gone, and so is `core`'s `python` feature:** the pyo3 extension `realm_of_ages._core`, its
+  bindings (`world.rs`, `export.rs`, the `territory` and `pcg64_doubles` functions) and `bin/build-core`. No CI job
+  had built it. `realm_of_ages/world.py` falls back to its own Python when the extension is absent, so the reference
+  engine runs as before.
+- **`realm_of_ages/` is not changed again.** A rule changed in Rust from here on is not mirrored and gets no
+  "documented difference" row: the freeze is the documented difference. `requirements.txt` pins the NumPy and SciPy
+  the frozen code last passed the reference check with (numpy 2.5.5, scipy 1.18.1, on Python 3.12), so it keeps
+  running.
+- **The reference check still runs, by hand** (`tools/ci-local.sh --reference`, or CI's `reference` job from the
+  Actions tab), against the frozen engine. It compares what both engines still produce: the world at the last year
+  (realms, towns, population, migrants, breakaways, fallen realms, the highest tier of magic), war counted from each
+  chronicle by the same phrases (wars declared and joined, battles, sieges, naval battles, risings against tyrants),
+  and the calibration table (the cohort's deaths and children, pandemics, famines, risings, bankruptcies, forced loans,
+  work and classes). What that measures now is how far the Rust world has moved from the engine it was ported from,
+  not whether a rule is right: trade (rules 10 on) and every rule after the freeze exist in Rust only, so their
+  effects read as changes. Its own cross-checks (each engine's chronicle counts must equal its counters) still check
+  the Rust world's books.
+- **Retirement:** at rules 22, the second rules version after the freeze, the Python engine, the generator, the
+  reference check, its CI job and `requirements.txt` are deleted. The tag keeps them runnable.
+
+What checks a rule instead of the twin: the golden fingerprint and the books pinned per rules version, the world
+invariants after every year in test builds, the calibration bands, and paired seeds judged with
+`ageforge stats --spread`.
 
 
 ## Speed in long worlds
@@ -1252,7 +1288,7 @@ sieges won, monsters, magic, food per head, rulers murdered and the people's eve
 their twins, on intervals that span no change.
 
 The golden world (seed 3, 40 years at 120 x 68) grows differently and is stored again, as are the books on record
-and the snapshot's layout (format 13). `dynasty.rs` holds three tests:
+and the snapshot's layout (format 14). `dynasty.rs` holds three tests:
 `the_widowed_of_an_age_marry_again_within_a_span` (seed 2 at 240 x 135: 37 courtiers widowed young, none of the
 widows weds within her year, and 34 of the 35 still alive or wed wed again in twelve years, each told in the
 chronicle; the test asks for half); `the_widowed_past_the_age_do_not_marry_again` (seed 3: none of the 5 widowed past

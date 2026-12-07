@@ -1,0 +1,36 @@
+# cargo deny check: what the dependencies may be, where they may come from, and what they may not carry.
+# CI runs it (the `deny` job, tools/ci-local.sh's `deny` step). A new dependency under a licence not listed below fails
+# the check: add the licence here only after the licence gate has cleared it.
+
+[graph]
+# The builds CI makes and a release ships. A target added here can bring dependencies (and licences) of its own.
+targets = ["x86_64-unknown-linux-gnu"]
+all-features = false
+
+[advisories]
+# RustSec advisories against Cargo.lock. This one can fail on a tree nobody changed, the day an advisory is
+# published: that is the point. Update the crate, or list it in `ignore` with the reason.
+ignore = []
+
+[licenses]
+# The licences the dependency tree uses today, each needed by at least one crate: cargo deny warns when one listed
+# here is no longer met. Ageforge itself is BSD-3-Clause.
+allow = ["Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0", "Zlib"]
+confidence-threshold = 0.93
+
+[licenses.private]
+ignore = false
+
+[bans]
+# Two versions of one crate (bitflags 1 and 2, unicode-width 0.1 and 0.2, ...) come from ratatui and crossterm;
+# reported, not refused.
+multiple-versions = "warn"
+wildcards = "deny"
+# the workspace's own path dependencies (game on core); both crates are publish = false
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

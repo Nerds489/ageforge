@@ -53,6 +53,7 @@ pub fn char_label(st: &State, c: usize) -> String {
     let ch = &st.chars[c];
     let ruler = if ch.ruled.is_some_and(|r| r.2.is_none()) { " ♛" } else { "" };
     let tr = if ch.tracked { " ★" } else { "" };
+    let tr = if st.hands.contains_key(&c) { " ⚑" } else { tr };
     let life = if ch.alive { format!("{}", ch.age(st.year)) } else { format!("died {}", ch.died.unwrap_or(0)) };
     format!("{}{ruler}{tr}  ({}, {life}, lv {}, #{c})", crate::sheet::full_name(st, c), PEOPLES[ch.people], ch.level)
 }
@@ -100,6 +101,8 @@ pub fn ambition_opts() -> Vec<Opt> {
 pub struct Dice(u64);
 impl Dice {
     pub fn new() -> Dice { Dice(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7) | 1) }
+    /// Dice that fall the same way every time, for a world's seat file: the same file seats the same people.
+    pub fn seeded(x: u64) -> Dice { Dice((x ^ 0x9E37_79B9_7F4A_7C15).max(1) | 1) }
     pub fn next(&mut self) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; self.0 }
     pub fn below(&mut self, n: usize) -> usize { (self.next() % n.max(1) as u64) as usize }
 }

@@ -23,7 +23,7 @@ use crate::grid::Grid;
 use crate::state::State;
 
 /// The layout a snapshot is written in. Raise it with every change to the lists at the foot of this file.
-pub const SNAPSHOT_FORMAT: u32 = 13;
+pub const SNAPSHOT_FORMAT: u32 = 14;
 /// The oldest layout this build still reads.
 pub const MIN_FORMAT: u32 = 1;
 
@@ -377,7 +377,8 @@ snap_structs! {
         log_kind, climate, blight, cultures, famines, migrants, grain_moved, mind_rng, policy, ambition_minds,
         doctrine_turns, founded_by, realm_towns, realm_towns_partial, trade (since 3 = Default::default()),
         memory_years (since 4 = crate::memory::HORIZON), forgotten (since 4 = Default::default()),
-        named (since 5 = Default::default()), fed_famines (since 8 = [0, 0]), coin_books (since 12 = [0.0; 3]), scratch [skip Default::default()]
+        named (since 5 = Default::default()), fed_famines (since 8 = [0, 0]), coin_books (since 12 = [0.0; 3]),
+        hands (since 13 = Default::default()), scratch [skip Default::default()]
     }
     crate::memory::Named { chars, towns, realms }
     crate::memory::Forgotten {
@@ -415,6 +416,9 @@ snap_structs! {
     }
     crate::mind::Mlp {
         sizes, w
+    }
+    crate::agency::Hand {
+        seat, since, deed, policy, ambition_set, log
     }
     crate::minds::HouseMind {
         policy, council, matches, generation, lineage, born, history, reigns
@@ -467,7 +471,7 @@ snap_structs! {
         tongues, high_art, tribe, last_peace, ki, currents, sarts, srank, missions, pirate, ship, haven, infamy,
         marque, resume, guilds, guild_rank, extra, alive, died, cause, home, gold, origin, origin_story,
         birthplace, ambition, ambition_met, ambition_judged, ambition_seen, orphan, orphaned_by, tracked,
-        journal, in_trust, former (since 13 = vec![])
+        journal, in_trust, former (since 14 = vec![])
     }
     crate::people::House {
         id, name, people, founder, founded, prestige, rulers, track, legacy, origin, cursed, reign_years, mind,

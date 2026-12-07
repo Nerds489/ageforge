@@ -113,7 +113,7 @@ impl State {
         a.warships >= 3.0 && b.warships >= 3.0 && (a.known.contains(&b.home_land) || b.known.contains(&a.home_land))
     }
 
-    fn contact(&self, k: usize, o: usize) -> bool {
+    pub(crate) fn contact(&self, k: usize, o: usize) -> bool {
         let lk: Vec<i32> = self.alive_towns_of(k).iter().map(|&t| self.towns[t].landmass).collect();
         if self.alive_towns_of(o).iter().any(|&t| lk.contains(&self.towns[t].landmass)) { return true; }
         self.naval_contact(k, o)
@@ -242,7 +242,7 @@ impl State {
     }
 
     // ------------------------------------------------------------ casus belli and war
-    fn nearest_duchy(&self, k: usize, o: usize) -> Option<DKey> {
+    pub(crate) fn nearest_duchy(&self, k: usize, o: usize) -> Option<DKey> {
         let cap = self.capital_of(k);
         if cap == NONE { return None; }
         let cp = self.towns[cap].pos;
@@ -259,13 +259,30 @@ impl State {
     fn cb_against(&mut self, k: usize, o: usize) -> Option<(String, Option<DKey>, bool, usize)> {
         let r = self.realms[k].ruler;
         if r == NONE { return None; }
-        if let Some((v, whom)) = self.vengeance_target(r) {
+        let v = self.vengeance_target(r);
+        let (cb, goal) = self.cb_with(k, o, v)?;
+        if let Some(goal) = goal { self.avenge_goal = goal; }
+        Some(cb)
+    }
+
+    /// The best reason realm `k` has for war on realm `o`, given the vengeance its ruler is owed (`v`), and the
+    /// avenging the war would be for. It changes nothing, so a played ruler can be told their causes without the
+    /// telling moving the world (`agency`).
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn cb_with(&self, k: usize, o: usize, v: Option<(usize, String)>) -> Option<((String, Option<DKey>, bool, usize), Option<(usize, usize, usize)>)> {
+        let r = self.realms[k].ruler;
+        if r == NONE { return None; }
+        if let Some((v, whom)) = v {
             if self.chars[v].realm == o {
                 let dk = self.nearest_duchy(k, o);
-                self.avenge_goal = (k, o, v);
-                return Some((format!("vengeance for {whom}"), dk, false, NONE));
+                return Some(((format!("vengeance for {whom}"), dk, false, NONE), Some((k, o, v))));
             }
         }
+        self.cb_plain(k, o, r).map(|cb| (cb, None))
+    }
+
+    /// The causes for war that are not vengeance.
+    fn cb_plain(&self, k: usize, o: usize, r: usize) -> Option<(String, Option<DKey>, bool, usize)> {
         let mine: Vec<DKey> = self.ktitles.iter().filter(|(_, kd)| kd.ctrl == k).map(|(kt, _)| *kt).collect();
         for (dk, d) in &self.duchies { if d.ctrl == o && mine.contains(&d.kt) { return Some(("de jure claim".into(), Some(*dk), false, NONE)); } }
         let (rk, ro) = (&self.realms[k], &self.realms[o]);
@@ -297,7 +314,7 @@ impl State {
         None
     }
 
-    fn start_war(&mut self, a: usize, b: usize, cb: (String, Option<DKey>, bool, usize), freedom: bool) {
+    pub(crate) fn start_war(&mut self, a: usize, b: usize, cb: (String, Option<DKey>, bool, usize), freedom: bool) {
         let y = self.year;
         self.war[a][b] = true; self.war[b][a] = true;
         self.war_since[a][b] = y; self.war_since[b][a] = y;
@@ -397,7 +414,7 @@ impl State {
         }
     }
 
-    fn end_war(&mut self, i: usize, outcome: &'static str) {
+    pub(crate) fn end_war(&mut self, i: usize, outcome: &'static str) {
         let w = self.wars.remove(i);
         let (a, b) = (w.attacker, w.defender);
         let y = self.year;

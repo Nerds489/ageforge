@@ -7,7 +7,9 @@
 //!     ageforge stats A B                         compare two folders of worlds seed by seed, from their metrics.json
 //!     ageforge stats --spread BASE CAND          judge a change against the spread of the baseline's nudged worlds
 //!     ageforge verify --dir D                    check a world's snapshot against its record (replays the record)
+//!     ageforge run ... --agents SEATS.json       seat agent programs before the years run (`agents`, tools/agents/)
 
+mod agents;
 mod books;
 mod events;
 mod kit;
@@ -44,7 +46,7 @@ fn main() {
         Some("run") => batch(&args),
         Some("stats") => stats(&args),
         Some("verify") => verify(&args),
-        Some("--help") | Some("-h") => { println!("ageforge                  play\nageforge run --years N --seed S --dir D [--fresh] [--width W --height H] [--nudge N]\nageforge stats A B        compare two folders of worlds, seed by seed (B over A)\nageforge stats --spread BASE CAND\n                          judge CAND against the spread of BASE's plain and nudged worlds\nageforge verify --dir D   check a world's snapshot against its record, by replaying the record"); Ok(()) }
+        Some("--help") | Some("-h") => { println!("ageforge                  play\nageforge run --years N --seed S --dir D [--fresh] [--width W --height H] [--nudge N] [--agents SEATS.json]\nageforge stats A B        compare two folders of worlds, seed by seed (B over A)\nageforge stats --spread BASE CAND\n                          judge CAND against the spread of BASE's plain and nudged worlds\nageforge verify --dir D   check a world's snapshot against its record, by replaying the record"); Ok(()) }
         None => {
             use std::io::IsTerminal;
             if std::io::stdout().is_terminal() && std::io::stdin().is_terminal() { ui::run() } else {
@@ -82,6 +84,27 @@ fn stats(args: &[String]) -> std::io::Result<()> {
     let (a, b) = (PathBuf::from(a), PathBuf::from(b));
     let text = if spread { stats::spread(&a, &b) } else { stats::compare(&a, &b) }.map_err(std::io::Error::other)?;
     say!("{}", text.trim_end());
+    Ok(())
+}
+
+/// Seat the seats a file names (`agents::Spec`, with `character` saying who each plays), unless a seat of that name is
+/// at the table already: running the same world again with the same file seats nobody twice. Random picks fall the
+/// same way for the same world and file.
+fn seat_from_file(s: &std::sync::Arc<session::Session>, file: &std::path::Path) -> std::io::Result<()> {
+    let text = std::fs::read_to_string(file).map_err(|e| std::io::Error::other(format!("{}: {e}", file.display())))?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| std::io::Error::other(format!("{}: {e}", file.display())))?;
+    let list = v.get("seats").and_then(|x| x.as_array()).or(v.as_array()).cloned()
+        .ok_or_else(|| std::io::Error::other(format!("{}: a seat file is a list of seats, or an object with one under \"seats\"", file.display())))?;
+    let mut dice = god::Dice::seeded(s.seed() ^ (s.year_now.load(Ordering::SeqCst) as u64).rotate_left(17));
+    for (i, e) in list.iter().enumerate() {
+        let spec = agents::Spec::from_json(e).map_err(|x| std::io::Error::other(format!("{} seat {}: {x}", file.display(), i + 1)))?;
+        if session::lk(&s.table.seats).iter().any(|seat| seat.spec.name == spec.name) { say!("{} is seated already", spec.name); continue; }
+        let pick = agents::Pick::from_json(e.get("character").unwrap_or(&serde_json::Value::Null)).map_err(|x| std::io::Error::other(format!("{} seat {}: {x}", file.display(), i + 1)))?;
+        let name = spec.name.clone();
+        let c = agents::seat(s, spec, pick, &mut dice).map_err(|x| std::io::Error::other(format!("{name}: {x}")))?;
+        let who = { let st = session::lk(&s.world); sheet::full_name(&st, c) };
+        say!("seated {name}: plays {who} (#{c})");
+    }
     Ok(())
 }
 
@@ -134,11 +157,24 @@ fn batch(args: &[String]) -> std::io::Result<()> {
         if is_world { session::clear_world_dir(&dir)?; }
         session::Session::create_from(&dir, meta, st)?
     };
+    if let Some(file) = arg(args, "--agents") { seat_from_file(&s, &PathBuf::from(file))?; }
     let t0 = std::time::Instant::now();
-    s.advance(years, false);
+    let target = s.year_now.load(Ordering::SeqCst).saturating_add(years);
     let mut last = -1;
+    let mut waited_on = String::new();
+    // The game stops a run when someone followed dies or takes a throne, so the player can look; here nobody is
+    // looking, so the run goes on to the years asked for (a played person is always followed).
+    let mut idle = 0;
+    loop {
+    let from = s.year_now.load(Ordering::SeqCst);
+    if from >= target || s.ended() || s.broken.load(Ordering::SeqCst) || idle >= 2 { break; }
+    s.advance(target - from, false);
     while s.running.load(Ordering::SeqCst) {
         std::thread::sleep(std::time::Duration::from_millis(200));
+        // a turn the seats are thinking over is said once, when it has taken more than two seconds
+        let waiting = session::lk(&s.table.waiting).as_ref().filter(|w| w.1.elapsed().as_secs() >= 2).map(|w| w.0.clone()).unwrap_or_default();
+        if !waiting.is_empty() && waiting != waited_on { say!("year {:5}  waiting for {waiting}", s.year_now.load(Ordering::SeqCst)); }
+        waited_on = waiting;
         let y = s.year_now.load(Ordering::SeqCst);
         if y / 100 != last / 100 && y % 100 < 5 && y != last {
             if let Ok(st) = s.world.try_lock() {
@@ -149,6 +185,9 @@ fn batch(args: &[String]) -> std::io::Result<()> {
                 last = y;
             }
         }
+    }
+    if let Some(why) = session::lk(&s.desk).stopped_for.take() { say!("{why}"); }
+    if s.year_now.load(Ordering::SeqCst) == from { idle += 1; } else { idle = 0; }
     }
     say!("stopped at year {}; outputs in {}", s.year_now.load(Ordering::SeqCst), dir.display());
     s.settle();
