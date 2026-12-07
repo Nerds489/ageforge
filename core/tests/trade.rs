@@ -155,12 +155,19 @@ fn small_worlds_have_small_markets() {
 /// The first pillar: every load was made somewhere (or given by the gods) and was used, spoiled, lost on the way,
 /// dropped with a fallen town, or is still held. Checked for every good in every year of three centuries of two worlds,
 /// with a glut of the gods laid on a market every thirty years (`godmode.rs` `glut`, booked as the gods' gift).
+///
+/// The grain stores of rules 24 are held apart and counted once: the merchants' (`Town::merchant_grain`) and the
+/// crowns' (`Realm::public_grain`) each hold what they held, and what was bought into them, less what was sold, lost and
+/// dropped (`State::store_books`), every year, summed over every town and realm, living or not. The merchants' grain
+/// on offer is part of what the markets made, so their own books balance with it.
 #[test]
 fn goods_are_neither_made_from_nothing_nor_lost() {
+    let stores = |st: &State| -> [f64; 2] { [st.towns.iter().map(|t| t.merchant_grain).sum(), st.realms.iter().map(|k| k.public_grain).sum()] };
     for seed in [1u64, 4] {
         let (s, i) = seed_state(seed);
         let mut st = State::new_world(W, H, s, i);
         let mut before = held(&st);
+        let (mut kept, mut books) = (stores(&st), st.store_books);
         let mut sold = 0.0;
         let mut gifts = 0.0;
         for year in 0..300 {
@@ -181,8 +188,17 @@ fn goods_are_neither_made_from_nothing_nor_lost() {
             }
             sold += t.value;
             before = now;
+            let (now, b) = (stores(&st), st.store_books);
+            for (j, name) in ["merchants'", "crowns'"].into_iter().enumerate() {
+                let [bought, out, spoiled, dropped] = std::array::from_fn(|x| b[j][x] - books[j][x]);
+                assert!(bought >= 0.0 && out >= 0.0 && spoiled >= 0.0 && dropped >= 0.0, "seed {seed} year {}: the {name} books run backwards", st.year);
+                let (inn, held_now) = (kept[j] + bought, now[j] + out + spoiled + dropped);
+                assert!((inn - held_now).abs() <= 1e-9 * (1.0 + inn.abs()), "seed {seed} year {}: the {name} grain does not balance: {inn} in, {held_now} out", st.year);
+            }
+            (kept, books) = (now, b);
         }
         assert!(sold > 0.0, "seed {seed}: nothing was sold from one town to another in three centuries");
+        assert!(books[0][0] > 0.0 && books[0][1] > 0.0 && books[1][0] > 0.0, "seed {seed}: in three centuries merchants bought {} and sold {}, and the crowns bought {}", books[0][0], books[0][1], books[1][0]);
         assert_eq!(gifts, 10.0 * 1500.0, "seed {seed}: the gods' gifts booked are not the gifts given");
     }
 }
@@ -300,14 +316,13 @@ fn a_shut_road_raises_the_price_beyond_it() {
 /// there (seed 7 at 480 x 270, year 200: 0.20 of the base to 0.99 in twelve years, and no further).
 #[test]
 fn a_town_cut_off_grows_dear_and_a_fed_town_does_not() {
-    // seed 3: under rules 23 seed 5 has no town that bought salt and was fed with it every year (see PORT.md)
-    let mut st = world(3, 200);
+    let mut st = world(5, 200);
     let res = st.deposit_counts();
     let salt = RESOURCES.iter().position(|r| r.name == GOODS[SALT].deposit).unwrap();
     let base = GOODS[SALT].base;
     let town = st.trade.markets.iter().filter(|m| !res[m.town].iter().any(|x| x.0 == salt) && m.bought.0[SALT] > 0.0 && m.supply.0[SALT] >= 0.9)
         .max_by(|a, b| st.towns[a.town].pop.total_cmp(&st.towns[b.town].pop).then(b.town.cmp(&a.town))).map(|m| m.town)
-        .expect("seed 3 has a town fed with salt it bought");
+        .expect("seed 5 has a town fed with salt it bought");
     let name = st.towns[town].name.clone();
     st.trade.closed.push((town, st.year + 1000));
     // each market by its town, not its place in the list: a market can close, or open, in twelve years
@@ -343,7 +358,7 @@ fn a_town_cut_off_grows_dear_and_a_fed_town_does_not() {
 #[test]
 fn a_town_gains_from_trade_only_what_it_sold_and_bought() {
     let mut idle_seen = 0;
-    for (seed, years) in [(5u64, 80i64), (2, 150)] {
+    for (seed, years) in [(5u64, 80i64), (2, 150), (3, 100), (6, 120), (8, 90)] {
         let st = world(seed, years);
         let (mut idle, mut busy) = (0, 0);
         for (t, town) in st.towns.iter().enumerate().filter(|(_, t)| t.alive) {
@@ -377,7 +392,8 @@ fn a_town_gains_from_trade_only_what_it_sold_and_bought() {
         assert!(kept > 0, "seed {seed}: no realm traded across a border");
         idle_seen += idle;
     }
-    // the case the test is named for: a market that sold and bought nothing (one on seed 5, two on seed 2)
+    // the case the test is named for: a market that sold and bought nothing (under rules 20 one on seed 5 and two on
+    // seed 2; rules 24's thinner granaries send more towns to market, so three more worlds are looked in)
     assert!(idle_seen > 0, "no town with a market sold and bought nothing, so a town that dealt nothing was never seen");
 }
 
@@ -452,7 +468,10 @@ fn a_realm_that_buys_iron_has_it_and_one_that_buys_none_does_not() {
 /// so a town whose harvest failed (it goes hungry with the markets asleep) and whose market bought food has more on
 /// its table awake, by exactly what it bought, or `BOUGHT_MOST` of its need where it bought more, and is less hungry
 /// for it; a hungry town whose market bought none has no more. The greatest town of each landmass is left out: as a
-/// great market its grain from the towns about it is in its market's books too, and on its table either way. Both
+/// great market its grain from the towns about it is in its market's books too, and on its table either way. So is a
+/// town that began the year with grain in its granary: salt keeps a granary (rules 15), and its salt is read from the
+/// market awake and as the mean town's asleep, so what it kept differs by more than a little bought food under the
+/// thin granaries of rules 24. Both
 /// kinds of town are looked for, and the test fails if either is never found, so it cannot pass on an empty world.
 #[test]
 fn a_hungry_town_eats_the_food_its_market_bought_and_no_more() {
@@ -464,7 +483,7 @@ fn a_hungry_town_eats_the_food_its_market_bought_and_no_more() {
             let (mut awake, _) = State::from_snapshot(&at).unwrap_or_else(|e| panic!("{e}"));
             let (mut asleep, _) = State::from_snapshot(&at).unwrap_or_else(|e| panic!("{e}"));
             asleep.trade.asleep = true;
-            let need: Vec<f64> = awake.towns.iter().map(|t| if t.alive { t.pop } else { 0.0 }).collect();
+            let need: Vec<f64> = awake.towns.iter().map(|t| if t.alive && t.granary.unwrap_or(0.0) <= 0.0 { t.pop } else { 0.0 }).collect();
             let mut greatest: Vec<(i32, usize)> = vec![];
             for (t, s) in awake.towns.iter().enumerate().filter(|(_, s)| s.alive) {
                 match greatest.iter_mut().find(|g| g.0 == s.landmass) { Some(g) => if s.pop > awake.towns[g.1].pop { g.1 = t }, None => greatest.push((s.landmass, t)) }
@@ -552,12 +571,11 @@ fn a_town_supplied_with_comforts_above_the_world_is_happier_and_the_world_is_not
 ///
 /// Small worlds strike no coin in their first three centuries, so the humans are given Coinage at year 150 and the
 /// world runs sixty years on: their mints seed their towns, and the other peoples still barter. (Thirty years were
-/// enough under rules 16; under rules 19 no coined town of seed 2 is held to its purse that early, and under rules 23
-/// none is in sixty years, so the test reads seed 1.)
+/// enough under rules 16; under rules 19 no coined town of seed 2 is held to its purse that early.)
 #[test]
 fn coin_moves_with_trade_and_none_is_made_or_lost() {
     use _core::trade::coin_purse;
-    let mut st = world(1, 150);
+    let mut st = world(2, 150);
     st.cultures[0].innovations.insert("Coinage");
     st.run_years(60);
     let coined = st.coined();
