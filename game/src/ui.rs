@@ -34,8 +34,9 @@ mod map_tab;
 const MIN_COLS: u16 = 72;
 const MIN_ROWS: u16 = 20;
 
-/// New tabs go last, so every tab before them keeps its number: "Trade" is the twelfth, "Agents" the thirteenth.
-const TABS: [&str; 13] = ["Realms", "Chronicle", "Transactions", "Economy", "Guild", "Wars", "People", "Tracked", "Map", "Books", "Minds", "Trade", "Agents"];
+/// New tabs go last, so every tab before them keeps its number: "Trade" is the twelfth, "Agents" the thirteenth and
+/// "Live" (the played, followed as their years run) the fourteenth.
+const TABS: [&str; 14] = ["Realms", "Chronicle", "Transactions", "Economy", "Guild", "Wars", "People", "Tracked", "Map", "Books", "Minds", "Trade", "Agents", "Live"];
 const BOOKS: [&str; 17] = ["summary.md", "realms.md", "dynasties.md", "legends.md", "myths.md", "world.md", "magic.md", "seas.md", "pirates.md",
                            "trade.md", "society.md", "works.md", "dungeons.md", "bestiary.md", "calibration.md", "tracked.md", "minds.md"];
 
@@ -162,6 +163,10 @@ struct Views {
     seats: Vec<(u64, Option<usize>, Vec<String>)>,
     seat_detail: Vec<String>,
     seats_at: Option<Instant>,
+    /// The Live tab: the played (person, row), the picked one's dossier, and when it was read.
+    live_rows: Vec<(usize, String)>,
+    live: Vec<agents_tab::LiveLine>,
+    live_at: Option<Instant>,
     last: Option<Instant>,
     /// The chronicle tab: the filter last drawn, how many events it has weighed, the events it picked (their
     /// places in the session's list) and their lines. A frame weighs only the events that came since the last one.
@@ -255,7 +260,7 @@ impl App {
         self.map_tab = Default::default();
         // every table has a row cursor, so Enter opens the page of what the row names; the logs and the books are
         // readers, which make their own cursor when first drawn
-        for id in ["realms", "people-list", "tracked-list", "books", "ledger", "econ", "classes", "rich", "parties", "quests", "tgoods", "tlanes", "trealms", "seats"] { self.ui.cursor.insert(id.into(), 0); }
+        for id in ["realms", "people-list", "tracked-list", "books", "ledger", "econ", "classes", "rich", "parties", "quests", "tgoods", "tlanes", "trealms", "seats", "live-list"] { self.ui.cursor.insert(id.into(), 0); }
         // someone is at the keyboard: a seat of theirs that is due stops the run for its orders
         if let Some(s) = &self.s { s.table.keyboard.store(true, Ordering::SeqCst); }
         self.ui.selects.insert("trade-good".into(), Select::new("all goods", std::iter::once(("all goods".to_string(), json!(-1), String::new()))
@@ -418,7 +423,7 @@ impl App {
         self.map_tab.held = false;
         // Every tab hands the focus to its own first pane, never to a time button: Enter after an arrow key used to
         // run a hundred years on five of the eleven tabs.
-        self.ui.focus = match t { 0 => "realms", 1 => "chron", 2 => "ledger", 3 => "econ", 4 => "parties", 5 => "wars", 6 => "people-list", 7 => "tracked-list", 8 => "map", 9 => "books", 11 => "tgoods", 12 => "seats", _ => "minds" }.to_string();
+        self.ui.focus = match t { 0 => "realms", 1 => "chron", 2 => "ledger", 3 => "econ", 4 => "parties", 5 => "wars", 6 => "people-list", 7 => "tracked-list", 8 => "map", 9 => "books", 11 => "tgoods", 12 => "seats", 13 => "live-list", _ => "minds" }.to_string();
     }
 
     fn home_act(&mut self, act: Act) {
@@ -584,6 +589,7 @@ impl App {
                     "trealms" => { let c = self.realm_of_row(&self.views.trealms, "trealms"); self.open_from(c); }
                     "page" | "chron" | "wars" | "tracked" | "desk" | "tx" | "hall" | "sheet" | "book" | "minds" => { let c = self.doors_here(&id); self.open_from(c); }
                     x if x == "seats" || x.starts_with("seat-") => self.agents_pressed(x),
+                    "live-list" | "live" => { if let Some(&(c, _)) = self.views.live_rows.get(self.ui.cursor_of("live-list")) { self.open(Ref::Person(c)); } }
                     _ => {
                         if let Some(c) = id.strip_prefix("door:").and_then(|k| k.parse::<usize>().ok()).and_then(|k| self.doors.get(k).cloned()) { self.open_from(c); }
                     }
@@ -591,14 +597,14 @@ impl App {
             }
             Act::Changed(id) => {
                 if id == "in:people" { self.ui.cursor.insert("people-list".into(), 0); self.views.built[6] = -1; }
-                if id == "people-list" || id == "books" || id == "tracked-list" || id == "seats" { self.views.built[self.tab] = -1; }
+                if id == "people-list" || id == "books" || id == "tracked-list" || id == "seats" || id == "live-list" { self.views.built[self.tab] = -1; }
                 // another good: its towns and its lanes, from the top; the map marks it too
                 if id == "trade-good" { self.views.built[11] = -1; self.views.built[8] = -1; for t in ["tgoods", "tlanes"] { self.ui.cursor.insert(t.into(), 0); self.ui.tops.remove(t); } }
                 // a changed filter starts again at the newest entry; a year typed into the box sends the cursor there
                 if id == "chron-cat" || id == "chron-level" || id == "in:chron" { self.ui.cursor.remove("chron"); self.ui.tops.remove("chron"); }
                 if id == "in:chron" { if let (_, Some(y)) = chron_query(&self.ui.input("in:chron")) { self.views.chron_go = Some(Go::Year(y)); } }
             }
-            Act::Scrolled => { if matches!(self.ui.focus.as_str(), "people-list" | "books" | "tracked-list" | "seats") { self.views.built[self.tab] = -1; } }
+            Act::Scrolled => { if matches!(self.ui.focus.as_str(), "people-list" | "books" | "tracked-list" | "seats" | "live-list") { self.views.built[self.tab] = -1; } }
             Act::None => {}
         }
     }
@@ -1090,6 +1096,7 @@ impl App {
                 self.views.trealms = crate::sheet::trade_rows(&st);
             }
             agents_tab::AGENTS => self.build_agents(&st),
+            agents_tab::LIVE => self.build_live(&st),
             _ => {}
         }
         self.views.built[self.tab] = stamp;
@@ -1352,6 +1359,7 @@ impl App {
                 self.linked(f, r, "minds", &markdown(&text), false);
             }
             agents_tab::AGENTS => self.draw_agents(f, r),
+            agents_tab::LIVE => self.draw_live(f, r),
             _ => {}
         }
     }
@@ -1841,6 +1849,14 @@ mod tests {
         app.set_tab(agents_tab::AGENTS);
         draw_at(&mut app, 160, 48);
         assert!(screen(&mut app, 160, 48).contains("you, at the keyboard"), "the seat is not on the tab");
+        // the Live tab follows the played without being asked, at every size
+        for (w, h) in WINDOWS { app.set_tab(agents_tab::LIVE); draw_at(&mut app, w, h); }
+        app.set_tab(agents_tab::LIVE);
+        draw_at(&mut app, 160, 48);
+        draw_at(&mut app, 160, 48);
+        let live = screen(&mut app, 160, 48);
+        assert!(live.contains("THE SEAT") && live.contains("THEIR LIFE"), "the Live tab does not follow the played: {live}");
+        app.set_tab(agents_tab::AGENTS);
         press(&mut app, KeyCode::Char('a'));
         assert!(matches!(app.modal, Modal::Seat(None)), "a did not open the seat screen");
         press(&mut app, KeyCode::Esc);

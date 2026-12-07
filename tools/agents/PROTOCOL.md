@@ -9,6 +9,8 @@ orders it answers with. This page is everything a program needs to take a seat.
 - [Messages to the game](#messages-to-the-game)
 - [The orders](#the-orders)
 - [Turns and time](#turns-and-time)
+- [The private journal](#the-private-journal)
+- [Immersive seats](#immersive-seats)
 - [What the world does with orders](#what-the-world-does-with-orders)
 - [Seating agents](#seating-agents)
 - [The programs in this folder](#the-programs-in-this-folder)
@@ -59,6 +61,7 @@ Sent before a year runs, when the seat is due ([Turns and time](#turns-and-time)
 | `year` | the year that has just ended |
 | `you` | what the person knows of themself, their realm and their choices (below) |
 | `news` | the chronicle's entries since the seat's last turn that name the person or their realm: `[year, kind, text]`, newest last, twenty at most |
+| `private_journal` | the seat's own private entries, `[year, text]`, the newest eight ([The private journal](#the-private-journal)) |
 | `every`, `timeout_s` | how often the seat is asked, and the seconds it has to answer |
 
 `you` holds:
@@ -105,6 +108,7 @@ The answer to a `turn`:
 | `turn` | the turn answered (optional; an answer that names an older turn is set aside) |
 | `orders` | up to 12 orders (below); an empty list keeps the standing orders |
 | `say` | optional: a line for the table, shown on the Agents tab |
+| `private` | optional: an entry in the seat's private journal ([below](#the-private-journal)) |
 | `sleep` | optional: how many years it is content to let pass before it is asked again (0 to 100); it is asked sooner if something changes for its person |
 
 ### `say`
@@ -121,8 +125,8 @@ The person is the seat's own: an order needs no `c`, and cannot name anyone else
 | `road` |  | take up the hero's calling: a grown person who rules nothing |
 | `ambition` | `ambition`: `glory`, `wealth`, `knowledge`, `faith`, `power`, `love`, `home` or `vengeance` | the ambition their life turns on, at most once in ten years; it steers what they do of their own accord |
 | `policy` | `question`: `relief`, `tax relief`, `thrift`, `forced loans`, `war` or `peace`; `lean`: -1 to 1, or null | as ruler, their own leaning on a question of rule, in place of their house's doctrine, until changed; null goes back to the doctrine. A leaning set before they rule holds once they do |
-| `war` | `on`: a realm's id | as ruler, declare war: it needs contact, no truce or alliance, a grown ruler and a cause (a claim, vengeance, a holy war, something the realm lacks, conquest, or bad blood for a border war) |
-| `peace` | `with`: a realm's id | as ruler, offer peace in a war: a foe that is winning and not weary refuses |
+| `war` | `on`: a realm's id, or its name | as ruler, declare war: it needs contact, no truce or alliance, a grown ruler and a cause (a claim, vengeance, a holy war, something the realm lacks, conquest, or bad blood for a border war) |
+| `peace` | `with`: a realm's id, or its name | as ruler, offer peace in a war: a foe that is winning and not weary refuses |
 | `journal` | `text` | a line in their own journal (300 characters at most), kept in the world's books |
 
 ## Turns and time
@@ -138,6 +142,40 @@ The person is the seat's own: an order needs no `c`, and cannot name anyone else
   and the orders screen opens. Without someone at the keyboard (`ageforge run`) such a seat is passed over.
 - **When their person dies** the seat goes on with their heir (whoever took their throne, if of their house; else
   their eldest living child, the grown first; never someone another seat plays), or is emptied, as the seat was set.
+
+## The private journal
+
+An answer may carry `private`: whatever the program writes for itself alone (a model's reasoning, its plans, what it
+really thinks). It is never part of the world: it does not enter the chronicle, the books, the person's journal or the
+world's record. It is kept beside the world in `agents/<seat>.private.jsonl` (one `{"year", "text"}` a line, 4,000
+characters an entry at most), shown on the Agents tab to whoever watches, and given back to the seat each turn
+(`private_journal`, the newest eight), so a program can use it as its memory across turns and restarts.
+
+## Immersive seats
+
+A seat set to **immersive** (the seat screen's *What they are told*, or `"immersive": true` in a seat file) is told
+only what a person living in the world would know. Everything stays visible to whoever watches: the game's screens,
+books and the Agents tab are unchanged.
+
+- **`hello`** carries `immersive: true`, `prompt`, `name`, `year`, and `decisions` (the work, matters of rule and
+  hearts, each with a plain-words meaning). It says nothing of seats, orders or protocols beyond the answer's shape.
+- **`turn`** carries, in place of `you`:
+  - `dispatch`: the whole turn as prose ("The year is 201. You are Ithriel... In your craft you are beyond any living
+    rival... What is said in the realm..."), with their private journal at its foot;
+  - `view`: the same facts in words: `standing` ("a master of your craft"), `health`, `wounds`, `purse`, `fame`, `mind`,
+    `mood`, `magic` ("your sorcery reaches the tenth circle"), their work, their heart, and for a ruler their realm,
+    treasury, claim, wars ("going well for you") and neighbours by name, size, army ("stronger than yours") and feeling;
+  - `memories` and `news`, with the bookkeeping taken out: class-and-level tags, scores, the acts of the gods, and the
+    lines that say who plays whom;
+  - `what_came_of_your_decisions`: the last answer's outcomes, in the second person;
+  - `private_journal` and `timeout_s`. No levels, scores, ids or numbers but years, ages and counts of towns.
+- **`results`** entries are `{"ok", "told"}`: what came of each decision, told to the one who made it.
+- **The answer** is the same `orders` message; name realms rather than number them (`{"do": "war", "on": "the Sylvan
+  Court of Aelloth"}`).
+
+`claude_agent.py` plays an immersive seat in the person's own terms: its system prompt says nothing of games or
+turns, each turn is the dispatch, and it answers with the person's work, heart, will on matters of rule, war and peace
+by name, journal, words, private journal, and the years to let pass.
 
 ## What the world does with orders
 

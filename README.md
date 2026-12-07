@@ -230,6 +230,7 @@ world.
 | **Minds** | each guild, ruling house and people: what it sees, what it leans towards and why, what it has learnt |
 | **Trade** | every good's price, where it is cheapest and dearest, the busiest lanes, and what each realm sells, buys and lacks |
 | **Agents** | the seats at the table: who plays whom, how each stands, what it said, and the talk both ways ([Agents at the table](#agents-at-the-table)) |
+| **Live** | every played person, followed without being asked as their years run: how they stand, whether their agent is thinking, what it said, its private journal, their life and what the chronicle says of them |
 
 On the **Trade** tab, choose a good at the top left to see every town's price for it, the lanes it travels and its
 price through the ages. The **Map** tab then marks the towns that sell it (`$`) and the towns that go without (`!`).
@@ -337,6 +338,12 @@ or you at the keyboard), pick a program the game ships with or type any command,
 Then say how often they are asked (every year, or every few), how long a program has to answer, and whether the seat
 goes on with their heir when they die. Last, write the **starting prompt**: who they are to be, what they want, how to
 play. A program is given it when it sits down; `@file` reads it from a file.
+
+**Immersive seats and private journals.** A seat can be **immersive**: it is told its life as a person in the world
+would know it, in a dispatch of plain words, with no levels, scores, ids or game words, and what came of its
+decisions told in the second person. The screens still show you everything. Any seat may also keep a **private
+journal**: what it writes there (a model's reasoning, its real plans) never enters the world or its record, is given
+back to it each turn as its memory, and is shown to you on the Agents tab and in `agents/<seat>.private.jsonl`.
 
 **Playing.** Before each year the seats that are due are asked for their orders, and sooner when something changes
 for their person (a crown, a war, a wound, the road). A seat that is yours stops the run and opens the orders screen;
@@ -629,6 +636,7 @@ python3 tools/reference_check.py --seeds 1 4 7 --years 300 --out realm_run/refer
 | `game/src/news.rs` | the news desk |
 | `game/src/god.rs` | god mode, the creator and the editor |
 | `game/src/agents.rs` | the table: agent programs and the player's seats, their turns and the protocol |
+| `game/src/immersion.rs` | what an immersive seat is told: its life in words, the dispatch, the chronicle without its bookkeeping |
 | `game/src/ui/agents_tab.rs` | the Agents tab, the seat screen and the orders screen |
 | `game/src/sheet.rs` | character sheets and the tabs' tables |
 | `game/src/pages.rs` | the pages of realms, houses, towns and people |

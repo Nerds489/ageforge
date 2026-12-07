@@ -73,19 +73,22 @@ pub struct Spec {
     pub timeout_s: u64,
     /// A paused seat is not asked; its person's standing orders hold.
     pub paused: bool,
+    /// Told only what a person in the world would know (`immersion`): no levels, scores or ids, a dispatch in prose,
+    /// and what came of its decisions in the second person. The game's screens still show everything.
+    pub immersive: bool,
     /// The person it plays, once seated.
     pub person: Option<usize>,
 }
 
 impl Spec {
     pub fn program(name: &str, command: &str, prompt: &str) -> Spec {
-        Spec { name: name.into(), kind: Kind::Program, command: command.into(), prompt: prompt.into(), every: 1, heir: true, timeout_s: 120, paused: false, person: None }
+        Spec { name: name.into(), kind: Kind::Program, command: command.into(), prompt: prompt.into(), every: 1, heir: true, timeout_s: 120, paused: false, immersive: false, person: None }
     }
 
     pub fn to_json(&self) -> Value {
         json!({"name": self.name, "kind": if self.kind == Kind::Keyboard { "keyboard" } else { "program" }, "command": self.command,
                "prompt": self.prompt, "every": self.every, "on_death": if self.heir { "heir" } else { "retire" }, "timeout_s": self.timeout_s,
-               "paused": self.paused, "person": self.person})
+               "paused": self.paused, "immersive": self.immersive, "person": self.person})
     }
 
     /// A seat from its JSON: refused, with the reason, when a field is the wrong kind or out of range.
@@ -103,7 +106,7 @@ impl Spec {
         let heir = match s("on_death")?.as_str() { "" | "heir" => true, "retire" => false, x => return Err(format!("on_death {x}: it is heir or retire")) };
         let person = match o.get("person") { None | Some(Value::Null) => None, Some(x) => Some(x.as_u64().ok_or(format!("person should be an id, not {x}"))? as usize) };
         Ok(Spec { name, kind, command, prompt: s("prompt")?, every: num("every", 1, 1, 1000)?, heir, timeout_s: num("timeout_s", 120, 1, 3600)? as u64,
-                  paused: o.get("paused").and_then(|x| x.as_bool()).unwrap_or(false), person })
+                  paused: o.get("paused").and_then(|x| x.as_bool()).unwrap_or(false), immersive: o.get("immersive").and_then(|x| x.as_bool()).unwrap_or(false), person })
     }
 }
 
@@ -135,11 +138,18 @@ pub struct Seat {
     pub misses: u32,
     restarts: u32,
     proc: Option<Proc>,
+    /// Its private journal: what it wrote for itself alone (`private` in an answer). It is never part of the world:
+    /// it is kept beside the record in `agents/<seat>.private.jsonl`, shown on the Agents tab to whoever watches, and
+    /// given back to the seat each turn as its own memory.
+    pub private: Vec<(i64, String)>,
+    /// What came of its last decisions, told in the second person, for an immersive seat's next dispatch.
+    told_back: Vec<String>,
 }
 
 impl Seat {
     fn new(id: u64, spec: Spec) -> Seat {
-        Seat { id, spec, status: "seated".into(), said: String::new(), last: vec![], talk: VecDeque::new(), next: i64::MIN, sig: String::new(), told: i64::MIN, turns: 0, misses: 0, restarts: 0, proc: None }
+        Seat { id, spec, status: "seated".into(), said: String::new(), last: vec![], talk: VecDeque::new(), next: i64::MIN, sig: String::new(), told: i64::MIN, turns: 0, misses: 0, restarts: 0, proc: None,
+               private: vec![], told_back: vec![] }
     }
     fn hear(&mut self, line: String) {
         self.talk.push_back(line.chars().take(4000).collect());
@@ -222,7 +232,9 @@ impl Table {
     /// Seat someone; returns the seat's id.
     pub fn add(&self, spec: Spec) -> u64 {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
-        lk(&self.seats).push(Seat::new(id, spec));
+        let mut seat = Seat::new(id, spec);
+        seat.private = read_private(&self.dir, &seat.spec.name);
+        lk(&self.seats).push(seat);
         id
     }
 
@@ -290,8 +302,19 @@ impl Table {
                 if seat.proc.is_none() && !self.start(seat, s, &st) { continue; }
                 drain(seat);
                 let news = news_for(&st, &ev, c, seat.told);
-                let turn = json!({"type": "turn", "turn": n, "year": year, "you": st.hand_view(c), "news": news,
-                                  "every": seat.spec.every, "timeout_s": seat.spec.timeout_s});
+                let you = st.hand_view(c);
+                let private: Vec<Value> = seat.private.iter().rev().take(PRIVATE_SHOWN).rev().map(|(y, t)| json!([y, t])).collect();
+                let turn = if seat.spec.immersive {
+                    let view = crate::immersion::view(&st, c, &you);
+                    let (mem, heard) = (crate::immersion::memories(&you), crate::immersion::news(&news));
+                    let told: Vec<String> = std::mem::take(&mut seat.told_back);
+                    let tail: Vec<(i64, String)> = seat.private.iter().rev().take(PRIVATE_SHOWN).rev().cloned().collect();
+                    json!({"type": "turn", "turn": n, "year": year, "dispatch": crate::immersion::dispatch(year, &view, &mem, &heard, &told, &tail),
+                           "view": view, "memories": mem, "news": heard, "what_came_of_your_decisions": told, "private_journal": private, "timeout_s": seat.spec.timeout_s})
+                } else {
+                    json!({"type": "turn", "turn": n, "year": year, "you": you, "news": news, "private_journal": private,
+                           "every": seat.spec.every, "timeout_s": seat.spec.timeout_s})
+                };
                 if !seat.send(&turn) { seat.status = "its program is not listening".into(); seat.proc = None; continue; }
                 seat.sig = sig;
                 seat.told = year;
@@ -344,10 +367,23 @@ impl Table {
             seat.last.clear();
             let orders = v.get("orders").and_then(|o| o.as_array()).cloned().unwrap_or_default();
             for o in orders.iter().take(MAX_ORDERS) {
-                let (act, r) = give(s, &mut st, c, o);
+                let (act, a, r) = give(s, &mut st, c, o);
                 let line = match &r { Ok(t) if t.is_empty() => format!("{act}: done"), Ok(t) => t.clone(), Err(e) => format!("{act} refused: {e}") };
                 seat.last.push(line);
-                results.push(match r { Ok(t) => json!({"do": act, "ok": true, "said": t}), Err(e) => json!({"do": act, "ok": false, "error": e}) });
+                if seat.spec.immersive {
+                    let told = crate::immersion::outcome(&st, c, &act, &a, &r);
+                    seat.told_back.push(told.clone());
+                    results.push(match r { Ok(_) => json!({"ok": true, "told": told}), Err(_) => json!({"ok": false, "told": told}) });
+                } else {
+                    results.push(match r { Ok(t) => json!({"do": act, "ok": true, "said": t}), Err(e) => json!({"do": act, "ok": false, "error": e}) });
+                }
+            }
+            // its private journal: never the world's, kept beside the record for whoever watches
+            if let Some(text) = v.get("private").and_then(|x| x.as_str()).map(str::trim).filter(|x| !x.is_empty()) {
+                let text: String = text.chars().take(PRIVATE_CHARS).collect();
+                write_private(&self.dir, &seat.spec.name, year, &text);
+                seat.private.push((year, text));
+                if seat.private.len() > PRIVATE_KEPT { seat.private.remove(0); }
             }
             if orders.len() > MAX_ORDERS { results.push(json!({"ok": false, "error": format!("only the first {MAX_ORDERS} orders of a turn are given")})); }
             if let Some(say) = v.get("say").and_then(|x| x.as_str()).filter(|x| !x.trim().is_empty()) { seat.said = say.chars().take(SAY_CHARS).collect(); }
@@ -402,15 +438,28 @@ impl Table {
         }
         let prompt = read_prompt(&self.dir, &seat.spec.prompt);
         let c = seat.spec.person.unwrap_or(NONE);
-        let hello = json!({
+        let hello = if seat.spec.immersive {
+            json!({
+                "type": "hello", "protocol": PROTOCOL, "immersive": true, "prompt": prompt.as_ref().map(|p| p.as_str()).unwrap_or(""),
+                "name": if alive(st, c) { crate::sheet::full_name(st, c) } else { String::new() }, "year": st.year,
+                "decisions": {
+                    "work": world::heroes::DEEDS.iter().map(|d| json!([d, crate::immersion::deed_phrase(d)])).collect::<Vec<_>>(),
+                    "matters_of_rule": world::minds::POLICY.iter().map(|q| json!([q, crate::immersion::question_phrase(q)])).collect::<Vec<_>>(),
+                    "heart": world::lives::AMBITIONS.iter().map(|a| json!([a.0, a.1])).collect::<Vec<_>>(),
+                },
+                "answer": {"type": "orders", "orders": [{"do": "deed", "deed": "study"}, {"do": "war", "on": "the name of a realm"}],
+                           "say": "what you say aloud (optional)", "private": "what you write for yourself alone (optional)", "sleep": 0},
+            })
+        } else { json!({
             "type": "hello", "protocol": PROTOCOL, "seat": seat.spec.name, "prompt": prompt.as_ref().map(|p| p.as_str()).unwrap_or(""),
             "world": {"name": s.name(), "seed": s.seed(), "year": st.year},
             "person": {"id": c, "name": if alive(st, c) { crate::sheet::full_name(st, c) } else { String::new() }},
             "orders": world::agency::ORDERS.iter().filter(|o| AGENT_ORDERS.contains(&o.0)).map(|o| json!({"do": o.0, "takes": o.1})).collect::<Vec<_>>(),
             "deeds": world::heroes::DEEDS.iter().map(|d| json!([d, world::agency::deed_words(d)])).collect::<Vec<_>>(),
             "questions": world::minds::POLICY, "ambitions": world::lives::AMBITIONS.iter().map(|a| json!([a.0, a.1])).collect::<Vec<_>>(),
-            "answer": {"type": "orders", "orders": [{"do": "deed", "deed": "hunt"}], "say": "a line for the table (optional)", "sleep": 0},
-        });
+            "answer": {"type": "orders", "orders": [{"do": "deed", "deed": "hunt"}], "say": "a line for the table (optional)",
+                       "private": "a private note to itself (optional)", "sleep": 0},
+        }) };
         if let Err(e) = &prompt { seat.hear(format!("· the prompt could not be read: {e}")); }
         seat.send(&hello);
         true
@@ -457,17 +506,58 @@ fn drain(seat: &mut Seat) {
 }
 
 /// One order from a program, given to the world in its person's name. Returns the order's name and what came of it.
-fn give(s: &Session, st: &mut State, c: usize, o: &Value) -> (String, Result<String, String>) {
-    let Some(o) = o.as_object() else { return ("?".into(), Err("an order is a JSON object".into())) };
+fn give(s: &Session, st: &mut State, c: usize, o: &Value) -> (String, Map<String, Value>, Result<String, String>) {
+    let Some(o) = o.as_object() else { return ("?".into(), Map::new(), Err("an order is a JSON object".into())) };
     let act = o.get("do").and_then(|x| x.as_str()).unwrap_or("").to_string();
-    if !AGENT_ORDERS.contains(&act.as_str()) { return (act.clone(), Err(format!("there is no order {act:?}; the orders are {}", AGENT_ORDERS.join(", ")))); }
+    if !AGENT_ORDERS.contains(&act.as_str()) { return (act.clone(), Map::new(), Err(format!("there is no order {act:?}; the orders are {}", AGENT_ORDERS.join(", ")))); }
     let mut a: Map<String, Value> = o.iter().filter(|(k, v)| k.as_str() != "do" && k.as_str() != "c" && !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
     // a leaning or a deed left out means back to the person's own nature
     if act == "deed" && !a.contains_key("deed") { a.insert("deed".into(), Value::Null); }
     if act == "policy" && !a.contains_key("lean") { a.insert("lean".into(), Value::Null); }
+    // a realm may be named rather than numbered: the one of that name nearest to hand
+    for key in ["on", "with"] {
+        if let Some(name) = a.get(key).and_then(|x| x.as_str()).map(String::from) {
+            match realm_named(st, c, &name) {
+                Some(k) => { a.insert(key.into(), json!(k)); }
+                None => return (act, a, Err(format!("there is no realm called {name}"))),
+            }
+        }
+    }
     a.insert("c".into(), json!(c));
-    let r = s.order_on(st, &act, a);
-    (act, r)
+    let r = s.order_on(st, &act, a.clone());
+    (act, a, r)
+}
+
+/// The realm called `name` (case aside) that person `c` has most to do with: one at war with theirs, then one in
+/// reach of it, then any that stands.
+fn realm_named(st: &State, c: usize, name: &str) -> Option<usize> {
+    let want = name.trim().to_lowercase();
+    let want = want.strip_prefix("realm ").unwrap_or(&want).to_string();
+    let named: Vec<usize> = (0..st.realms.len()).filter(|&k| st.active(k) && st.realms[k].name.to_lowercase() == want).collect();
+    let mine = if alive(st, c) { st.chars[c].realm } else { NONE };
+    let at_war = |k: usize| mine < st.realms.len() && st.war[mine][k];
+    named.iter().copied().find(|&k| at_war(k)).or_else(|| named.iter().copied().find(|&k| k != mine)).or(named.first().copied())
+}
+
+/// The longest private entry kept, the most kept in memory, and how many are given back each turn.
+const PRIVATE_CHARS: usize = 4000;
+const PRIVATE_KEPT: usize = 200;
+const PRIVATE_SHOWN: usize = 8;
+
+fn private_path(dir: &Path, seat: &str) -> PathBuf { dir.join("agents").join(format!("{}.private.jsonl", file_name(seat))) }
+
+/// A seat's private journal, as kept beside the record.
+fn read_private(dir: &Path, seat: &str) -> Vec<(i64, String)> {
+    let Ok(t) = fs::read_to_string(private_path(dir, seat)) else { return vec![] };
+    let mut v: Vec<(i64, String)> = t.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|x| Some((x["year"].as_i64()?, x["text"].as_str()?.to_string()))).collect();
+    if v.len() > PRIVATE_KEPT { v.drain(..v.len() - PRIVATE_KEPT); }
+    v
+}
+
+fn write_private(dir: &Path, seat: &str, year: i64, text: &str) {
+    let _ = fs::create_dir_all(dir.join("agents"));
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(private_path(dir, seat)) { let _ = writeln!(f, "{}", json!({"year": year, "text": text})); }
 }
 
 fn args(v: Value) -> Map<String, Value> { v.as_object().cloned().unwrap_or_default() }
@@ -673,6 +763,7 @@ fn newcomer(s: &Session, dice: &mut crate::god::Dice) -> Result<Map<String, Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use regex::Regex;
     use std::sync::Arc;
 
     fn world(tag: &str) -> (PathBuf, Arc<Session>) {
@@ -775,6 +866,61 @@ mod tests {
         assert!(silent.spec.paused || silent.spec.person.is_none(), "a silent program was not paused: {}", silent.status);
         if silent.spec.paused { assert!(silent.misses >= MISSES, "paused after {} misses", silent.misses); }
         drop(seats);
+        drop(s);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// An immersive seat is told its life in words: its dispatch has no levels, scores, class tags or game words, and
+    /// what it writes for itself alone is kept beside the record and given back to it, never put into the world.
+    #[cfg(unix)]
+    #[test]
+    fn an_immersive_seat_hears_words_and_keeps_a_private_journal() {
+        let (dir, s) = world("immersive");
+        let mut dice = crate::god::Dice::seeded(3);
+        let prog = r#"while IFS= read -r line; do printf '%s\n' "$line" >> heard.log; case "$line" in *'"type":"turn"'*) echo '{"type":"orders","orders":[{"do":"journal","text":"Seen and noted."}],"private":"No one must know I doubt the king.","sleep":0}';; esac; done"#;
+        let mut spec = Spec::program("Quiet", prog, "Live well.");
+        spec.immersive = true;
+        let c = seat(&s, spec, Pick::Living, &mut dice).unwrap();
+        s.advance(3, false);
+        wait(&s);
+        let heard = fs::read_to_string(dir.join("heard.log")).unwrap();
+        let lines: Vec<Value> = heard.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        let hello = lines.iter().find(|v| v["type"] == "hello").expect("no greeting");
+        assert_eq!(hello["immersive"], json!(true));
+        assert!(hello.get("seat").is_none() && hello.get("orders").is_none(), "the greeting speaks of seats and orders: {hello}");
+        let turns: Vec<&Value> = lines.iter().filter(|v| v["type"] == "turn").collect();
+        assert!(!turns.is_empty(), "no turn was sent");
+        let tag = Regex::new(r"\((?:Human|Elf|Dwarf|Orc) [^()]*\d+\)|\blevel\b|\(legitimacy|\*\*God").unwrap();
+        for t in &turns {
+            let d = t["dispatch"].as_str().expect("an immersive turn has no dispatch");
+            assert!(!tag.is_match(d), "the dispatch speaks of levels or the gods' acts: {d}");
+            assert!(t.get("you").is_none(), "an immersive turn carries the full view");
+            for k in ["level", "renown", "gold", "hp", "magic_tier", "id"] { assert!(t["view"].get(k).is_none(), "the view gives {k}"); }
+        }
+        // the private journal: on disk, given back, and nowhere in the world or its record
+        let private = fs::read_to_string(dir.join("agents").join("quiet.private.jsonl")).unwrap();
+        assert!(private.contains("No one must know I doubt the king."));
+        if turns.len() > 1 { assert!(turns.last().unwrap()["dispatch"].as_str().unwrap().contains("No one must know"), "the private journal is not given back"); }
+        let ops = lk(&s.meta)["ops"].to_string();
+        assert!(!ops.contains("doubt the king"), "the private journal reached the record");
+        assert!(!lk(&s.world).chars[c].journal.iter().any(|j| j.2.contains("doubt the king")), "the private journal reached the world");
+        // what came of its decisions is told in its own terms
+        let results = lines.iter().rfind(|v| v["type"] == "results").expect("no results");
+        assert!(results["results"][0]["told"].is_string(), "results are not told: {results}");
+        drop(s);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_realm_may_be_named() {
+        let (dir, s) = world("named");
+        let st = lk(&s.world);
+        let k = (0..st.realms.len()).find(|&k| st.active(k)).unwrap();
+        let name = st.realms[k].name.clone();
+        let c = st.living.iter().copied().find(|&c| alive(&st, c)).unwrap();
+        assert!(realm_named(&st, c, &name.to_uppercase()).is_some_and(|x| st.realms[x].name == name));
+        assert_eq!(realm_named(&st, c, "the Kingdom of Nowhere At All"), None);
+        drop(st);
         drop(s);
         let _ = fs::remove_dir_all(&dir);
     }
