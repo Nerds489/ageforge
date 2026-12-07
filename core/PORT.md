@@ -1500,6 +1500,90 @@ of the year before exactly in each forging year, its old pieces keeping their me
 off 24 years, 0.68 to 0.05). The golden world grows differently and is stored again, as are the books on record: the
 same events in its chronicle, small numbers elsewhere, and iron in trade.md wanted 55 loads instead of 41.
 
+### Tyranny and reform (rules 26, 0.26.0)
+
+**Tyranny was temperament, and reform had nowhere to go.** A ruler's tyranny was a drip from their traits (a cruel ruler
+about +0.5 a year) kept at 98.5% a year, plus a few acts (a purge +8, a plotter executed +5, a faction's leader +6).
+Over twelve seeds at 480 x 270 for 300 years under rules 25, 0.1% to 0.2% of reigns reached 40 and none reached 60, so
+"is called a tyrant", the epithet, the liberty faction and the Concord's confrontation, all waiting at 40 or 60, never
+woke. Reform pressure built only where the great disliked their government, in practice tribal realms, and its targets
+asked for views the peoples could not hold: in a census of rules 20 (twelve worlds, 300 years) 161 of 162 reform rolls
+found no target, and there was no charter of liberties at all.
+
+**Now tyranny is a record of what a ruler does** (`governance.rs`). The acts the charters of the record name are
+counted against the crown that does them, through `tyrant_act`: a forced loan +20 and a default +20 (money without
+consent), each step of a crisis surtax +5, each duke stripped of a title after a failed faction +10, raising the
+crown's authority +12, and a rising of the common folk crushed by the crown's host +8 (risings at most +16 a year). A
+cruel ruler's acts count double, a paranoid one's double, one both three times. Executing a plotter or a faction's
+leader is +20 (was 5 and 6), whatever the temper. Every act, old and new, adds at most 40 a year (seizing the throne
+is not an act); the ledger for the year is kept in `memory::Scratch`, never saved, since acts happen only inside a
+year and a snapshot is written only between years. Tyranny keeps 99% of itself a year (was 98.5%), so a reign's acts
+fade slowly within it; the drip is unchanged, and temperament alone leaves a cruel and paranoid ruler under 25 after
+thirty years. The weights are the census's (two heavy acts in a few years make 40, three a tyrant), and the chronicle
+names the act that made one: "is called a tyrant now, after the forced loans". Fear saturates (`opinion.rs` `dread`
+reads at most 40 of tyranny), and against a tyrant a duke who would join a liberty faction is bolder by 5 for each town
+the realm lost this reign, up to five.
+
+**Reform gathers from grievance and defeat, and asks for what fits** (`civics.rs` `reform_year`). Pressure keeps 95%
+a year and gathers 0.02 for each point of the ruler's tyranny past 20, the burghers' anger (their mood below nought,
+weighed by their share), +1 for a forced loan, a default or a lost war, +0.3 for a surtax step or a town lost, and in a
+realm past tribal custom how far the great are from the rule they live under, as before. At 4 the great act, one year
+in five. They ask for the government that best fits their views, each weighed by their standing (a duke 3, a lord or
+councillor 2, a merchant by the realm's burgher share against a tenth, a priest 1), their views pushed against
+authority by the ruler's tyranny: a republic or a theocracy only where it fits better by 0.05, the gates are open
+(Guild Charters, a duchy or kingdom, ports or burghers; Monastery Schools and priests a fifth of the weight) and the
+realm has not changed its rule in 50 years; failing that a charter of liberties, if the ruler is a tyrant (25) or the
+crown sits above its first law, and no charter was granted in 30 years. Tribal custom takes neither. One
+`grant_charter` (`titles.rs`) serves the reformers and the liberty faction: the crown comes down a law, the ruler loses
+35 of tyranny and 10 of legitimacy, the pressure is spent, and both wait out the 30 years. A ruler gives way without a
+fight if their legitimacy is under 40, they are content or kind, or the realm lost three towns this reign; otherwise
+there is a reform war, won by the great at `0.35 + 0.3 (1 - legitimacy/100) + 0.03 x towns lost`, at most 0.8 (was a
+flat 0.45). Beaten in a war for a charter, the ruler keeps the throne and grants it; a war for a new form costs the
+ruler the throne as before. No draw is added: the yearly roll is drawn only for realms past tribal custom at 4, and the
+war's draw keeps its place. Nothing new is saved: the charter's cooldown and the 50 years' settle are entries of
+`Realm.ultimatum_cooldown`, so the snapshot format and `LAYOUT` are unchanged.
+
+**What moved, against rules 25.** Twelve seeds at 300 years (480 x 270), medians plain / nudge 1 / nudge 2, and in how
+many of the 36 worlds rules 26 reads higher than its twin. A reign's peak is the highest tyranny its ruler is seen at;
+the counts are of chronicle lines, a world-century (300 years are three).
+
+| Measure | Rules 25 | Rules 26 | Higher in |
+|---|---|---|---|
+| Reigns reaching 40, share | 0.18% / 0.13% / 0.07% | 4.1% / 3.6% / 3.7% | 36 of 36 |
+| Reigns reaching 60, share | 0 / 0 / 0 | 1.7% / 1.0% / 1.2% | 36 of 36 |
+| Called a tyrant, a world-century | 0 / 0 / 0 | 3.67 / 2.33 / 2.67 | 36 of 36 |
+| Charters of liberties, a world-century | 0 / 0 / 0 | 1.67 / 0.83 / 1.00 | 31 of 36 |
+| Reform wars, a world-century | 0 / 0 / 0 | 1.17 / 1.00 / 1.17 | 32 of 36 |
+| Republics and theocracies at year 300, share | 0 / 0 / 0 | 0 / 0 / 0 | 3 of 36 |
+| Risings | 18 / 17 / 12.5 | 17.5 / 19.5 / 16 | 21 of 36 |
+| Wars declared | 520 / 512 / 480 | 562 / 520 / 502 | 18 of 36 |
+| Realms fallen (founded less standing) | 148 / 142 / 145 | 140 / 139 / 143 | 16 of 36 |
+| Growth, % a year | 0.482 / 0.464 / 0.429 | 0.437 / 0.429 / 0.437 | 16 of 36 |
+| Trade a year, gold, over the run | 197 / 177 / 192 | 205 / 186 / 197 | 21 of 36 |
+
+Pooled over each nudge's twelve worlds: 3.5% to 4.2% of reigns reach 40 and 1.1% to 1.5% reach 60; a tyrant is named
+2.5 to 3.4 times a world-century, in every world; charters come 0.8 to 1.7 times a world-century, in 10 or 11 worlds
+of 12, all by reform (no liberty faction won one); reform wars 1.2 to 1.7. No realm took a new form by reform in 300
+years (Guild Charters come late and a republic must fit the great better by 0.05, which merchants worth a tenth of the
+burgher share never make it); the republics standing at 300 are free communes, at most 15% of a world's realms. Elves
+stay tribal through 300 years, so they neither take charters nor fight for them. Wars, realms fallen, growth and trade
+stay inside rules 25's spread. `ageforge stats --spread` moves 10 measures of about a hundred (chance alone moves about
+ten): battles and the war and people events up (the people's events with an interval clear of none: tyrants and their
+risings are told), population below the spread (246,000 / 236,000 / 222,000 to 222,000 / 221,000 / 216,000, paired
+0.98, interval 0.89 to 1.08), town wealth and trade loads a little down, children a mother up. Risings are 15% more
+among the pairs (interval 1.00 to 1.35), inside the spread.
+
+`governance.rs` and `civics.rs` hold the rule in their tests: each act's weight, the temper's multiples, the yearly cap
+with risings inside it, the decay and the drip alone, the line told once on crossing 60, fear saturating at 40; the best
+fit (a theocracy for priests of its views, the 0.05 margin, the 50 years' settle, a charter for a tyrant or a raised
+crown, the 30 years' cooldown, a republic only through its gates), a yielding ruler's charter, a tribal realm under any
+pressure taking none, a reform war for a charter that never costs the throne, and the year's pressure. The golden world
+and the books on record are stored again (seed 3's books part at year 16, where the slower decay first reaches a
+mood; its forty years tell no tyrant). Two tests were mended for the new history, neither by moving a seed:
+`tests/agency.rs` plays every hero and checks the deeds of the year (seed 5's first hero dies at sea before her turn,
+and the test read the order itself as her deed), and `tests/trade.rs` holds the cut-off town's price to its level only
+in the years its own want does not fall (seed 5's town now shrinks without salt, and its price follows its want down).
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.

@@ -430,6 +430,8 @@ impl State {
             let lw = match outcome { "attacker" => Some((rb, ra)), "defender" => Some((ra, rb)), _ => None };
             if let Some((l, wn)) = lw { self.remember(l, wn, "defeated me in war", -40.0, 0.5); self.reluct(l, "defeat", "a lost war"); }
         }
+        // a lost war is pressed against the crown at home (rules 26)
+        match outcome { "attacker" => self.realms[b].reform += crate::civics::REFORM_WAR_LOST, "defender" => self.realms[a].reform += crate::civics::REFORM_WAR_LOST, _ => {} }
         let yrs = y - w.start;
         let (an, bn) = (self.realms[a].name.clone(), self.realms[b].name.clone());
         
@@ -949,6 +951,8 @@ impl State {
                     let why = format!("was hanged when {} was crushed", self.armies[ai].name);
                     self.kill_by(c, why, false, r);
                 }
+                // the crown that broke a rising is remembered for it (rules 26), at most twice a year
+                if r != NONE && !self.realms[k].extinct && self.chars[r].alive { self.rising_crushed(r); }
             }
         }
         self.armies.retain(|a| a.men >= BROKEN);
@@ -1092,6 +1096,7 @@ impl State {
                         self.say("war", text, !was_cap);
                         self.destroy(de);
                         self.realms[fd].lost += 1;
+                        self.realms[fd].reform += crate::civics::REFORM_TOWN_LOST;
                         if cruel { self.add_tyranny(ruler, 4.0, &format!("the burning of {dn}")); }
                     } else {
                         let seat = if was_cap { format!(", seat of {kn},") } else { String::new() };
@@ -1102,6 +1107,7 @@ impl State {
                         let s = &mut self.towns[de];
                         s.capital = false; s.pop *= 0.6; s.walls = s.walls.saturating_sub(1);
                         self.realms[fd].lost += 1;
+                        self.realms[fd].reform += crate::civics::REFORM_TOWN_LOST;
                     }
                     self.realms[fa].taken += 1;
                 }

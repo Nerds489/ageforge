@@ -9,6 +9,36 @@ const SEAT_NAMES: [&str; 6] = ["marshal", "steward", "spymaster", "mage", "lorem
 
 fn clamp(v: f64) -> f64 { v.clamp(0.0, 100.0) }
 
+/// A ruler's tyranny a year on, before this year's acts: what is kept of it, and the drip of their temperament.
+pub fn yearly_tyranny(tyr: f64, drip: f64) -> f64 { clamp(tyr * TYR_DECAY + drip) }
+
+// Tyranny as a record of acts (rules 26, Design A's grievance ledger): what a ruler does, not only who they are.
+// The weights are the census's (notes6/census.md, A3), set so that two heavy acts in a few years make 40 and three
+// make a tyrant at 60, while a reign with no such act stays where temperament alone leaves it.
+/// What a ruler's tyranny keeps of itself each year (was 0.985): a reign's acts fade slowly within it, and the
+/// ledger starts again with the next ruler, who brings their own.
+pub const TYR_DECAY: f64 = 0.99;
+/// A ruler's acts add at most this much tyranny in one year (seizing the throne is not an act and is not counted).
+pub const TYR_ACTS_CAP: f64 = 40.0;
+/// Risings crushed add at most this much in one year, inside the acts' cap: the bound on the loop from tyranny to
+/// the people's mood to risings and back.
+pub const TYR_RISINGS_CAP: f64 = 16.0;
+/// Money taken without consent: a forced loan on the merchants and guilds, or the crown's bonds broken.
+pub const ACT_FORCED_LOAN: f64 = 20.0;
+pub const ACT_DEFAULT: f64 = 20.0;
+/// Each step of a crisis surtax laid without counsel.
+pub const ACT_SURTAX: f64 = 5.0;
+/// Each duke stripped of a title after a failed faction.
+pub const ACT_REVOCATION: f64 = 10.0;
+/// The crown's authority raised over the great.
+pub const ACT_CROWN_LAW: f64 = 12.0;
+/// A rising of the common folk crushed by the crown's host, its leader hanged.
+pub const ACT_RISING_CRUSHED: f64 = 8.0;
+/// A plotter or a faction's leader put to death (were 5 and 6).
+pub const ACT_EXECUTION: f64 = 20.0;
+/// Up to here dread grows with tyranny; past it fear is fear (`opinion.rs` `dread`).
+pub const DREAD_TYR_CAP: f64 = 40.0;
+
 impl State {
     /// How far deeds are told (lineage.storytelling).
     fn storytelling(&self, c: usize) -> f64 {
@@ -50,8 +80,46 @@ impl State {
         match d.iter_mut().find(|x| x.0 == why) { Some(x) => x.1 += 1.0, None => d.push((why, 1.0)) }
     }
 
-    pub fn add_tyranny(&mut self, c: usize, amount: f64, why: &str) {
+    /// A ruler's act adds to their tyranny, inside the year's cap (`TYR_ACTS_CAP`); `why` names it in the
+    /// chronicle if it makes them a tyrant.
+    pub fn add_tyranny(&mut self, c: usize, amount: f64, why: &str) { self.grow_tyranny(c, amount, why, false); }
+
+    /// How much more a ruler's temper makes their new acts weigh (rules 26): double for a cruel ruler, and as much
+    /// again for a paranoid one.
+    pub fn tyrant_temper(&self, c: usize) -> f64 {
+        let cc = &self.chars[c];
+        1.0 + cc.has_trait("cruel") as u8 as f64 + cc.has_trait("paranoid") as u8 as f64
+    }
+
+    /// One of the acts the great remember against a crown (rules 26): its weight times the ruler's temper.
+    pub fn tyrant_act(&mut self, c: usize, weight: f64, why: &str) {
         if c == NONE { return; }
+        let w = weight * self.tyrant_temper(c);
+        self.grow_tyranny(c, w, why, false);
+    }
+
+    /// A rising crushed by the crown's host: an act, and capped again on its own.
+    pub fn rising_crushed(&mut self, c: usize) {
+        if c == NONE { return; }
+        let w = ACT_RISING_CRUSHED * self.tyrant_temper(c);
+        self.grow_tyranny(c, w, "the risings put down in blood", true);
+    }
+
+    fn grow_tyranny(&mut self, c: usize, amount: f64, why: &str, rising: bool) {
+        if c == NONE { return; }
+        let mut amount = amount;
+        if amount > 0.0 {
+            // the year's ledger: what this person's acts have already added this year (`memory::Scratch`)
+            let y = self.year;
+            let led = &mut self.scratch.tyranny;
+            led.retain(|e| e.1 == y);
+            let i = match led.iter().position(|e| e.0 == c) { Some(i) => i, None => { led.push((c, y, 0.0, 0.0)); led.len() - 1 } };
+            if rising { amount = amount.min(TYR_RISINGS_CAP - led[i].3).max(0.0); }
+            amount = amount.min(TYR_ACTS_CAP - led[i].2).max(0.0);
+            led[i].2 += amount;
+            if rising { led[i].3 += amount; }
+            if amount <= 0.0 { return; }
+        }
         let before = self.chars[c].tyranny;
         self.chars[c].tyranny = clamp(before + amount);
         if before < 60.0 && self.chars[c].tyranny >= 60.0 {
@@ -108,7 +176,7 @@ impl State {
             if rc.house != NONE && self.houses[rc.house].track == "ruler" { target += 3.0 * lvl; }
             target += self.ruler_faith_legitimacy(k, r);
             let leg = rc.legitimacy.unwrap();
-            let tyr = rc.tyranny * 0.985 + 0.5 * p("cruel") + 0.3 * p("paranoid") + 0.2 * p("wrathful") - 0.4 * p("kind") - 0.2 * p("calm");
+            let tyr = yearly_tyranny(rc.tyranny, 0.5 * p("cruel") + 0.3 * p("paranoid") + 0.2 * p("wrathful") - 0.4 * p("kind") - 0.2 * p("calm"));
             let (honest_or_diligent, cruel_paranoid) = (rc.has_trait("honest") || rc.has_trait("diligent"), rc.has_trait("cruel") && rc.has_trait("paranoid"));
             let undead = rc.undead;
             let rc = &mut self.chars[r];
@@ -263,5 +331,175 @@ impl State {
             let s = *vacant.iter().max_by(|&&a, &&b| self.towns[a].pop.total_cmp(&self.towns[b].pop)).unwrap();
             self.grant_lordship(best.1, s, " by grant of the crown");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn world(seed: u64, years: i64) -> State {
+        let (s, i) = crate::engine::seed_state(seed);
+        let mut st = State::new_world(120, 68, s, i);
+        st.run_years(years);
+        st
+    }
+
+    /// A living grown ruler with none of the traits that move tyranny, at tyranny 0, with the year's ledger empty.
+    fn plain_ruler(st: &mut State) -> usize {
+        let y = st.year;
+        let k = (0..st.realms.len()).find(|&k| st.active(k) && st.chars[st.realms[k].ruler].alive && !st.chars[st.realms[k].ruler].undead
+            && st.chars[st.realms[k].ruler].adult(y)).expect("a living ruler");
+        let r = st.realms[k].ruler;
+        set_temper(st, r, false, false);
+        st.chars[r].tyranny = 0.0;
+        st.scratch.tyranny.clear();
+        r
+    }
+
+    fn set_temper(st: &mut State, c: usize, cruel: bool, paranoid: bool) {
+        let ix = |t: &str| PERSONALITY.iter().position(|p| *p == t).unwrap();
+        let drop = ["cruel", "paranoid", "wrathful", "kind", "calm"].map(ix);
+        st.chars[c].personality.retain(|p| !drop.contains(p));
+        if cruel { st.chars[c].personality.push(ix("cruel")); }
+        if paranoid { st.chars[c].personality.push(ix("paranoid")); }
+    }
+
+    /// Each act weighs what the census set (A3), for a ruler of no particular temper, one act a year.
+    #[test]
+    fn each_act_weighs_its_weight() {
+        let mut st = world(1, 20);
+        let r = plain_ruler(&mut st);
+        for (w, want) in [(ACT_FORCED_LOAN, 20.0), (ACT_DEFAULT, 20.0), (ACT_SURTAX, 5.0), (ACT_REVOCATION, 10.0), (ACT_CROWN_LAW, 12.0)] {
+            assert_eq!(w, want);
+            st.year += 1;
+            st.chars[r].tyranny = 10.0;
+            st.tyrant_act(r, w, "a test");
+            assert_eq!(st.chars[r].tyranny, 10.0 + want, "an act of weight {want}");
+        }
+        assert_eq!(ACT_RISING_CRUSHED, 8.0);
+        st.year += 1;
+        st.chars[r].tyranny = 10.0;
+        st.rising_crushed(r);
+        assert_eq!(st.chars[r].tyranny, 18.0, "a rising crushed");
+        // executions were +5 (a plotter) and +6 (a faction's leader): +20 now, the temper not counted
+        assert_eq!(ACT_EXECUTION, 20.0);
+        set_temper(&mut st, r, true, true);
+        st.year += 1;
+        st.chars[r].tyranny = 10.0;
+        st.add_tyranny(r, ACT_EXECUTION, "the executions");
+        assert_eq!(st.chars[r].tyranny, 30.0, "an execution, whatever the temper");
+    }
+
+    /// A cruel ruler's new acts count double, a paranoid one's double, one both cruel and paranoid's three times; the
+    /// old acts (`add_tyranny`) are not multiplied.
+    #[test]
+    fn cruel_and_paranoid_rulers_acts_weigh_more() {
+        let mut st = world(2, 20);
+        let r = plain_ruler(&mut st);
+        for (cruel, paranoid, mult) in [(false, false, 1.0), (true, false, 2.0), (false, true, 2.0), (true, true, 3.0)] {
+            set_temper(&mut st, r, cruel, paranoid);
+            assert_eq!(st.tyrant_temper(r), mult);
+            st.year += 1;
+            st.chars[r].tyranny = 0.0;
+            st.tyrant_act(r, ACT_REVOCATION, "a test");
+            assert_eq!(st.chars[r].tyranny, 10.0 * mult, "cruel {cruel}, paranoid {paranoid}");
+            st.year += 1;
+            st.chars[r].tyranny = 0.0;
+            st.rising_crushed(r);
+            assert_eq!(st.chars[r].tyranny, (8.0 * mult).min(TYR_RISINGS_CAP), "a rising, cruel {cruel}, paranoid {paranoid}");
+            st.year += 1;
+            st.chars[r].tyranny = 0.0;
+            st.add_tyranny(r, 8.0, "the purges");
+            assert_eq!(st.chars[r].tyranny, 8.0);
+        }
+    }
+
+    /// Acts add at most 40 a year, risings crushed at most 16 of it; the next year the ledger is open again; a fall in
+    /// tyranny is never capped.
+    #[test]
+    fn act_gain_capped_per_year() {
+        let mut st = world(3, 20);
+        let r = plain_ruler(&mut st);
+        st.year += 1;
+        st.tyrant_act(r, ACT_FORCED_LOAN, "the forced loans");
+        st.tyrant_act(r, ACT_CROWN_LAW, "raising the crown over the great");
+        assert_eq!(st.chars[r].tyranny, 32.0);
+        st.tyrant_act(r, ACT_FORCED_LOAN, "the forced loans");
+        assert_eq!(st.chars[r].tyranny, 40.0, "the third act is cut to the cap");
+        st.add_tyranny(r, 8.0, "the purges");
+        assert_eq!(st.chars[r].tyranny, 40.0, "old acts count against the cap too");
+        st.add_tyranny(r, -5.0, "");
+        assert_eq!(st.chars[r].tyranny, 35.0);
+        st.year += 1;
+        st.tyrant_act(r, ACT_SURTAX, "the new taxes");
+        assert_eq!(st.chars[r].tyranny, 40.0, "a new year, a new ledger");
+        // risings: 8 and 8, then nothing more that year, while other acts still fit under 40
+        st.year += 1;
+        st.chars[r].tyranny = 0.0;
+        for _ in 0..3 { st.rising_crushed(r); }
+        assert_eq!(st.chars[r].tyranny, 16.0);
+        st.tyrant_act(r, ACT_FORCED_LOAN, "the forced loans");
+        assert_eq!(st.chars[r].tyranny, 36.0);
+        st.rising_crushed(r);
+        assert_eq!(st.chars[r].tyranny, 36.0);
+        // the ledger is the person's own: another ruler's acts are not counted against them
+        st.year += 1;
+        let o = (0..st.realms.len()).filter(|&k| st.active(k)).map(|k| st.realms[k].ruler).find(|&o| o != r && st.chars[o].alive).expect("a second ruler");
+        set_temper(&mut st, o, false, false);
+        st.chars[o].tyranny = 0.0;
+        st.tyrant_act(r, ACT_FORCED_LOAN, "the forced loans");
+        st.tyrant_act(r, ACT_FORCED_LOAN, "the forced loans");
+        st.tyrant_act(o, ACT_FORCED_LOAN, "the forced loans");
+        assert_eq!(st.chars[o].tyranny, 20.0);
+    }
+
+    /// Crossing 60 is told once, with the act that did it.
+    #[test]
+    fn acts_cross_sixty_and_announce_once() {
+        let mut st = world(4, 20);
+        let r = plain_ruler(&mut st);
+        st.chars[r].tyranny = 45.0;
+        st.year += 1;
+        let n0 = st.log.len();
+        st.tyrant_act(r, ACT_FORCED_LOAN, "the forced loans");
+        st.tyrant_act(r, ACT_SURTAX, "the new taxes");
+        let told: Vec<&str> = st.log[n0..].iter().map(|e| e.2.as_str()).filter(|t| t.contains("is called a tyrant now")).collect();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("after the forced loans"), "{}", told[0]);
+    }
+
+    /// The yearly step keeps 99% (was 98.5%), and temperament alone, with no act, does not make a tyrant: a cruel and
+    /// paranoid ruler stays under 25 after thirty years.
+    #[test]
+    fn decay_and_drip_alone() {
+        assert_eq!(TYR_DECAY, 0.99);
+        assert_eq!(yearly_tyranny(50.0, 0.0), 49.5);
+        assert_eq!(yearly_tyranny(0.0, -0.4), 0.0);
+        let mut t = 0.0;
+        for _ in 0..30 { t = yearly_tyranny(t, 0.5 + 0.3); }
+        assert!(t < 25.0 && t > 20.0, "{t}");
+        // in the world: rulers of no temper at 5 are at 4.95 a year on, unless a rising was put down (+3)
+        let mut st = world(5, 20);
+        let rulers: Vec<usize> = (0..st.realms.len()).filter(|&k| st.active(k)).map(|k| st.realms[k].ruler).collect();
+        for &r in &rulers { set_temper(&mut st, r, false, false); st.chars[r].tyranny = 5.0; st.chars[r].legitimacy = Some(70.0); }
+        st.govern_year();
+        let after: Vec<f64> = rulers.iter().filter(|&&r| st.chars[r].alive).map(|&r| st.chars[r].tyranny).collect();
+        assert!(after.iter().filter(|&&t| t == 5.0 * 0.99).count() >= after.len() / 2, "{after:?}");
+        assert!(after.iter().all(|&t| t == 5.0 * 0.99 || t == 5.0 * 0.99 + 3.0), "{after:?}");
+    }
+
+    /// Fear saturates: a crown is no more dreaded at 90 than at 40.
+    #[test]
+    fn dread_saturates_at_forty() {
+        let mut st = world(6, 20);
+        let r = plain_ruler(&mut st);
+        st.chars[r].tyranny = 20.0;
+        let d20 = st.dread(r);
+        st.chars[r].tyranny = 40.0;
+        let d40 = st.dread(r);
+        st.chars[r].tyranny = 90.0;
+        assert_eq!(d40 - d20, 12.0);
+        assert_eq!(st.dread(r), d40);
     }
 }
