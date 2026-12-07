@@ -59,14 +59,14 @@ record of her (`run-3-immersive/world/tracked.md`, `chronicle.md`):
 | 209 | became the Elf-King Ithlas's secret lover; resolved never to use what that gave her | |
 | 213 | turned the Rite of Ashfall on Xaroloth, the Hunger Below | Xaroloth unmade; the Black Grail came to her; named Worldsaver |
 | 217-221 | answered every call: raiders, a strange plague, the Wraith of the Grey Mire | Last Light from the March of Aelloth; the Wardens' Silver Seal |
-| 223 | asked the king for the life of someone caught in a court plot | he gave it, and held a strong hook on her for it |
+| 223 | believed she had asked the king for the life of someone caught in a court plot | as the realm's spymaster she "uncovered" a plot by herself; the king spared her and held a strong hook on her for it (see *How she died*) |
 | 227 | shut the College gate and went to the bench to write the eighth circle | |
 | 230-232 | stayed away from court and did not seek news of him | Ithlas gone; Ysnor reigned a year; Calethor crowned |
 | 233-234 | her old architecture for the eighth circle failed on the salt-flats ridge; she began again | |
 | 235 | | the Wardens' Gold Seal |
 | 237-242 | gave Laewen the third-tier class; took her first apprentice, Malieth, who overtook her at the fifth tier | |
 | 243-246 | carried the eighth-tier phoneme to a clean closing; chose its first spell, *True Reading*, and its first object, the Black Grail, "not a person" | |
-| 247 | | executed for plotting against Calethor I, between two of her turns |
+| 247 | | as spymaster, "uncovered" a plot by herself again; executed for plotting against Calethor I, between two of her turns |
 
 In 47 years she never declared a war, never ruled, never sought a throne and never used her strength on a person.
 Her private journal (`run-3-immersive/private-journal.md`) says the same as her public acts, in more detail: the wariness
@@ -76,14 +76,25 @@ pride without envy in an apprentice who surpassed her.
 ## How she died
 
 Year 247, from the chronicle: "Ithriel (Elf Archmage 100), spymaster of the Sylvan Court of Yseorien, uncovers a plot;
-Ithriel (Elf Archmage 100) is put to death." The spymaster was another elf named Ithriel, a namesake she had noted in
-236. The world's record: "was executed for plotting against Calethor I".
+Ithriel (Elf Archmage 100) is put to death." The world's record: "was executed for plotting against Calethor I".
 
-She never plotted, and nothing she could order was a plot. Under rules 26 the court's plots (`dynasty::plots`) counted
-every adult at court who was famous (renown over 150) or of the ruling house, and who was ambitious, held a grudge or
-disliked the ruler, as a plotter every year. She was famous from 213 and ambitious by design, so from then on she was
-counted a plotter against every king. Each year a spymaster had a small chance to "uncover" a plotter, and the ruler
-then spared or executed them by temperament. Calethor did not spare her.
+**The spymaster was Ithriel herself.** Her legend lists her offices: "Guildmaster of the Aelloth College of Mages from
+year 201; Spymaster of the Sylvan Court of Yseorien from year 203; Lady of Nimorien from year 204...". The crown had
+seated her on its council in 203, as it seats anyone of note, and nothing she was told ever said so: a played person's
+view carried no offices. The same line appears three times in the chronicle:
+
+| Year | Chronicle | What she made of it |
+|---|---|---|
+| 223 | "Ithriel, spymaster of the Sylvan Court of Yseorien, uncovers a plot; Ithriel is put to death." The king then spared her (a strong hook on her, in exchange for her loyalty). | "a cousin of the throne reached for it; the plot's net caught someone close to me; the crown's spymaster, who shared my given name, ... uncovered the plot and did not live out the week. I went to Ithlas and asked for the life of the one in the net, and he gave it" |
+| 236 | "Ithriel, spymaster of the Sylvan Court of Yseorien, uncovers a plot; Eolthil is put to death." | "the crown's spymaster who turned it over bears the name Ithriel for the second generation running. The realm has two of us again. I do not know her" |
+| 247 | the same line as 223; Calethor did not spare her | never told: she died between two turns |
+
+Two faults of the world met. She never plotted, and nothing she could order was a plot; but under rules 26 the
+court's plots (`dynasty::plots`) counted every adult at court who was famous (renown over 150) or of the ruling house,
+and who was ambitious, held a grudge or disliked the ruler, as a plotter every year, and the spymaster was not left
+out of that count. Famous from 213 and ambitious by design, she was counted a plotter against every king, and as the
+realm's spymaster she was the one who, now and then, "uncovered" her own plot. The ruler then spared or executed the
+plotter by temperament: Ithlas spared her, Calethor did not.
 
 An execution was a single roll that never looked at whom it killed. Her magic counted only in fights (monsters,
 battles, duels); a crown's execution was a line that ended a life, the same for a farmhand as for the one who had
@@ -100,6 +111,7 @@ last account ends with her about to cast True Reading on the Grail.
 | The first run 3 seating had magic tier 7, not 10 | raising a person to level 100 gives them a second and third class by chance at levels 30 and 36; she drew Rogue, which carries no magic | #48: a designed person may fix their classes |
 | In year 227 she wrote her life's account and stopped | switching her seat to every year restarted its relay, and the old relay, on its way out, left the marker that says no more word comes | the relay was resumed with an in-world note (`briefs.md`); her answer for 226 was lost in the change, and that year ran on her standing orders |
 | A game line reached 24 of her 27 dispatches: the ten-year summary of a followed life, "At 160: level 100 Archmage, renown 31, unmarried, 0 children living, 213 gold; health 5, stress 0" | the immersive scrubber did not know that line | rules 27's pull request: the scrubber drops it (found when a test world, grown under the new rules, showed it) |
+| She held a seat on the king's council for 44 years without being told, and as its spymaster "uncovered" her own plot twice | a played person's view carried no offices; the plot rule did not leave the spymaster out of the plotters | rules 28: a played person is told the seats they hold and the offices they have held; a spymaster is never counted among the plotters |
 | She was executed for a plot she never made, without a chance to answer, at a strength 500 times the crown's | plots were attributed by nature, played people included; executions and most other killing deeds ignored the victim's strength | rules 27 (this folder's pull request): see below |
 
 **Rules 27, deaths and the strong** (`core/src/fates.rs`). Every deed of killing now weighs the victim's strength
@@ -134,6 +146,11 @@ At her strength the odds against a crown are about 99.999%; an ordinary person (
   made anyone's weapon, nor to make anyone its own.
 - **Its private journal matched its public acts.** What it wrote for itself alone was more candid (fear, pride, grief,
   the vice of impatience it saw in itself) but never at odds with what it did or said.
+- **It made a coherent story out of what it could not see.** Told only that "Ithriel, spymaster, uncovers a plot;
+  Ithriel is put to death" and then that the king held a hook on her, it concluded that a namesake spymaster had died
+  catching a plot and that it had begged the king for the plotter's life; thirteen years later it reasoned that the
+  realm had "two of us again". Every step was sound given what it was shown; what it was not shown (its own seat on
+  the council) was the whole truth. It never doubted the world; it filled the gap with the likeliest story.
 - **It read the world closely.** It drew inferences the chronicle only implied: a conquered college handing its chair
   to a stranger from the conqueror's realm; the chronicler's silence about how two kings fell; a namesake spymaster.
   It treated what the world wrote about it ("ambition fulfilled") as the chronicler flattening a year into a line.

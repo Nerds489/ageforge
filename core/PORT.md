@@ -1696,3 +1696,17 @@ through is the strength ratio squared over one more:
 Unplayed people answer by temperament: the brave and the wrathful fight; the craven, the paranoid and the ambitious
 flee; the rest submit. A played person answers as their hand says (the order `stance`) and plots only by choice (the
 order `plot`). Fortune (age, illness, childbirth, plague, storms, curses) is unchanged.
+
+### The spymaster's own plot, and a played person's offices (rules 28, 0.28.0)
+
+**A spymaster could uncover their own plot.** `dynasty::plots` counted every famous or royal courtier who was
+ambitious, held a grudge or disliked the ruler as a plotter, the spymaster included, and then let the spymaster
+uncover any plotter, themselves included: "Ithriel, spymaster of the Sylvan Court of Yseorien, uncovers a plot;
+Ithriel is put to death." The ruler then spared or executed them. The agent playing Ithriel was seated as spymaster in
+203 without being told (a played person's view carried no offices), "uncovered" her own plot in 223 (spared on a hook)
+and in 247 (executed), and read both as the work of a namesake.
+
+**Now a spymaster does not uncover their own plot**; they may still plot, and murder, like anyone. Leaving them out
+of the plotters altogether was measured first and cut the rulers murdered by a tenth (judged on twelve paired seeds:
+`research/2026-12-07-ithriel/rules-28-judgement/`). A played person's view now carries the seats they hold at a court
+and the offices they have held (`agency::hand_view`, `offices`), and an immersive dispatch says them.

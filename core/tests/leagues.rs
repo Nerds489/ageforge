@@ -40,7 +40,9 @@ fn sound(st: &State) {
 /// Whether a league rises on a seed's small world, and when, turns on the world's whole history, which every change of
 /// the rules moves (seed 2 raised and ended leagues under rules 14 and none by year 360 once comforts came), so the
 /// tests take the first of these seeds whose world does, and hold the bounds in every year of every world they grow.
-const SEEDS: [u64; 8] = [2, 1, 3, 4, 5, 6, 7, 8];
+// (rules 28: none of the first eight raised two leagues and ended one in 400 years, though leagues were no rarer
+// across twelve full-size worlds; the search goes on to sixteen)
+const SEEDS: [u64; 16] = [2, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
 #[test]
 fn leagues_are_one_a_sea_and_the_list_stays_bounded() {

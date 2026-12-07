@@ -16,7 +16,7 @@ fn held(st: &State) -> HashSet<usize> {
     h
 }
 
-/// `Realm.made` is the metals a realm's smiths forged, by index into the metals table (0 to 6), not items. Before 0.27.1
+/// `Realm.made` is the metals a realm's smiths forged, by index into the metals table (0 to 6), not items. Before 0.28.1
 /// the forgetting read it as item ids, so the world's first seven things were kept forever whenever a realm
 /// had forged those metals. Here every realm has just forged every metal, and the world forgets with a 40-year window:
 /// every thing older than the window that nothing holds is gone, the first seven among them.

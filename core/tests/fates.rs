@@ -34,11 +34,15 @@ fn the_strong_come_through_and_the_weak_do_not() {
     let c = archmage(&mut st, k);
     let force = st.crown_force(k);
     assert!(st.cr(&st.chars[c], true) > 50.0 * force, "the archmage is not far above a crown's force");
-    // she fights: in two hundred comings she is never taken
+    // she fights: at fifty times the force or more the odds are 2,500 to 1 or better, and in two hundred comings she is
+    // taken at most once or twice
+    assert!(odds(st.cr(&st.chars[c], true), force) > 0.9995);
     st.order_act("stance", &args(json!({"c": c, "stance": "fight"}))).unwrap();
-    for _ in 0..200 { assert_eq!(st.come_for(c, k, false), Fate::FoughtFree, "the archmage was taken"); }
-    // nor does a blow in the dark land
-    for _ in 0..200 { assert!(st.attempt_on(c, 600.0, ""), "an assassin's blow landed on the archmage"); }
+    let taken = (0..200).filter(|_| st.come_for(c, k, false) == Fate::Dies).count();
+    assert!(taken <= 2, "the archmage was taken {taken} times in 200");
+    // a blow in the dark from a strong assassin (600, twelve times that with surprise) lands about one time in 300
+    let landed = (0..200).filter(|_| !st.attempt_on(c, 600.0, "")).count();
+    assert!(landed <= 4, "an assassin's blow landed on the archmage {landed} times in 200");
     assert!(st.peril(c, 0.5) < 1e-4, "the archmage falls in battle too easily");
     // an ordinary grown person of the realm, who submits by nature or not, is nearly always taken
     let y = st.year;
@@ -95,4 +99,32 @@ fn the_odds_are_the_strength_ratio() {
     assert!((odds(500.0, 500.0) - 0.5).abs() < 1e-12);
     assert!(odds(50.0, 500.0) < 0.011);
     assert!(odds(50_000.0, 500.0) > 0.9999);
+}
+
+/// A spymaster does not uncover their own plot: until rules 28 a famous, ambitious spymaster could (Ithriel did, twice:
+/// spared in 223, executed in 247). They may still plot, and murder, like anyone.
+#[test]
+fn no_spymaster_uncovers_their_own_plot() {
+    for seed in 1..=3u64 {
+        let st = world(seed, 200);
+        for (y, _, t) in &st.log {
+            if let Some((spy, rest)) = t.split_once(", spymaster of ") {
+                if let Some((_, by)) = rest.split_once("uncovers a plot by ") {
+                    assert_ne!(by.trim_end_matches('.'), spy, "year {y} of seed {seed}: {t}");
+                }
+            }
+        }
+    }
+}
+
+/// A played person is told the seats they hold at a court.
+#[test]
+fn a_played_person_is_told_their_council_seat() {
+    let mut st = world(9, 60);
+    let k = a_realm(&st);
+    let c = archmage(&mut st, k);
+    st.realms[k].council[2] = c;
+    let v = st.hand_view(c);
+    let now: Vec<&str> = v["offices"]["now"].as_array().unwrap().iter().filter_map(|x| x.as_str()).collect();
+    assert_eq!(now, vec![format!("spymaster of {}", st.realms[k].name).as_str()]);
 }

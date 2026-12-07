@@ -1,0 +1,134 @@
+# Tracked characters
+
+## Ithriel Worldsaver (died 247)
+
+- **50** [lives] Came out of the deep forest in the two hundredth year, older than the oldest court of Yseorien, already the master of the tenth circle of magic.
+- **200** [god] The gods turn their eyes on them, aged 150.
+- **200** [lives] From now on, Ithriel makes their choices.
+- **200** [lives] Sets their heart on knowledge, to understand how the world works.
+- **200** [thoughts] In the two hundredth year I came out of the deep forest into Yseorien. Starfall Lance and Time's Stillness were born in the same breath; neither had a name before me. I own no coin and no title. I will walk the hero's road, and turn my craft against the wicked, until I know this realm well enough to
+- **201** [lives] Ambition fulfilled: They have learned what they set out to learn.
+- **201** [thoughts] 201. Saeloth brought in alive, wolves of Ysevanna dispersed. The Aelloth College named me Guildmaster after Laewen stepped down; I did not seek the chair and did not refuse it. A college in the city the king's host took by siege, now led by an elf from the forest - this realm rhymes in strange ways.
+- **206** [thoughts] 206. Aerlas taken - he fled into the salt-marsh and I walked him out dry. The Hollow Road is sworn: Finandil who knows the forest tracks, Laewen who was Guildmaster and still knows the libraries better than I do, and myself. We will hunt as three. The crown made me Lady of Nimorien two years back; I
+- **210** [lives] At 160: level 100 Archmage, renown 31, unmarried, 0 children living, 213 gold; health 5, stress 0.
+- **211** [thoughts] 211. The Hollow Road still rides. I scribed Starfall Lance into ash from a drake we put down near the Thathas border - a sixth-tier scroll on monster-ash, the first I have ever made. Laewen read the inks with me. The king grants me holdings I never asked for and I keep not visiting them. Three now: 
+- **213** [heroes] Comes to bear the Black Grail (Worldforged).
+- **216** [thoughts] 216. The name they put on me - Worldsaver - is too large for the deed, and too small for what it actually was. Xaroloth, the Hunger Below, rose up through the ice of the Thathas marches in the spring of 213 and ate a village and most of a river before I reached it. We rode on horse three nights and 
+- **220** [heroes] Comes to bear Last Light (Relic).
+- **220** [monsters] Slays the Wraith of the Grey Mire.
+- **220** [lives] At 170: level 100 Archmage, renown 1126, unmarried, 0 children living, 196 gold; health 6, stress 0.
+- **221** [thoughts] 221. The Grey Mire wraith is ended - a shade older than the march's charter, which had taken to drowning drovers along the salt-road. Last Light came to my hand after; the March gave it, not the crown, which I noted and kept noting. The Wardens raised me to the Silver Seal. Three decades ago I had n
+- **227** [monsters] Slays the trolls of the Hollow Weald.
+- **227** [thoughts] 227. Trolls of the Hollow Weald put down - a nest, not a horde, and the whole affair took eight days. Fourteen gold. The road quiet otherwise. I have told myself for fifteen years that the eighth tier was one winter away, and for fifteen years I have taken the next bounty instead. I am ending that. 
+- **228** [thoughts] 228. A quiet year, by my own choice. The College shutters were closed to callers from the first frost onward. Finandil and Laewen kept their word: three letters they turned at the gate, two villagers they heard out and set up with other hands, one courtier they sent back to court with a civil nothin
+- **229** [thoughts] 229. A fourth-tier scroll scribed on wyrm-hide - small craft work for a steady hand, the sort the College apprentices do, which I have made a point of still doing because the fingers forget what the head knows. The long room's mordants are now at the fourth, which is the drake's blood-salt. The latt
+- **230** [lives] At 180: level 100 Archmage, renown 1169, unmarried, 0 children living, 162 gold; health 6, stress 35.
+- **230** [thoughts] 230. Ysnor I of the Line of Elaandor was crowned this spring, chosen by the great of the realm. I did not go to the crowning and I was not summoned to it. The College offered no banner and I sent none. Thirty years ago I came out of the forest into Ithlas's realm; this is the first spring of a realm
+- **231** [thoughts] 231. No word from Ysnor's court and none sent. The Hollow Road rode without me again - a nest of boggarts in the lower Weald, Finandil led. I remain at the bench. Four counts through the eighth-tier phoneme now; the fifth is where the lattice went last year, and this year I set the lattice different
+- **232** [thoughts] 232. The crown has passed again - Calethor sits where Ysnor sat only a year. Two kings in three years is not a thing a realm does without a reason, and the reason has not reached the College shutters. I am in middling health; the body-reader was kinder a year back. I keep at the bench, because the s
+- **233** [thoughts] 233. Still at the bench. The weather this spring has been wrong for the ridge - low mist clinging to the salt-flats into the sixth month, the air not clean enough to take a discharge of that size - and I have not pushed against a weather I was taught never to push against. The attempt stands for the
+- **234** [thoughts] 234. The attempt was made on the ridge above the salt-flats in the seventh month of 233 and the phoneme did not set. The lattice held for a count of six and then unmade itself in a way I did not expect and cannot yet read, leaving a circle of baked salt forty paces across and a copper taste in my mo
+- **235** [thoughts] 235. The Wardens' Hall raised me to the Gold Seal this spring. I did not deserve it this year and I think the Hall knows that; a seal of this rank is usually given for the deed in front of it, and I have no deed in front of me but seven winters of bench-work and one baked circle on the salt-flats. I
+- **236** [thoughts] 236. News out of court: a new plot caught, a man called Eolthil put to death, the crown's spymaster who turned it over bears the name Ithriel for the second generation running. The realm has two of us again. I do not know her and I think it is better for both of us that it stay that way. At the benc
+- **237** [thoughts] 237. Ten years at the bench. The chronicle has nothing of me this year, which is its own kind of mercy. The new architecture carries a small eighth-tier phoneme for a count of two now, which is less than the old architecture carried on its last attempt and better than any first test I have ever had 
+- **238** [thoughts] 238. A still year. Laewen took the third-tier class and taught it better than I ever did; I sat the back of the room twice and learned things about my own craft I had not noticed in a century. At the bench the lattice now carries the eighth-tier phoneme through count three, cleanly, which is new.
+- **239** [thoughts] 239. A second quiet year. Midsummer brought count four through the phoneme without a tremor. I rested the long room through autumn and did not force a fifth before the frost. Laewen taught the third-tier again and the cohort is stronger than last year's.
+- **240** [lives] At 190: level 100 Archmage, renown 1213, unmarried, 0 children living, 44 gold; health 6, stress 0.
+- **240** [thoughts] 240. One hundred and ninety. The chronicle's ten-year count: forty-four gold, no stress, no injuries, no deeds. I would not have believed this life was waiting for me when I came out of the forest.
+- **241** [thoughts] 241. The midsummer decision on the purse: I will not put a holding down and I will not call the Hollow Road back for a bounty. The College's quartermaster and I have gone through the long room's reagent list and halved what was not strictly for the eighth-tier work. Malieth will share the second ben
+- **242** [thoughts] 242. Nothing new in the chronicle; nothing new at the bench. Malieth sat for the fifth-tier examination and passed it with the cleanest reading the College has had in two decades. I did not teach her the trick that marked her paper; she had it already.
+- **243** [thoughts] 243. Count five, tested at the second new moon of autumn in the long room. The lattice carried the phoneme to five, held, and then did not unmake at all - it simply closed, the way a fourth-tier working closes when the caster has finished speaking. I do not know yet whether that was a setting or a f
+- **244** [thoughts] 244. Count six, tested in the spring. The lattice carried the phoneme to six and closed as it had closed at five - quietly, no copper, no baked floor. Malieth watched and we traded the same silence we traded in the autumn. The long room is not yet sure what we have.
+- **245** [thoughts] 245. I have not attempted a casting from the set this year; I have spent the year thinking about what the first casting should be. A spell at this tier is not a stone one throws - it is a stone one teaches the river to carry.
+- **246** [thoughts] 246. The year went to the shape of the casting. I am narrowing it to something small enough that its reading is safe: a reading of a thing, not a person; of a working, not a will. The first eighth-tier should test the set without opening the door I am wary of.
+- **247** [lives] Dies, aged 197: was executed for plotting against Calethor I.
+
+## Vaelith Trollbane (died 395)
+
+- **186** [lives] Raised among the old blood of Yseorien, apprenticed young, and twice turned away from the Aelloth College while Ithriel Worldsaver kept its chair.
+- **236** [lives] Came of age with their heart set on knowledge, to understand how the world works.
+- **326** [god] The gods turn their eyes on them, aged 140.
+- **326** [lives] From now on, Vaelith makes their choices.
+- **326** [thoughts] 326. I am past the eighth circle at last. Ninefold Ruin set on the first clean attempt - the architecture Ithriel left in her published papers was almost right, almost. Where she braced, I let the lattice bend; where she spoke, I sang. The College shutters that closed against me twice did not keep t
+- **327** [monsters] Slays the trolls of the Black Downs.
+- **327** [lives] Ambition fulfilled: They have learned what they set out to learn.
+- **327** [thoughts] 327. The chair at Aelloth has been given to me, after Ithlas laid it down. The chair I was turned from twice. I have accepted it in the same quiet way I was taught the chair was accepted a hundred and thirty years ago. The library is open to me. Trolls of the Black Downs put down in the spring with 
+- **328** [thoughts] 328. The Elf-Empress has set me Steward of the High Court. I take the seat as I took the chair at Aelloth, which is to say with no face at all. The council will have the letters a Steward must write and the ledgers a Steward must read. The library at Aelloth is still my own long room when the letter
+- **329** [thoughts] 329. A quiet year. The Steward's work is letters; the Guildmaster's is the long room. I keep both.
+- **330** [thoughts] 330. Still at the bench. Count two on the ninth-tier phoneme; the lattice bends where I expected it to break.
+- **331** [thoughts] 331. Count three on the ninth. The long room is quiet.
+- **332** [thoughts] 332. Count four on the ninth. Steady.
+- **333** [monsters] Slays the trolls of the Grey Crags.
+- **333** [thoughts] 333. Spymaster. I did not seek it; I will not refuse it. The Grey Crags trolls put down with the Spears. Count five on the ninth, very nearly.
+- **334** [thoughts] 334. Count five set on the ninth in autumn. The lattice did not unmake; it folded.
+- **335** [thoughts] 335. Lady of Thathas. The holding has a steward and does not want me. I write to its steward confirming him.
+- **336** [lives] At 150: level 52 Archmage, renown 49, unmarried, 0 children living, 99 gold; health 6, stress 0.
+- **336** [thoughts] 336. 150. Count six on the ninth attempted; held through the test, then closed as the eighth closed at six - quietly.
+- **337** [thoughts] 337. Wealthy on paper; the bench does not notice. A year spent reading what I have, not setting what I can.
+- **338** [thoughts] 338. Ilivanna added to the ledger. Confirming its steward, as the last.
+- **339** [thoughts] 339. Silver Seal from the Wardens, for the trolls. 'Trollbane' from the villages. A name that will not frighten anyone. I take the Seal quietly.
+- **340** [thoughts] 340. Reagent year. Mordants laid.
+- **341** [thoughts] 341. The ninth-tier casting set at the autumn equinox. The reading is of a reading - a spell looking at the Rite of Ashfall's working. The chronicle will call it what it will.
+- **342** [thoughts] 342. War again over Aelloth. The Steward's seat I kept and the Spymaster's seat I wear - the war wants both.
+- **343** [thoughts] 343. Known across the realm now, says the roadhouse talk. I keep at the bench.
+- **344** [thoughts] 344. Gold Seal from the Wardens. I did not earn it this year; some seal-giver thinks I will. I will not disappoint.
+- **345** [thoughts] 345. An eighth-tier scroll scribed on horn - the first I have put to permanent matter. Apprentices will train on its reading one day.
+- **346** [lives] At 160: level 52 Archmage, renown 164, unmarried, 0 children living, 90 gold; health 6, stress 0.
+- **346** [thoughts] 346. 160 years. The second ninth-tier casting attempted and set. A reading-of-a-place. The ground near Celathil.
+- **347** [thoughts] 347. Twenty years as Guildmaster. The College is quieter and better-stocked than I found it.
+- **348** [thoughts] 348. A quiet year.
+- **349** [thoughts] 349. Galnor, who serves on the council as treasurer, and I have shared enough letters over enough years to call ourselves friends. A second war is declared by Ysevanna. The realm has too much iron and not enough roads.
+- **350** [thoughts] 350. Star Seal. The Wardens make a new seal and give it to me. I thank them and I keep at the bench.
+- **351** [thoughts] 351. The bench the year through.
+- **352** [thoughts] 352. Ysevanna fell. The Empress paid the Ashen in cattle. Both of these are on Galnor's ledger.
+- **353** [thoughts] 353. Chapter nine of the book finished and cut back. Thinriel sat for her sixth-tier examination and passed it with a reading the panel had not seen before.
+- **354** [thoughts] 354. Ysevanna has paid out. The timber-war is over. One war the less. The empire holds steady.
+- **355** [thoughts] 355. Iththil of the High Guard and I have come into friendship over a letter that was handed to me in the wrong month.
+- **356** [lives] At 170: level 52 Archmage, renown 263, unmarried, 0 children living, 115 gold; health 6, stress 0.
+- **356** [thoughts] 356. The counter-rite is laid in the long room, in the architecture of a working that watches but does not reach.
+- **357** [thoughts] 357. The book is at fifteen chapters. The counter-rite holds its first full watch.
+- **358** [thoughts] 358. A second eighth-tier scroll scribed - this one of Ninefold Ruin, the first in permanent matter. The horn is a yrch-stag's from the eastern march.
+- **359** [thoughts] 359. Melloth added. Three holdings now; I have visited none.
+- **360** [thoughts] 360. Aelvanna declares war in vengeance - a spouse-killing, by their claim. The road to Nimorien is cut. The chair reads and keeps at the bench.
+- **361** [thoughts] 361. The book's working-manuscript is twenty chapters. Thinriel has drafted the appendix on seventh-tier reading-casts; it is the right shape.
+- **362** [thoughts] 362. Aelvanna's vengeance-war is paid out. Nimorien is safe. The chair reads.
+- **363** [thoughts] 363. A quiet year. The book at twenty-four chapters.
+- **364** [thoughts] 364. The long room holds a fourth ninth-tier working: a reading of the lattice's own setting. I have cast nothing in the chronicle's hearing this year.
+- **365** [thoughts] 365. A quiet year.
+- **366** [lives] At 180: level 52 Archmage, renown 357, unmarried, 0 children living, 109 gold; health 6, stress 0.
+- **366** [thoughts] 366. 180. The book is at twenty-seven chapters. The second book has its first page.
+- **367** [culture] Finishes The Slumber of Yggazzur, the Worm That Waits in Stone, a carving.
+- **367** [thoughts] 367. The carving is finished - The Slumber of Yggazzur. I spent three winters on the stone. A third eighth-tier scroll scribed. The chronicle calls me famous.
+- **368** [thoughts] 368. Quiet. The first book at thirty chapters, nearly done.
+- **369** [monsters] Slays Thezimar, a demon of the sixth tier.
+- **369** [thoughts] 369. Thezimar, a sixth-tier demon, unmade in a cliffside working. The Laughing Spears held the mouth of the vale while I set the lattice. Ninety-two gold.
+- **370** [thoughts] 370. The first book is done. Working title retired; the title is now Of the Nine Circles. Thirty-two chapters, a prelude, two appendices. Not yet released.
+- **371** [thoughts] 371. The Empress and I. Forty-three years of letters and ledgers, and the title 'friend' at the last. She has read the first book. She said only: 'Hold it until my son is a year on the throne.' I said I would.
+- **372** [thoughts] 372. The Empress has returned me to the Steward's chair; the Spymaster's seat she gave to Thenril, a cousin of her own. A friend's gift. I take it as given and keep at the bench.
+- **373** [thoughts] 373. The Empress sleeps often now. Thenril has settled into the Spymaster's chair without trouble. I write.
+- **374** [thoughts] 374. The second book at eleven chapters. The seam at Celathil is unchanged.
+- **375** [thoughts] 375. A quiet year. The second book is at fifteen chapters.
+- **376** [lives] At 190: level 52 Archmage, renown 557, unmarried, 0 children living, 191 gold; health 6, stress 0.
+- **376** [thoughts] 376. The Empress rallies; the court whisper of winter was premature. The book stays sealed as I promised.
+- **377** [thoughts] 377. Ysandil again. The vengeance that was paid out comes back for a second mortgage.
+- **378** [thoughts] 378. A quiet year. Of the Great Workings at twenty chapters.
+- **379** [thoughts] 379. Quiet.
+- **380** [thoughts] 380. Fourth eighth-tier scroll scribed. The war with Aelvanna is paid out again.
+- **381** [thoughts] 381. Fifth eighth-tier scroll. Of the Great Workings is done - twenty-six chapters, appendix on Ithriel. It too is sealed with the first.
+- **382** [thoughts] 382. Harbury now, for silver. Human arms over Iliion. Of the Great Workings is sealed and moved to the strongroom.
+- **383** [thoughts] 383. The Spymaster's chair again. The war requires it, says Thenril, who has volunteered for the host himself. I take it.
+- **384** [culture] Finishes Of the Essences of Things of Vaelith, a philosophy.
+- **384** [thoughts] 384. Of the Essences of Things is published. The Reagent-Kinship work I began under the title has outgrown the title; it has become a philosophy, which is what the reagents were always teaching me. Sillind taken for the Empress.
+- **385** [thoughts] 385. Quiet.
+- **386** [lives] At 200: level 52 Archmage, renown 627, unmarried, 0 children living, 212 gold; health 6, stress 0.
+- **386** [thoughts] 386. Sun Seal, the second the Wardens have made for me. Two hundred years. I thank the Hall quietly and keep at the bench.
+- **387** [thoughts] 387. Sixth eighth-tier scroll. The long room is taking on a soft shimmer at corners; apprentices have begun to notice. I will relocate my work to the smaller cell under the east tower before another year.
+- **388** [thoughts] 388. Moved to the east-tower cell. The long room is being re-benched by the apprentices.
+- **389** [thoughts] 389. The sixth ninth-tier working set at the second new moon of autumn - a reading of the tenth tier's shape at a great distance. The shape exists.
+- **390** [thoughts] 390. A quiet year.
+- **391** [thoughts] 391. Quiet.
+- **392** [thoughts] 392. Seventh eighth-tier scroll. The year quiet otherwise.
+- **393** [thoughts] 393. The seam reading stable. Thinriel passes the eighth-tier examination - a reading-cast, not a casting; she has not put down an eighth yet. The examination panel accepts it.
+- **394** [thoughts] 394. A quiet year. The book stays sealed.
+- **395** [lives] Dies, aged 209: died of illness.
+

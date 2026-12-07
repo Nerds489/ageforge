@@ -488,7 +488,9 @@ impl State {
                 self.kill_by(r, "was murdered".into(), true, p);
                 return;
             }
-            if spy != NONE && self.rng.random() < 0.002 * self.chars[spy].attr(3, y) {
+            // a spymaster may plot like anyone, but does not uncover their own plot (until rules 28 one could, and was
+            // then put to death for it, or spared on a hook)
+            if spy != NONE && spy != p && self.rng.random() < 0.002 * self.chars[spy].attr(3, y) {
                 let text = format!("{}, spymaster of {}, uncovers a plot by {}.", self.who(spy), self.realms[k].name, self.who(p));
                 self.say("politics", text, false);
                 let rc = &self.chars[r];
