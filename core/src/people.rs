@@ -141,6 +141,8 @@ pub struct Character {
     pub tracked: bool,
     pub journal: Vec<(i64, &'static str, String)>,
     pub in_trust: Vec<usize>,
+    /// Earlier spouses, in the order they were wed (`State::wed`), each marriage ended by a death; `spouse` is the last.
+    pub former: Vec<usize>,
 }
 
 impl Character {
@@ -274,6 +276,9 @@ pub struct Town {
     pub fell: i64,
     /// The food its market bought from other towns this year and it ate, in mouths fed (`BOUGHT_MOST` of its need at most).
     pub fed: f64,
+    /// Grain its merchants hold for resale, in mouths fed for a year (rules 24, `economy.rs` `MERCHANT_CAP`): their own
+    /// store, apart from the town's granary and counted once.
+    pub merchant_grain: f64,
 }
 
 pub struct Epidemic {
@@ -328,6 +333,9 @@ pub struct Realm {
     pub great_works: Vec<String>,
     pub held: Vec<usize>,                   // every resource held
     pub supplied: u32,                      // a bit for each good its seat was supplied with last year (`trade::RealmTrade::supplied`)
+    /// The crown's granary at its seat, in mouths fed for a year (rules 24, `economy.rs` `PUBLIC_YEARS`): bought from the
+    /// seat's glut, sold to it in a dear year.
+    pub public_grain: f64,
     pub home_land: i32,
     pub known: Vec<i32>,
     pub overlord: usize,
@@ -418,7 +426,7 @@ impl Realm {
             ruler: NONE, house: NONE, regnal: vec![], reigns: vec![], place, extinct: false, growth_mult: 1.0,
             tax_now: 0.06, gold: 50.0, crown_law: 1, tolerant: true, expansionist: false, agenda: "unity",
             agenda_for: NONE, maa: vec![], army_power: 0.0, garrison_bonus: 0.0, aggr: 1.0, reform: 0.0, agreement:
-            1.0, great_works: vec![], held: vec![], supplied: 0, home_land: -1, known: vec![], overlord: NONE, vassal_limit: 0.0,
+            1.0, great_works: vec![], held: vec![], supplied: 0, public_grain: 0.0, home_land: -1, known: vec![], overlord: NONE, vassal_limit: 0.0,
             domain_limit: 0.0, over_vassals: 0.0, domain_penalty: 0.0, last_stand: false, security: 0.0, realm_tier:
             0, fear_until: 0, corrupt_seats: vec![], done: vec![], great: vec![], tax_relief: 0, regent: NONE,
             taken: 0, lost: 0, civil_wars: 0, physician: false, parent: NONE, founded_year, ended: None,
@@ -442,6 +450,16 @@ impl Realm {
 
     pub fn modv(&self, key: &str, year: i64) -> f64 {
         self.mods.iter().find(|m| m.0 == key && m.2 >= year).map(|m| m.1).unwrap_or(1.0)
+    }
+
+    /// The year until which a kind of demand waits (`ultimatum_cooldown`): a faction's kind, or since rules 26 a
+    /// "charter" (the last one granted) or a "new rule" (the last change of government).
+    pub fn cooldown(&self, kind: &str) -> i64 {
+        self.ultimatum_cooldown.iter().find(|c| c.0 == kind).map(|c| c.1).unwrap_or(0)
+    }
+
+    pub fn set_cooldown(&mut self, kind: &'static str, until: i64) {
+        match self.ultimatum_cooldown.iter_mut().find(|c| c.0 == kind) { Some(c) => c.1 = until, None => self.ultimatum_cooldown.push((kind, until)) }
     }
 }
 
@@ -774,7 +792,7 @@ impl crate::roll::Shade for Character {
             last_peace: -99, ki: 0.0, currents: vec![], sarts: vec![], srank: 0, missions: 0, pirate: false, ship: (String::new(), 0, 0), haven: 0,
             infamy: 0.0, marque: NONE, resume: vec![], guilds: vec![], guild_rank: None, extra: [0.0; 6], alive: false, died: Some(0), cause: None, home: NONE,
             gold: 0.0, origin: "", origin_story: String::new(), birthplace: NONE, ambition: "", ambition_met: None, ambition_judged: false, ambition_seen: 0, orphan: false,
-            orphaned_by: NONE, tracked: false, journal: vec![], in_trust: vec![],
+            orphaned_by: NONE, tracked: false, journal: vec![], in_trust: vec![], former: vec![],
         }
     }
 }

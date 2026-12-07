@@ -136,6 +136,11 @@ pub struct State {
     /// The coin books of the crowns that strike coin (rules 19), over the world's life: coin paid into their towns as
     /// wages and for works, coin taken in from them as taxes, and towns' debts for goods written off (`State::coin_round`).
     pub coin_books: [f64; 3],
+    /// The books of the grain stores rules 24 added, over the world's life, in mouths fed: for the merchants' stores
+    /// (`Town::merchant_grain`) and the crowns' granaries (`Realm::public_grain`), what was bought into them, sold out of
+    /// them, lost in them and dropped with a fallen town or an ended realm. Each store held before and bought is what it
+    /// holds now, sold, lost and dropped (`economy.rs` `stores_year`).
+    pub store_books: [[f64; 4]; 2],
     /// The minds' own generator (`mind`): network weights, mutation and exploration draw from it, never from `rng`.
     pub mind_rng: Pcg64,
     /// Each realm's policy this year, read from its ruling house's mind (`minds::POLICY`); zero is the old rules.
@@ -354,7 +359,7 @@ impl State {
                                labour_value: 0.0, income: 0.0, housing: None, crowded: 0.0, stock: [0.0; 3],
                                cls: [(0.0, 0.0, 0.0); 3], poverty: 0.0, econ_mood: 0.0, bld: [0; 8], relief: 0,
                                coin: None, garrison: 0.0, trade_gain: 0.0, real_income: 0.0, bullion: 0.0, burghers: 0.08,
-                               mood_p: None, mood_b: 10.0, rising: None, rallied: 0.0, immune: 0.0, sick_now: 0.0, crime: 0.1, duchy: None, faith: vec![(cu, 1.0)], lord: NONE, occupied_by: NONE, trade: 0.0, guard: 0.0, threat: 0.0, raided: None, raided_by: NONE, raided_year: -99, game: 0.0, curse_mult: 1.0, colony: false, metropole: NONE, land_value: 0.0, seat_grain: 0.0, land_food: pop , fell: 0, fed: 0.0 };
+                               mood_p: None, mood_b: 10.0, rising: None, rallied: 0.0, immune: 0.0, sick_now: 0.0, crime: 0.1, duchy: None, faith: vec![(cu, 1.0)], lord: NONE, occupied_by: NONE, trade: 0.0, guard: 0.0, threat: 0.0, raided: None, raided_by: NONE, raided_year: -99, game: 0.0, curse_mult: 1.0, colony: false, metropole: NONE, land_value: 0.0, seat_grain: 0.0, land_food: pop , fell: 0, fed: 0.0, merchant_grain: 0.0 };
         if free.is_some() { self.towns[id] = town; } else { self.towns.push(town); }
         id
     }
@@ -502,7 +507,7 @@ impl State {
             last_peace: -99, ki: 0.0, currents: vec![], sarts: vec![], srank: 0, missions: 0, pirate: false, ship: (String::new(), 0, 0), haven: 0,
             infamy: 0.0, marque: NONE, resume: vec![], guilds: vec![], guild_rank: None, extra: [0.0; 6], alive: true, died: None, cause: None, home: NONE,
             gold: 0.0, origin: "", origin_story: String::new(), birthplace: NONE, ambition: "", ambition_met: None, ambition_judged: false, ambition_seen: 0, orphan: false,
-            orphaned_by: NONE, tracked: false, journal: vec![], in_trust: vec![],
+            orphaned_by: NONE, tracked: false, journal: vec![], in_trust: vec![], former: vec![],
         };
         // a gift (arcana.maybe_gift)
         if self.rng.random() < GIFT_CHANCE[0] {
@@ -676,7 +681,7 @@ impl State {
         let leg = base + (renown / 60.0).min(15.0) + self.houses[h].prestige / 200.0;
         self.chars[cid].legitimacy = Some(leg.clamp(0.0, 100.0));
         let c = &self.chars[cid];
-        let title = if c.female { RULER_TITLE_F[c.people] } else { RULER_TITLE_M[c.people] };
+        let title = self.title_of(cid);
         // `reason` also sets the legitimacy above, so it is told word for word; only the sentence around it varies
         let (who, realm, leg) = (format!("{} {} of {}", c.name, c.regnal.as_ref().unwrap(), self.houses[h].name), self.realms[k].name.clone(), c.legitimacy.unwrap());
         let text = match crate::prose::pick(self.year, cid, k, 3) {

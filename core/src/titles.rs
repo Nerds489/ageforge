@@ -8,11 +8,16 @@ use crate::tables::*;
 const DUCHY: i32 = 24;
 const KTITLE: i32 = 72;
 const PARTITION: [f64; 4] = [0.35, 0.35, 0.35, 1.0];
+/// A duke who would join a liberty faction is this much bolder for each town the realm lost this reign, up to
+/// `LIBERTY_BOLD_TOWNS` towns (rules 26): a crown beaten abroad is feared less at home.
+const LIBERTY_BOLD_PER_TOWN: f64 = 5.0;
+const LIBERTY_BOLD_TOWNS: u32 = 5;
 
 pub fn style(people: usize, rank: &str, place: &str) -> String {
     let f = match rank {
         "empire" => ["the Empire of {}", "the High Court of {}", "the Deep Empire of {}", "the Great Horde of {}"][people],
         "kingdom" => REALM_STYLE[people],
+        "hegemony" => "the Hegemony of {}",
         _ => ["the Duchy of {}", "the Elven March of {}", "the Hold of {}", "the Warband of {}"][people],
     };
     f.replace("{}", place)
@@ -28,7 +33,48 @@ pub fn style_for(people: usize, gov: &str, rank: &str, place: &str) -> String {
     }
 }
 
+/// What the ruler of a realm is called (rules 22): the realm's government, rank and people, as `style_for` names the
+/// realm, in the ruler's own sex. The kingdom row is the old table (`RULER_TITLE_M/F`); each people keeps its own
+/// voice up to empire and down to tribe, and a style every people shares (chiefdom, hegemony, republic, see) has one
+/// title for all. Orcs use one form for both sexes, as Warchief always did.
+pub fn ruler_title(people: usize, gov: &str, rank: &str, female: bool) -> &'static str {
+    let p = people.min(3);
+    let pair: (&'static str, &'static str) = match (gov, rank) {
+        ("republic", _) => ("Consul", "Consul"),
+        ("theocracy", _) => ("Pontiff", "Pontiff"),
+        (_, "tribe") => [("Chieftain", "Chieftainess"), ("Elder", "Elder"), ("Clan-Father", "Clan-Mother"), ("Chieftain", "Chieftain")][p],
+        (_, "chiefdom") => ("Chief", "Chief"),
+        (_, "duchy") => [("Duke", "Duchess"), ("Marchlord", "Marchlady"), ("Thane", "Thane"), ("Warlord", "Warlord")][p],
+        (_, "empire") => [("Emperor", "Empress"), ("Elf-Emperor", "Elf-Empress"), ("Under-Emperor", "Under-Empress"), ("Overlord", "Overlord")][p],
+        (_, "hegemony") => ("Hegemon", "Hegemon"),
+        _ => (RULER_TITLE_M[p], RULER_TITLE_F[p]),
+    };
+    if female { pair.1 } else { pair.0 }
+}
+
+/// The title of a realm's ruler as the world names it now. Three names are given outside `style_for`, whatever the
+/// realm's government, and the title follows the name the realm carries: the dominion of the dark (`legends.rs`,
+/// its rank kept underneath), the Great Empire of a continent and the Hegemony (`war.rs`). Every other realm's
+/// ruler is styled by its rank and government.
+pub fn realm_ruler_title(realm: &crate::people::Realm, female: bool) -> &'static str {
+    let n = realm.name.as_str();
+    if n.starts_with("the Dominion of ") { return if female { "Dark Lady" } else { "Dark Lord" }; }
+    if n.starts_with("the Great Empire of ") { return ruler_title(realm.people, "", "empire", female); }
+    if n.starts_with("the Hegemony of ") { return ruler_title(realm.people, "", "hegemony", female); }
+    ruler_title(realm.people, realm.gov, realm.rank, female)
+}
+
 impl State {
+    /// How a ruler is styled: by the realm they rule (or last ruled), not by their own people. Every chronicle line
+    /// and every book names a ruler through this.
+    pub fn title_of(&self, cid: usize) -> &'static str {
+        let c = &self.chars[cid];
+        match c.ruled {
+            Some((k, _, _)) if k < self.realms.len() => realm_ruler_title(&self.realms[k], c.female),
+            _ => if c.female { RULER_TITLE_F[c.people.min(3)] } else { RULER_TITLE_M[c.people.min(3)] },
+        }
+    }
+
     pub fn capital_of(&self, k: usize) -> usize {
         let walk = || self.towns.iter().find(|t| t.alive && t.realm == k && t.capital).map(|t| t.id).unwrap_or(NONE);
         if self.realm_towns_partial { return walk(); }
@@ -106,17 +152,27 @@ impl State {
             let cap = self.capital_of(k);
             if self.realms[k].place.is_empty() { self.realms[k].place = if cap != NONE { self.towns[cap].name.clone() } else { self.realms[k].short.clone() }; }
             let old = self.realms[k].name.clone();
-            let new = style(self.realms[k].people, rank, &self.realms[k].place);
+            // a republic or a see keeps its own name whatever its rank (it was "the Kingdom of" once it held a crown)
+            let new = style_for(self.realms[k].people, self.realms[k].gov, rank, &self.realms[k].place);
             let was = self.realms[k].rank;
+            let r = self.realms[k].ruler;
+            // the ruler's title before and after, told where it changes (rules 22)
+            let fem = r != NONE && self.chars[r].female;
+            let t0 = realm_ruler_title(&self.realms[k], fem);
             self.realms[k].name = new.clone();
-            if rank == "empire" {
-                self.say("politics", format!("**An empire.** Holding {n} kingdom titles, {old} proclaims itself {new}."), false);
-            } else if was == "empire" {
-                self.say("politics", format!("{old} has lost its kingdoms; it is {new} now."), false);
-            } else if rank == "kingdom" && was == "duchy" {
-                self.say("politics", format!("{old} raises itself to a kingdom: {new}."), true);
-            }
             self.realms[k].rank = rank;
+            let t1 = realm_ruler_title(&self.realms[k], fem);
+            let styled = if r != NONE && t0 != t1 { format!(", and its {t0} is styled {t1}") } else { String::new() };
+            if rank == "empire" {
+                self.say("politics", format!("**An empire.** Holding {n} kingdom titles, {old} proclaims itself {new}{styled}."), false);
+            } else if was == "empire" {
+                self.say("politics", format!("{old} has lost its kingdoms; it is {new} now{styled}."), false);
+            } else if rank == "kingdom" && was == "duchy" {
+                self.say("politics", format!("{old} raises itself to a kingdom: {new}{styled}."), true);
+            } else if was == "kingdom" {
+                // the fall from a kingdom was not told (rules 22): its ruler's title changes with it
+                self.say("politics", format!("{old} holds no kingdom title now; it is {new}{styled}."), true);
+            }
         }
     }
 
@@ -224,13 +280,15 @@ impl State {
                 let duke = self.duchies[&dk].holder;
                 if !self.chars[duke].alive || self.chars[duke].realm != k { continue; }
                 let op = self.duke_opinion(duke, k, r, dk);
-                if self.dread(r) > self.boldness(duke) || self.chars[r].hooks.iter().any(|h| h.0 == duke) { continue; }
+                let land = self.duchies[&dk].land;
+                let key = if land != cap_land || self.chars[duke].people != self.chars[r].people { ("independence", land) }
+                          else if self.chars[r].tyranny >= 40.0 { ("liberty", -1) } else { ("claimant", -1) };
+                // defeat emboldens (rules 26): against a tyrant, each town the realm lost this reign makes a duke bolder
+                let bold = self.boldness(duke) + if key.0 == "liberty" { LIBERTY_BOLD_PER_TOWN * self.realms[k].lost.min(LIBERTY_BOLD_TOWNS) as f64 } else { 0.0 };
+                if self.dread(r) > bold || self.chars[r].hooks.iter().any(|h| h.0 == duke) { continue; }
                 let dc = &self.chars[duke];
                 let unhappy = dc.happy < -30.0;
                 if op >= 0.0 && !(op < 20.0 && (dc.has_trait("ambitious") || unhappy)) && !dc.vendettas.iter().any(|v| v.0 == r) { continue; }
-                let land = self.duchies[&dk].land;
-                let key = if land != cap_land || dc.people != self.chars[r].people { ("independence", land) }
-                          else if self.chars[r].tyranny >= 40.0 { ("liberty", -1) } else { ("claimant", -1) };
                 match groups.iter_mut().find(|g| g.0 == key) { Some(g) => g.1.push((duke, dk)), None => groups.push((key, vec![(duke, dk)])) }
             }
             self.realms[k].factions.clear();
@@ -265,9 +323,10 @@ impl State {
                 if at_war { ratio *= 1.25; }
                 if !self.realms[k].faction_since.iter().any(|f| f.0 == (kind, land)) { self.realms[k].faction_since.push(((kind, land), y)); }
                 self.realms[k].factions.push((kind, land, uniq.clone(), leader, ratio));
-                let cool = self.realms[k].ultimatum_cooldown.iter().find(|c| c.0 == kind).map(|c| c.1).unwrap_or(0);
+                // a liberty faction also waits out the last charter, however it was won (rules 26)
+                let cool = self.realms[k].cooldown(kind).max(if kind == "liberty" { self.realms[k].cooldown("charter") } else { 0 });
                 if ratio < 0.7 || y < cool { continue; }
-                match self.realms[k].ultimatum_cooldown.iter_mut().find(|c| c.0 == kind) { Some(c) => c.1 = y + 15, None => self.realms[k].ultimatum_cooldown.push((kind, y + 15)) }
+                self.realms[k].set_cooldown(kind, y + 15);
                 self.ultimatum(k, r, kind, land, &members, &uniq, leader, ratio);
                 break;
             }
@@ -309,12 +368,13 @@ impl State {
                 self.duchies.get_mut(&dk).unwrap().holder = NONE;
                 self.chars[d].duchies.retain(|&x| x != dk);
                 self.remember(d, r, "revoked my title", -40.0, 0.5);
+                self.tyrant_act(r, crate::governance::ACT_REVOCATION, "taking the dukes' titles");
                 if d == leader && self.chars[d].alive && self.rng.random() < 0.6 {
                     self.remember_kin(d, r, "executed my kin", -60.0);
                     self.reluct(r, "execute", "an execution");
                     let why = format!("was executed for leading a {kind} faction against {} {}", self.chars[r].name, self.chars[r].regnal.clone().unwrap_or_default());
                     self.kill_by(d, why, true, r);
-                    self.chars[r].tyranny = (self.chars[r].tyranny + 6.0).min(100.0);
+                    self.add_tyranny(r, crate::governance::ACT_EXECUTION, "the executions");
                 } else {
                     self.chars[d].disgraced_until = self.year + 30;
                 }
@@ -326,12 +386,8 @@ impl State {
         match kind {
             "independence" => { let dks: Vec<DKey> = members.iter().map(|m| m.1).collect(); self.secede(k, &dks, leader, war_years); }
             "liberty" => {
-                let rc = &mut self.chars[r];
-                rc.tyranny = (rc.tyranny - 35.0).max(0.0);
-                rc.legitimacy = Some((rc.legitimacy.unwrap_or(50.0) - 10.0).max(0.0));
                 for &(d, _) in members { let b = self.chars[d].op_bias.unwrap_or(0.0); self.chars[d].op_bias = Some(b + 15.0); }
-                let text = format!("{} binds the crown: a charter of liberties for the great of {}.", self.who(r), self.realms[k].name);
-                self.say("politics", text, false);
+                self.grant_charter(k, r, "binds the crown");
             }
             _ => {
                 let cands: Vec<usize> = self.pool_of(k).into_iter().filter(|&c| c != r).collect();
@@ -345,6 +401,23 @@ impl State {
                 self.crown(k, claimant, "raised up when the line failed");
             }
         }
+    }
+
+    /// A charter of liberties (rules 26): one outcome for a liberty faction that wins and for the great's reform
+    /// (`civics.rs` `reform_year`). The crown's authority comes down a level (to no lower than the first), the ruler
+    /// loses 35 of tyranny and 10 of legitimacy, the pressure for reform is spent, and no charter is sought again for
+    /// `CHARTER_COOLDOWN` years. `how` is what the ruler does, told before the charter.
+    pub fn grant_charter(&mut self, k: usize, r: usize, how: &str) {
+        let y = self.year;
+        let realm = &mut self.realms[k];
+        realm.crown_law = realm.crown_law.saturating_sub(1).max(1);
+        realm.reform = 0.0;
+        realm.set_cooldown("charter", y + crate::civics::CHARTER_COOLDOWN);
+        let rc = &mut self.chars[r];
+        rc.tyranny = (rc.tyranny - 35.0).max(0.0);
+        rc.legitimacy = Some((rc.legitimacy.unwrap_or(50.0) - 10.0).max(0.0));
+        let text = format!("{} {how}: a charter of liberties for the great of {}.", self.who(r), self.realms[k].name);
+        self.say("politics", text, false);
     }
 
     /// Give duchies a realm of their own, with a leader on the throne.

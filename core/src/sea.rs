@@ -227,6 +227,7 @@ impl State {
                         self.say("war", t, true);
                         self.set_town_realm(tgt, win); self.towns[tgt].capital = false; self.towns[tgt].pop *= 0.7;
                         self.realms[win].taken += 1; self.realms[lose].lost += 1;
+                        self.realms[lose].reform += crate::civics::REFORM_TOWN_LOST;
                     } else { self.towns[tgt].pop *= 0.92; self.towns[tgt].wealth *= 0.8; }
                 }
             }

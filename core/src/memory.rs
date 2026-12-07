@@ -62,6 +62,9 @@ pub struct Scratch {
     pub dist_towns: Vec<(usize, (usize, usize))>,
     /// `goods_year`: the year's ways between the towns, for `plague_year` (`trade::Ways`, which says what year it is for).
     pub ways: crate::trade::Ways,
+    /// `governance::grow_tyranny`: this year's ledger of acts, (person, year, tyranny their acts added, of it by risings
+    /// crushed). An entry of another year is never read, so a world read back between years loses nothing.
+    pub tyranny: Vec<(usize, i64, f64, f64)>,
 }
 
 #[derive(Default, Clone, Debug, PartialEq)]

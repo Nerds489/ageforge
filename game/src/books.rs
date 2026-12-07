@@ -8,6 +8,7 @@ use world::people::{Character, NONE};
 use world::power::level_of;
 use world::prose::{cap, count};
 use world::state::State;
+use world::titles::realm_ruler_title;
 use world::tables::*;
 use world::works::sector_name;
 
@@ -48,10 +49,6 @@ fn full_name(c: &Character) -> String {
     n
 }
 
-fn title_of(c: &Character) -> &'static str {
-    if c.female { RULER_TITLE_F[c.people.min(3)] } else { RULER_TITLE_M[c.people.min(3)] }
-}
-
 /// A character's full name, or a plain word when the id points at no one.
 fn nm(st: &State, id: usize) -> String {
     if id != NONE && id < st.chars.len() { full_name(&st.chars[id]) } else { "no one".to_string() }
@@ -65,7 +62,7 @@ fn nm_or(st: &State, id: usize, other: &str) -> String {
 fn who(st: &State, id: usize) -> String {
     if id == NONE || id >= st.chars.len() { return "no one".to_string(); }
     let c = &st.chars[id];
-    if let Some((_, _, None)) = c.ruled { return format!("{} {}", title_of(c), full_name(c)); }
+    if let Some((_, _, None)) = c.ruled { return format!("{} {}", st.title_of(id), full_name(c)); }
     let sing = SINGULAR[c.people.min(3)];
     if c.concord { return format!("{} ({sing}, the Concord)", full_name(c)); }
     if c.clan != NONE { return format!("{} ({sing} shinobi, {})", full_name(c), clip(&SHINOBI_RANKS, c.srank)); }
@@ -188,7 +185,7 @@ fn summary(st: &State, seed: u64) -> Vec<String> {
         if rm.extinct || rm.ruler == NONE || rm.ruler >= st.chars.len() { continue; }
         let towns = alive_towns(st, k);
         let r = &st.chars[rm.ruler];
-        let ruler = format!("{} {}, age {}, level {}", title_of(r), full_name(r), r.age(st.year), r.level);
+        let ruler = format!("{} {}, age {}, level {}", realm_ruler_title(rm, r.female), full_name(r), r.age(st.year), r.level);
         let broke = if rm.parent != NONE { format!(", broke from {} in {}", realm_name(st, rm.parent), rm.founded_year) } else { String::new() };
         let house = if rm.house != NONE && rm.house < st.houses.len() { st.houses[rm.house].name.clone() } else { "-".into() };
         let corrupt = if rm.corrupt_seats.is_empty() { String::new() } else {
@@ -303,7 +300,8 @@ fn dynasties(st: &State) -> Vec<String> {
             let end = last.map(|e| e.to_string()).unwrap_or_else(|| if k.extinct { "?".into() } else { "...".into() });
             let yrs = last.unwrap_or(st.year) - r.start;
             let house = if c.house != NONE && c.house < st.houses.len() { ruled.insert(c.house); st.houses[c.house].name.clone() } else { "-".into() };
-            l.push(format!("| {} | {} {} | {house} | {}-{end} | {yrs} | {:.0} | {:.0} | {} |", i + 1, title_of(c), full_name(c), r.start,
+            // the world keeps no rank per reign: every reign is styled by the realm's rank now, or at its fall
+            l.push(format!("| {} | {} {} | {house} | {}-{end} | {yrs} | {:.0} | {:.0} | {} |", i + 1, realm_ruler_title(k, c.female), full_name(c), r.start,
                            r.legit.or(c.legitimacy).unwrap_or(0.0), r.tyranny, r.how.clone().unwrap_or_else(|| if k.extinct { "the realm fell".into() } else { "reigning".into() })));
         }
         let mut hs: Vec<&world::people::House> = ruled.iter().map(|&h| &st.houses[h]).collect();
@@ -358,7 +356,9 @@ fn walk(st: &State, id: usize, depth: usize, max_depth: usize, rulers: &BTreeSet
     }
     // "born 123", "123 to 177", "-83 to 56": a hyphen between years reads as a sum once a year is before the founding
     let life = match (c.alive, c.died) { (false, Some(d)) => format!("{} to {d}", c.born), _ => format!("born {}", c.born) };
-    let sp = if c.spouse != NONE && c.spouse < st.chars.len() { Some(full_name(&st.chars[c.spouse])) } else { None };
+    // every spouse, in the order wed: "m. A, then B"
+    let wed: Vec<String> = c.former.iter().chain(std::iter::once(&c.spouse)).filter(|&&s| s != NONE && s < st.chars.len()).map(|&s| full_name(&st.chars[s])).collect();
+    let sp = if wed.is_empty() { None } else { Some(wed.join(", then ")) };
     let mut extra = vec![];
     if c.hero || c.renown >= 100.0 { extra.push(format!("renown {}", nf(c.renown))); }
     let mut rare: Vec<&str> = c.genetic.iter().map(|&g| GENETIC[g]).filter(|t| ["dragonblood", "starblood", "genius", "spellborn"].contains(t) || t.starts_with("half-")).collect();
@@ -932,6 +932,16 @@ pub fn calibration_bands(st: &State) -> Vec<Band> {
     let share = |n: usize| if born > 0 { 100.0 * n as f64 / born as f64 } else { f64::NAN };
     let ages: Vec<i64> = human.iter().filter(|c| !c.alive && span(c) >= 20).map(|c| span(c)).collect();
     let mothers: Vec<usize> = human.iter().filter(|c| c.female && c.spouse != NONE && !c.alive && span(c) > 44).map(|c| c.children.len()).collect();
+    // the marriages of the cohort's women, each counted once at the bride: a remarriage when she or her husband had
+    // been wed before (her place in her own list of spouses, or hers in his, is not the first)
+    let order = |c: &Character, s: usize| if c.spouse == s { Some(c.former.len()) } else { c.former.iter().position(|&f| f == s) };
+    let (mut weddings, mut again) = (0usize, 0usize);
+    for w in human.iter().filter(|c| c.female && c.spouse != NONE) {
+        for (i, &h) in w.former.iter().chain(std::iter::once(&w.spouse)).enumerate() {
+            weddings += 1;
+            if i > 0 || st.chars.get(h).and_then(|m| order(m, w.id)).is_some_and(|j| j > 0) { again += 1; }
+        }
+    }
     let mean = |v: &[f64]| if v.is_empty() { f64::NAN } else { v.iter().sum::<f64>() / v.len() as f64 };
     let towns: Vec<&world::people::Town> = st.towns.iter().filter(|t| t.alive && t.jobs.iter().sum::<f64>() > 0.0).collect();
     // a death in childbirth is set against the births it happened among: every child born to a human mother after
@@ -945,6 +955,7 @@ pub fn calibration_bands(st: &State) -> Vec<Band> {
         b("deaths_before_15_pct", "Deaths before 15, %", share(human.iter().filter(|c| !c.alive && span(c) < 15).count()), 38.0, 55.0, born),
         b("age_at_death_from_20", "Mean age at death, for those reaching 20", mean(&ages.iter().map(|&a| a as f64).collect::<Vec<_>>()), 44.0, 52.0, ages.len()),
         b("children_per_mother", "Children per married woman (completed)", mean(&mothers.iter().map(|&n| n as f64).collect::<Vec<_>>()), 4.5, 7.0, mothers.len()),
+        b("remarriage_pct", "Remarriages (a widow or widower weds), % of marriages", if weddings > 0 { 100.0 * again as f64 / weddings as f64 } else { f64::NAN }, 20.0, 35.0, weddings),
         b("childbed_deaths_pct", "Deaths in childbirth, % of births", if births > 0 { 100.0 * childbed as f64 / births as f64 } else { f64::NAN }, 1.0, 1.7, births),
         b("land_workers_pct", "Share of workers on the land, %", land, 55.0, 90.0, towns.len()),
     ]
@@ -1077,10 +1088,12 @@ fn calibration(st: &State) -> Vec<String> {
         "- The land: a town reaps at most 1.15 times its need (a harvest needs hands; the rest lies fallow), so food grown per head follows the people, not the acres.".into(),
         "- Child mortality: 27% in the first year, 4.5% a year to five, 1.1% a year to fifteen.".into(),
         "- Adult mortality: 0.8% a year plus 0.4% growing about 8.5% a year past thirty (doubling every eight years).".into(),
-        "- Marital fertility: 50% a year for a married woman, halving in her last fertile years and falling 8% with each child.".into(),
+        "- Marital fertility: 50% a year for a married woman, halving in her last fertile years and falling 8% with each child, by any husband.".into(),
+        "- Remarriage: a widower may wed again from the year after the death, as readily as one never wed to 44 and less to nought at 60; a widow after a year's mourning, at 60% of those odds to 30, less to nought at 44, and a fifth less for each child she is still raising. A reigning widow or widower with no child weds as readily as one never wed.".into(),
         "- Childbirth: 1.2% of births kill the mother.".into(),
         "- Harvests: a smooth regional field with 13% spread; an eruption that takes summers away about one year in fifty somewhere.".into(),
-        "- Famine: a shortfall of up to a tenth after the granary is borne; of what is short beyond that, 15% die, and the hungry migrate.".into(),
+        "- Stores: a town's granary holds at most three months of its need and loses 15% of what it holds a year; its merchants carry up to 5% of its need from a full harvest to a lean year; each crown keeps up to a month of its seat's need, sold to the seat in a dear year.".into(),
+        "- Famine: a shortfall of up to 15% after the granary is borne; of what is short beyond that, 15% die, and the hungry migrate.".into(),
         "- Settlement: the world begins settled (each seat with its villages, 55,000 to 60,000 people in all); a town sends a fifth of its people out when its land is nearly all worked, to open land at least five cells from any town; the young move to better-supplied towns within 25 cells.".into(),
         "- Seats: a realm's towns send its seat up to 15% of each harvest, and one in a hundred of their people a year while it has bread to give; deaths in a town rise 30% for each 2.7-fold of its size past 2,000 (the urban graveyard).".into(),
         "- Markets: the greatest town of each landmass, once it holds 3,000, buys up to half the grain the other towns there have to spare, as much as it needs, and draws the young from the country about it.".into(),

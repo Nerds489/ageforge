@@ -1,0 +1,6 @@
+# The Rust this tree is built and checked with, locally and in CI. A new Rust can bring new Clippy lints and so turn
+# an unchanged tree red; raise this by hand, in a change of its own, after tools/ci-local.sh passes on the new one.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

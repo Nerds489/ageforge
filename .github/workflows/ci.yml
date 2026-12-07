@@ -3,19 +3,22 @@ name: ci
 # What runs here is what tools/ci-local.sh runs: check there before pushing, and a push needs one round.
 #
 # A change to documentation alone starts nothing: the paths below leave out every Markdown file, core/PORT.md
-# included. A change to the Python engine alone starts the `tables` and `scripts` jobs and skips the Rust build
-# (the `changes` job decides, and builds whenever it cannot tell).
+# included. A change to the Python engine alone starts the `scripts` job and skips the Rust build (the `changes` job
+# decides, and builds whenever it cannot tell).
+#
+# The Python twin (realm_of_ages/) is frozen at the tag `python-twin-final`: core/src/tables.rs is edited by hand,
+# and nothing here regenerates it or compares it with the Python data any more.
 
 on:
   push:
     branches: [main]
-    paths: ["core/**", "game/**", "Cargo.toml", "Cargo.lock", "realm_of_ages/**", "tools/**", "bin/**", "requirements.txt", ".github/workflows/**", "!**/*.md"]
+    paths: ["core/**", "game/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "deny.toml", "realm_of_ages/**", "tools/**", "bin/**", "requirements.txt", ".github/workflows/**", "!**/*.md"]
   pull_request:
-    paths: ["core/**", "game/**", "Cargo.toml", "Cargo.lock", "realm_of_ages/**", "tools/**", "bin/**", "requirements.txt", ".github/workflows/**", "!**/*.md"]
+    paths: ["core/**", "game/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "deny.toml", "realm_of_ages/**", "tools/**", "bin/**", "requirements.txt", ".github/workflows/**", "!**/*.md"]
   workflow_dispatch:
     inputs:
       reference:
-        description: "Also run the Python reference check (slow: several minutes a seed)"
+        description: "Also run the frozen Python reference check (a minute or two a seed)"
         type: boolean
         default: false
 
@@ -31,12 +34,12 @@ permissions:
 
 jobs:
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       rust: ${{ steps.what.outputs.rust }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Does this change touch anything the Rust build reads?
@@ -58,7 +61,7 @@ jobs:
             changed="$(git diff --name-only "$base" HEAD)"
             printf '%s\n' "$changed"
             # read from a here-string, not a pipe: under pipefail a grep that stops at its first match can fail the pipe
-            if ! grep -qE '^(core/|game/|Cargo\.toml$|Cargo\.lock$|rust-toolchain|tools/ci-local\.sh$|\.github/workflows/)' <<< "$changed"; then rust=false; fi
+            if ! grep -qE '^(core/|game/|Cargo\.toml$|Cargo\.lock$|rust-toolchain\.toml$|deny\.toml$|tools/ci-local\.sh$|tools/third_party_notices\.py$|\.github/workflows/)' <<< "$changed"; then rust=false; fi
           fi
           echo "rust=$rust" >> "$GITHUB_OUTPUT"
           echo "Rust build: $rust" >> "$GITHUB_STEP_SUMMARY"
@@ -66,69 +69,101 @@ jobs:
   rust:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # A cold build and the tests take about a quarter of this. The limit is for a test that waits on a years thread
     # that never finishes: without it such a run holds a runner for six hours.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # The Rust named in rust-toolchain.toml, with its components: the same Rust here as on a developer's machine.
+      - name: Rust from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
       # Pull requests read the cache main wrote and write none of their own, so the cache is never pushed out by
       # branches that are about to be deleted.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy
-        run: cargo clippy --workspace --release --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --release --all-targets -- -D warnings
       # Run even when Clippy failed, so one round shows every failure. The tests include the game run without its
       # interface (game/tests/cli.rs): the books on record, a resumed run against a single one, and the exit codes.
       - name: Tests
         if: ${{ !cancelled() }}
-        run: cargo test --workspace --release
+        run: cargo test --locked --workspace --release
+      - name: THIRD-PARTY-NOTICES.md lists what the binary links
+        if: ${{ !cancelled() }}
+        run: python3 tools/third_party_notices.py --check
+      # The game as built grows a full-size world, closes it, opens it again for more years, and `ageforge verify`
+      # replays the world's record from its seed and compares the result with the saved snapshot, byte for byte.
+      - name: A saved world verifies against its record
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --locked --release -p ageforge
+          world="$RUNNER_TEMP/verify-world"
+          target/release/ageforge run --years 60 --seed 7 --dir "$world"
+          target/release/ageforge run --years 40 --seed 7 --dir "$world"
+          target/release/ageforge verify --dir "$world"
 
-  tables:
-    runs-on: ubuntu-latest
+  # The dependencies' licences, sources and advisories (deny.toml). A job of its own so that a new RustSec advisory,
+  # which can fail an unchanged tree, shows as itself and does not hide the build's result.
+  deny:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - name: core/src/tables.rs is exactly what gen_tables.py makes from the Python data
-        run: |
-          cd core && python gen_tables.py
-          git diff --exit-code src/tables.rs
-      - name: The Python reference engine compiles
+          tool: cargo-deny@0.22.3
+      - name: Licences, bans and sources
+        run: cargo deny --locked check bans licenses sources
+      - name: Advisories
         if: ${{ !cancelled() }}
-        run: python -m compileall -q realm_of_ages tools core/gen_tables.py
+        run: cargo deny --locked check advisories
 
   scripts:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: The shell scripts pass shellcheck
-        run: shellcheck bin/build-core bin/realm-tui tools/ci-local.sh
+        run: shellcheck bin/realm-tui tools/ci-local.sh
+      # The runner's own Python 3.12 (no packages needed): the tools, and the frozen engine the reference check runs,
+      # still compile.
+      - name: The Python tools and the frozen reference engine compile
+        if: ${{ !cancelled() }}
+        run: python3 -m compileall -q realm_of_ages tools core/gen_tables.py
 
+  # By hand only. The frozen Python engine against today's Rust world, on the numbers both still produce: demography,
+  # towns and realms, war, plague, famine and risings counted from each chronicle with one classifier. It is a measure
+  # of how far the Rust world has moved from the engine it was ported from, not an oracle: every rule since the freeze,
+  # and trade (rules 10 on), is Rust only and reported as a change. Its own cross-checks (each engine's chronicle
+  # counts equal its counters) still check the Rust world's books. Retired at rules 22, the second rules version
+  # after the freeze, with the Python engine and the generator (core/PORT.md).
   reference:
     if: github.event_name == 'workflow_dispatch' && inputs.reference
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # The Rust named in rust-toolchain.toml, with its components: the same Rust here as on a developer's machine.
+      - name: Rust from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: cargo build --release -p ageforge
+      - run: cargo build --locked --release -p ageforge
       - name: Python reference against the Rust world
         run: python tools/reference_check.py --seeds 1 --years 100 --out "$RUNNER_TEMP/ref"

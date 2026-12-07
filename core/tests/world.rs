@@ -44,7 +44,7 @@ fn a_seed_grows_one_world() {
 /// alters how worlds grow without raising `RULES_VERSION` fails here instead of silently rewriting players' saved
 /// worlds. When the rules change on purpose: raise `RULES_VERSION` and put the new fingerprint (printed on failure)
 /// here with it.
-const GOLDEN: (i64, [u64; 6]) = (20, [40, 551, 63, 16, 731, 11647459360994320266]);
+const GOLDEN: (i64, [u64; 6]) = (26, [40, 576, 72, 17, 819, 3828271040764421180]);
 
 #[test]
 fn the_rules_version_names_the_world_it_grows() {
@@ -175,7 +175,17 @@ fn a_map_with_no_room_for_a_seat_founds_no_realm() {
 #[test]
 fn war_by_the_gods_needs_two_standing_realms_and_a_ruler() {
     let mut st = world_of(3801, 96, 54, 34);
-    assert!(act(&mut st, "declare_war", json!({"a": 4, "b": 3})).is_err(), "a realm with no ruler declared a war");
+    // a standing realm with no ruler: realm 4 was one in this world until rules 24's history; make one if none is
+    let none = _core::people::NONE;
+    let standing = |st: &State, k: usize| !st.realms[k].extinct;
+    let other_of = |st: &State, k: usize| (0..st.realms.len()).find(|&j| j != k && standing(st, j)).unwrap();
+    let (k, was) = match (0..st.realms.len()).find(|&k| standing(&st, k) && st.realms[k].ruler == none) {
+        Some(k) => (k, none),
+        None => { let k = (0..st.realms.len()).find(|&k| standing(&st, k)).unwrap(); (k, std::mem::replace(&mut st.realms[k].ruler, none)) }
+    };
+    let b = other_of(&st, k);
+    assert!(act(&mut st, "declare_war", json!({"a": k, "b": b})).is_err(), "a realm with no ruler declared a war");
+    st.realms[k].ruler = was;
     assert!(act(&mut st, "declare_war", json!({"a": 3, "b": 3})).is_err(), "a realm went to war with itself");
     assert!(act(&mut st, "impose_peace", json!({"a": 3, "b": 3})).is_err(), "a realm made peace with itself");
     // a realm struck from the map: every town smitten, then a year for the world to notice

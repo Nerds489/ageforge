@@ -11,7 +11,7 @@
 //! how busy each town is and the realms' books and customs (`trade_year`), the ports' wealth from what they shipped
 //! (`sea.rs` `fleets_year`), and the merchants' and towns' share of the dealers' tenth (`crafts.rs`
 //! `specialists_year`). The food a town bought is eaten and the food it sold leaves its table (`economy.rs`
-//! `town_year`). A price is read outside this module only by the criers, for the chronicle's words (`criers.rs`):
+//! `town_year`), or its merchants' store for their share of the grain it offered (rules 24). A price is read outside this module only by the criers, for the chronicle's words (`criers.rs`):
 //! each further effect is a later change of the rules, judged on its own.
 //!
 //! **The rule: the short town sends for the good.** Once a year word travels the links of what each good would
@@ -63,6 +63,9 @@ pub const LANES: usize = 128;
 pub const RING: usize = 64;
 /// The share of its need a town may buy as food in a year, and eat (`economy.rs` `town_year`).
 pub const BOUGHT_MOST: f64 = 0.10;
+/// Loads of iron a realm's seat wants for each piece its smiths forged last year (`Realm.made`), on top of its people's
+/// want: the smiths send for iron whatever metal they could forge, since plain Iron needs it (rules 25).
+pub const IRON_A_PIECE: f64 = 1.0;
 /// What the market moved is paid out at these rates (`stewardship.rs` `trade_year`, `sea.rs` `fleets_year`,
 /// `crafts.rs` `specialists_year`). Each replaced a rule that paid from nothing, and each is set so the world as a
 /// whole is paid what it was under that rule, at year 300 over twelve worlds: the switch to real sales moved who is
@@ -177,6 +180,14 @@ pub enum LeagueNews { Rose(usize), Shut(usize, bool, Vec<usize>), Ended(usize, P
 
 /// A town offers as food what it holds above this many years of its need.
 const FED: f64 = 1.06;
+
+/// The grain a town offers the market this year: its own (the grain share of what it holds above `FED` of its need)
+/// and its merchants' store (rules 24). The market reads both as what the town makes; the land's year takes what was
+/// sold of it from each in proportion (`economy.rs` `town_year`).
+pub fn grain_on_offer(s: &crate::people::Town) -> (f64, f64) {
+    let fish = if s.port { 0.3 } else { 0.0 };
+    ((s.food - FED * s.pop.max(0.0)).max(0.0) * (0.85 - fish), s.merchant_grain.max(0.0))
+}
 
 /// A town's market: what it holds, what it asks, and how it fared this year.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -518,15 +529,16 @@ fn thrift(rel: f64, need: bool) -> f64 {
     if need { (1.05 - 0.05 * rel).clamp(0.7, 1.0) } else { (1.25 - 0.25 * rel).clamp(0.4, 1.0) }
 }
 
-/// How much of a market's want that went without its price reads as cover it does not hold (rules 20). A market is
+/// How much of a market's want that went without its price reads as cover it does not hold (rules 20, a half since
+/// rules 21). A market is
 /// short by the share of what was meant to be used of it this year that was not: its own people's want, filled or
 /// not for any reason (no seller heard of, none to spare, no room on the road, no coin, lost on the way), and the want
 /// of every town that sent to it, of which only what went without because it had none to spare counts as its own
-/// shortage. Its cover reads a quarter of that share less, so a town cut off from a necessity it buys is twice as dear
-/// as one that holds nothing and lacks nothing, and a comfort a quarter dearer. Read at the curve's own scale (one,
-/// where a tenth short is a third dearer) the year's trade at three hundred years rose above rules 19's spread, and at
-/// a half the trade of every year did (`PORT.md`, rules 20).
-const SHORT_READ: f64 = 0.25;
+/// shortage. Its cover reads half of that share less, so a town cut off from a necessity it buys is five and a half
+/// times as dear as one that holds nothing and lacks nothing, and a comfort two thirds dearer. Rules 20 read a quarter,
+/// which kept the trade of every year inside rules 19's spread; a half leaves it a little above, and lowers the unmet
+/// want of salt below it (`PORT.md`, rules 20 and 21).
+const SHORT_READ: f64 = 0.5;
 
 /// What a town of a realm that strikes coin may spend in the year's market before it sells anything: its coin and
 /// its credit (`CREDIT` of last year's income), less what it owes.
@@ -879,6 +891,9 @@ impl State {
                 make[g * nt + i] = spare * share;
                 want[g * nt + i] = short * lack;
             }
+            // and its merchants' store of grain (rules 24), on offer with it
+            let (own, merchants) = grain_on_offer(s);
+            if merchants > 0.0 { make[GRAIN * nt + i] = own + merchants; }
             // what institutions want on top of what people do
             let crowd = s.crowded.clamp(0.0, 1.0);
             let sick = s.sick_now.clamp(0.0, 1.0);
@@ -888,6 +903,8 @@ impl State {
             want[HERBS * nt + i] *= 1.0 + 3.0 * sick;
             want[POTIONS * nt + i] += 2.0 * sick * pop / 1000.0;
             want[SCROLLS * nt + i] += 0.5 * s.threat.clamp(0.0, 2.0) * pop / 1000.0;
+            // the crown's smiths send to its seat for iron, a load for each piece they forged last year
+            if s.capital { want[IRON * nt + i] += IRON_A_PIECE * k.made.len() as f64; }
             if at_war.get(s.realm).copied().unwrap_or(false) { want[IRON * nt + i] *= 1.5; want[ARMS * nt + i] *= 2.0; }
             // what hands make
             let bench = s.jobs[2].max(0.0) * (0.6 + 0.8 * sk[2]);

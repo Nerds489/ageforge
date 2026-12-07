@@ -1,13 +1,15 @@
 # The Rust engine
 
 The game is all Rust: `core/` is the world (its state and every rule that changes it, year by year) and `game/` is
-the terminal game, the maps and the books. The original Python engine in `realm_of_ages/` stays as a reference, and
-`tools/reference_check.py` compares the two engines' statistics. The history below records how the port was done:
-the interface it describes is the one the Python engine used while it still ran the game.
+the terminal game, the maps and the books. The original Python engine in `realm_of_ages/` is frozen at the tag
+`python-twin-final` (see "The Python twin is frozen" below), and `tools/reference_check.py` still compares the two
+engines' statistics, by hand. The history below records how the port was done: the interface it describes is the one
+the Python engine used while it still ran the game.
 
 ## Architecture (during the port)
 
-- `core/` builds the Python extension `realm_of_ages._core` (`bin/build-core`), which the reference checks still use.
+- `core/` built the Python extension `realm_of_ages._core` (`bin/build-core`), which the reference checks used until
+  the freeze removed it.
 - `_core.World` owns everything: the map and climate grids, towns, realms, cultures, characters, houses, monsters,
   ruins, guild, clans, ledgers, the event log, and the random generator (`rng::Pcg64`, NumPy's PCG64).
 - Python talks to it through a narrow interface:
@@ -49,7 +51,8 @@ A slice is done when its numbers sit inside the Python engine's own seed-to-seed
 
 | 8 | The game in Rust: the terminal interface, god mode, the character creator and editor, the books, the maps and saving (`game/`), with no Python at all | tui, session, bridge, godmode, output | done. NumPy's seed sequence ported (`engine::seed_state`, checked on 8 seeds), so every seed grows the same world as before; the pure Rust world and the Python extension give the same 300 years event for event. 300 years with every book and three maps in 4.5 s |
 
-The Python engine stays in the tree as the reference the port is checked against; the game no longer runs it.
+The Python engine stays in the tree as the reference the port was checked against; the game no longer runs it, and
+since the freeze nothing in it changes.
 
 ## Checking the port again
 
@@ -67,6 +70,39 @@ Since then, rules 3 brought wars level with Python (every realm pair is weighed)
 had missed: courtiers who leave the court to seek glory (`princes_errant`) and the chronicle's lines for a people's
 first towns and every twenty-fifth. Still below Python, and not explained by a documented difference: crime events
 (about half), magic events (about half to two thirds), and lives events (about 0.6).
+
+## The Python twin is frozen
+
+By the operator's decision of 6 December 2026 (option D of the architecture review: freeze now, retire at a stated
+trigger), the Python engine is frozen at the tag `python-twin-final`, the last commit on which `core/src/tables.rs`
+was generated from it and CI held the two equal. From the commit after it:
+
+- **`core/src/tables.rs` is edited by hand.** It is Rust's own data now and may differ from the Python data wherever it
+  is changed. `core/gen_tables.py` stays in the tree as the record of how the tables were made. Nothing runs it, and
+  it refuses to write without `--overwrite`, since its output would undo every hand edit since the tag.
+- **CI's `tables` job is gone, and so is `core`'s `python` feature:** the pyo3 extension `realm_of_ages._core`, its
+  bindings (`world.rs`, `export.rs`, the `territory` and `pcg64_doubles` functions) and `bin/build-core`. No CI job
+  had built it. `realm_of_ages/world.py` falls back to its own Python when the extension is absent, so the reference
+  engine runs as before.
+- **`realm_of_ages/` is not changed again.** A rule changed in Rust from here on is not mirrored and gets no
+  "documented difference" row: the freeze is the documented difference. `requirements.txt` pins the NumPy and SciPy
+  the frozen code last passed the reference check with (numpy 2.5.5, scipy 1.18.1, on Python 3.12), so it keeps
+  running.
+- **The reference check still runs, by hand** (`tools/ci-local.sh --reference`, or CI's `reference` job from the
+  Actions tab), against the frozen engine. It compares what both engines still produce: the world at the last year
+  (realms, towns, population, migrants, breakaways, fallen realms, the highest tier of magic), war counted from each
+  chronicle by the same phrases (wars declared and joined, battles, sieges, naval battles, risings against tyrants),
+  and the calibration table (the cohort's deaths and children, pandemics, famines, risings, bankruptcies, forced loans,
+  work and classes). What that measures now is how far the Rust world has moved from the engine it was ported from,
+  not whether a rule is right: trade (rules 10 on) and every rule after the freeze exist in Rust only, so their
+  effects read as changes. Its own cross-checks (each engine's chronicle counts must equal its counters) still check
+  the Rust world's books.
+- **Retirement:** at rules 22, the second rules version after the freeze, the Python engine, the generator, the
+  reference check, its CI job and `requirements.txt` are deleted. The tag keeps them runnable.
+
+What checks a rule instead of the twin: the golden fingerprint and the books pinned per rules version, the world
+invariants after every year in test builds, the calibration bands, and paired seeds judged with
+`ageforge stats --spread`.
 
 
 ## Speed in long worlds
@@ -1075,6 +1111,478 @@ before. It does not make the chronicle tell a rise without a cause: a price line
 The golden world (seed 3, 40 years at 120 x 68) grows differently and is stored again, as are the books on record.
 `budget.rs` reads the markets at 16.4% and 16.5% of the rest of the year over seeds 1 to 7 (budget 22%; rules 19 read
 16.2% to 17.9%): the three working columns are one pass over the towns and goods.
+
+### Prices read half their unmet want (rules 21, 0.21.0)
+
+Rules 20 read a quarter of a market's shortage as cover it does not hold (`SHORT_READ`); rules 21 reads a half, the
+operator's choice of the two the measurement left open. A town wholly cut off from a necessity it buys now reads about
+five and a half times its base (2.05 under rules 20), a comfort two thirds over its base.
+
+Measured as rules 20 was, against rules 19 (12 seeds, 300 years at 480 x 270, medians plain / nudge 1 / nudge 2, pairs
+higher of 36): trade a year 214.1 / 232.2 / 226.3 against 211.0 / 184.2 / 204.1 (20 of 36), a little above rules 19's
+spread; trade at year 300 304.8 / 348.2 / 334.4 against 308.5 / 314.7 / 290.2 (19 of 36), inside; growth, food per
+head, clergy and great towns inside; the unmet share of salt 0.628 / 0.623 / 0.627 against 0.643 to 0.649, below the
+spread (9 of 36 higher); the spread of grain prices between towns below; salt's mean price 3.5 times rules 19's.
+Pooled over the 36 pairs trade a year rises about 8% at either constant: the rise is buyers leaving the swamped
+resellers (rules 20 above), not the size of the read. At 1,000 years trade's share of town income is 2.85 / 2.85 /
+2.80% on seed 1 (2.27 / 1.52 / 3.02 under rules 19) and 5.99 / 4.97 / 3.28% on seed 2 (3.67 / 2.37 / 4.28). The cut-off
+town of seed 7 that read 2.43 times its base at a quarter reads 5.64 at a half.
+
+The golden world and the books on record are stored again.
+
+### Rulers are styled by their realm's rank (rules 22, 0.22.0)
+
+**A ruler's title came from their own people alone** (`RULER_TITLE_M/F`, the kingdom row), so every Human ruler was a
+King or Queen and every Orc a Warchief, whatever they ruled: "King of the Duchy of Halhaven", "Warchief ... the
+Chiefdom of Ogggrub", a Queen at the head of the Empire of Oxmere. And because a breakaway takes the people of most of
+its towns while its leader may be of another, an Orc who led a Human duchy out was "Warchief of the Duchy of Halwick".
+Four worlds of 300 years at 480 x 270 (seeds 1 to 4) tied a title to a realm 5,303 times in their books (the
+crowning lines, the rise lines, the summary's realms table, every reign of the dynasties book) and 4,541 of them
+disagreed.
+
+**Now a ruler is styled by the realm they rule**: its government, its rank and its people, as `titles::style_for`
+names the realm, in the ruler's own sex (`titles::ruler_title`; `State::title_of` reads the realm a ruler holds).
+
+| Rank (the realm's style) | Humans | Elves | Dwarves | Orcs |
+|---|---|---|---|---|
+| tribe (the X Tribe, the Kin of X, the X Clans, the X Warband) | Chieftain, Chieftainess | Elder | Clan-Father, Clan-Mother | Chieftain |
+| chiefdom (the Chiefdom of X) | Chief | Chief | Chief | Chief |
+| duchy (the Duchy, Elven March, Hold, Warband of X) | Duke, Duchess | Marchlord, Marchlady | Thane | Warlord |
+| kingdom (the Kingdom, Sylvan Court, Under-Throne, Horde of X) | King, Queen | Elf-King, Elf-Queen | Under-King, Under-Queen | Warchief |
+| empire (the Empire, High Court, Deep Empire, Great Horde of X) | Emperor, Empress | Elf-Emperor, Elf-Empress | Under-Emperor, Under-Empress | Overlord |
+| hegemony (the Hegemony of X) | Hegemon | Hegemon | Hegemon | Hegemon |
+
+A republic's ruler (the Republic of X, the Free Commune of X) is its Consul and a theocracy's (the Holy See of X) its
+Pontiff, at any rank. Three names are given outside `style_for` whatever the government, and the title follows the
+name the realm carries (`titles::realm_ruler_title`): the Great Empire of a continent (the empire title of its
+people), the Hegemony, and the Dominion of a dark lord (Dark Lord, Dark Lady; its rank is kept underneath). The
+kingdom row is the old table, so each people keeps its own voice, carried up to empire and down to tribe; a style
+every people shares has one title for all; Orcs use one form for both sexes, as Warchief always did. The table lives
+in `titles.rs`, not `tables.rs`, which `gen_tables.py` makes from the Python reference.
+
+**The chronicle tells the title where it changes.** A rise names the ruler by the title held before it and the line
+names the new one: "Chieftain Briald I unites the clans around Halford and is hailed Chief: the Halford Tribe becomes
+the Chiefdom of Halford.", "Chief Gimdain I takes the title of Thane: the Chiefdom of Burforge becomes the Hold of
+Burforge." (it named the ruler after the rise, "Duke Garald I takes the title of Duke", and said "Duke" of Elves,
+Dwarves and Orcs too; it now also agrees with a plural name, "the Mordun Clans become"). `rank_names` adds the change
+to its lines ("..., and its King is styled Emperor"), tells the fall from a kingdom that it never told ("The Kingdom
+of Halhaven holds no kingdom title now; it is the Duchy of Halhaven, and its Queen is styled Duchess."), and names a
+realm through `style_for`, so a republic or a see that comes to hold a kingdom title keeps its name (it became "the
+Kingdom of X" with its Consul a King).
+
+**What it does not do.** It changes words only: no rank, government or name of a monarchy moves, and no draw is
+made. The dynasties book styles every reign of a realm by the realm's rank now, or at its fall, because the world
+keeps no rank per reign (a field of `Reign` would be a new snapshot format). The vassal holder of a duchy is still
+"Duke" or "Duchess of" its place for every people.
+
+Seeds 1 to 4 again: 0 of the same 5,303 pairings disagree. The worlds are the same apart from their words: every
+number in `metrics.json` but three is unchanged, and those three count the chronicle's entries, which the new fall
+line raises by 7, 11, 15 and 5 minor politics entries. The golden world (seed 3, 40 years at 120 x 68) keeps its
+counts and only its fingerprint moves; four of the nineteen books on record change (chronicle, details, dynasties,
+summary). `tests/titles.rs` (core) holds the table against an independent reading of every realm's name and a real
+rise in seeds 1 to 4; `game/tests/titles.rs` scans the books of seeds 1 to 4 over 300 years at 120 x 68 for any title
+beside a realm that does not carry it.
+
+### Widows and widowers remarry (rules 23, 0.23.0)
+
+**Nobody married twice.** A death never cleared `spouse`, so a widow or widower still read as married, and every
+place that makes a marriage (`dynasty.rs` `marriages` and `find_match`, love matches in `heart.rs`, tribes in
+`tongues.rs`, clans in `shinobi.rs`) asked for `spouse == NONE`. A widow's fertility ended with her husband, and a
+widowed king without a son waited for the line to fail. In pre-modern Europe a quarter to a third of marriages had a
+widowed bride or groom (about 30% in England in the later sixteenth century, falling to about 10% by the
+nineteenth: Wrigley and Schofield 1981; Schofield and Wrigley 1981); widowers remarried more often and sooner than
+widows; the chance fell with age, for women steeply, and a widow's young children cut it where a widower's did not
+(Knodel 1988; Wrigley et al. 1997). These are cited from memory in the research notes and not re-opened; none sets a
+test band on its own. Marriage is for named characters only: the populace is counted by town and has no marriages,
+so this step moves the notables (houses, heirs, successions) and their births, not the towns' people.
+
+**Now the widowed may wed again** (`State::wed_odds`). It is the yearly odds of a marriage against one never wed: 1
+for the never wed, nought while the spouse lives, and for the widowed:
+- **mourning:** a widower from the year after the death (`WIDOWER_MOURNS`), a widow from the second (`WIDOW_MOURNS`:
+  a full year, then the year's turn);
+- **a widower:** `WIDOWER` = 1, as readily as one never wed, to the end of a woman's fertile years (44 for humans),
+  falling to nought at four fifths of the lifespan (60);
+- **a widow:** `WIDOW` = 0.6 to the middle of her fertile years (30), falling to nought at their end (44), and
+  `WIDOW_CHILD` = 0.8 of that for each living child she is still raising;
+- **rank:** a reigning widow or widower with no living child of their people weds as readily as one never wed: the
+  crown needs an heir.
+Ages scale with each people's `ADULT`, `FERTILE_END` and `LIFESPAN`; mourning is in years for every people. The
+court's yearly draw is `0.45 * wed_odds`, one draw as before, so a never-married courtier draws as under rules 20.
+A widowed mate in `find_match`'s pool stands only on a draw under her or his own odds. Tribes and clans wed at
+`0.05 * wed_odds`, and lovers marry when both have odds above nought. Every draw is the world's own generator,
+where the site already drew. A made-up bride for a remarrying widower is about eight years younger than he and young
+enough to bear (`(age - 8).min(FERTILE_END - 8)`, with the same -5 to 5 draw).
+
+**The record.** `State::wed` moves a dead spouse into the new saved field `Character.former` (earlier spouses, in the
+order wed) and sets both spouses; every marriage, the gods' included, goes through it. A god who raises the dead
+moves a spouse who has wed again since into the risen one's `former`, and the risen are free to wed. `find_match`
+now refuses close kin (`close_kin`: parent and child, siblings, step-parent and step-child): a widowed queen mother
+stands in her son's pool of nobles, being of her own birth house, and the house test alone would have let them wed.
+The chronicle tells a remarriage as a heart entry, major when a ruler is one of the two ("**Marries again.** King
+Henald I, a widower of 1 year, weds Mara"); both lives read "Marries again: ...". The family trees read "m. Annys,
+then Gwenissa", the person page gains "Wed before", and the character sheet "(wed before to ...)".
+
+**Houses and succession: no new law.** A child's house is still the higher-prestige parent's. A step-child gains no
+claim: father and mother are unchanged, and the court and the lines of succession follow blood. Under primogeniture
+the first marriage's children, being older, come first and the second's after them. A widow who inherited (the
+spouse is heir when no child lives, `heir_of`) carries what she holds into the second marriage and leaves it to her
+eldest child of either: the effect of a dower, with no dower. **Left out:** dower and jointure as property, a widow's
+wardship of her children, a house's claim through a widow, the crown's sale of widows' marriages, and remarriage in
+the populace.
+
+**Fertility: 0.92 a child kept.** Rules 13 raised it from 0.9 because "no one remarries". Two variants were measured
+(36 worlds each): A put it back to 0.9 with gentler widowed odds (widower 0.5, widow 0.35), and children per married
+woman fell below rules 20's spread on two nudges (4.59 / 5.17 / 4.73, higher in 11 of 36), with remarriages only
+16-20% of marriages. B keeps 0.92 with the odds above: children per married woman 5.05 / 5.02 / 5.18 against
+5.19 / 5.15 / 5.21, inside, and remarriages a quarter. The children a remarried widow bears are offset by the young
+brides of older widowers, widowed early in their turn. B is the rule.
+
+**A new calibration band**, held by `worlds_stay_inside_the_calibration_bands`: "Remarriages (a widow or widower
+weds), % of marriages", 20-35: the cohort's women's marriages, each counted once at the bride, a remarriage when she
+or her husband had been wed before.
+
+**What moved, against rules 20.** Twelve seeds at 300 years (480 x 270), medians plain / nudge 1 / nudge 2, and in
+how many of the 36 worlds rules 23 reads higher than its twin. Houses alive and widowhoods are read from `world.snap`;
+successions are counted from the chronicle's crowning lines, a century:
+
+| Measure | Rules 20 | Rules 23 | Higher in |
+|---|---|---|---|
+| Remarriages, % of marriages (the band's cohort) | 0 / 0 / 0 | 24.0 / 24.4 / 25.3 | 36 of 36 |
+| The same over every human bride | 0 / 0 / 0 | 22.8 / 23.8 / 23.0 | 36 of 36 |
+| Children per married woman (completed) | 5.19 / 5.15 / 5.21 | 5.05 / 5.02 / 5.18 | 18 of 36 |
+| Growth, % a year | 0.478 / 0.459 / 0.472 | 0.485 / 0.450 / 0.465 | 15 of 36 |
+| Food per head | 1.030 / 1.031 / 1.052 | 1.019 / 1.003 / 1.014 | 13 of 36 |
+| Houses alive at year 300 | 102 / 120 / 113 | 141 / 140 / 138 | 27 of 36 |
+| Houses ended, a century | 277 / 306 / 285 | 338 / 338 / 328 | 31 of 36 |
+| People of note born | 9,944 / 11,086 / 10,102 | 12,328 / 12,012 / 11,922 | 34 of 36 |
+| Successions, a century | 200 / 220 / 208 | 219 / 214 / 222 | 24 of 36 |
+| by right of birth | 13.3 / 10.0 / 12.5 | 9.3 / 8.2 / 8.8 | 12 of 36 |
+| as eldest of the house | 2.2 / 6.3 / 6.5 | 7.3 / 1.3 / 10.5 | 19 of 36 |
+| by strength of arm | 29.2 / 32.7 / 27.7 | 32.5 / 32.3 / 27.2 | 19 of 36 |
+| chosen by the great | 29.8 / 31.8 / 30.2 | 30.2 / 36.3 / 39.8 | 24 of 36 |
+| raised up when the line failed | 5.3 / 6.7 / 6.2 | 6.0 / 5.5 / 5.3 | 13 of 36 |
+| a nobody raised up | 10.0 / 11.3 / 12.2 | 5.0 / 5.5 / 5.8 | 0 of 36 |
+| Contested successions (a war for the throne), a century | 11.0 / 13.0 / 12.7 | 18.0 / 16.7 / 16.5 | 24 of 36 |
+| New dynasties, a century | 64.3 / 67.0 / 63.5 | 60.8 / 64.3 / 63.7 | 17 of 36 |
+| Clergy, % of people | 1.23 / 1.25 / 1.20 | 1.26 / 1.28 / 1.14 | 17 of 36 |
+| People in towns over 10,000, % | 5.9 / 5.3 / 2.9 | 5.6 / 5.8 / 5.2 | 21 of 36 |
+
+Remarriages are a quarter of marriages, inside the band and the record. Among human notables widowed in years 50 to
+250, 42% of widows under 30 wed again, 12% at 30-39, 1% at 40-44 and none older; 58% of widowers under 40, 34% at
+40-49, 12% at 50-59 and none at 60 or more. The order is the record's; the levels are lower than it, because only a
+court seeks matches: a widowed noble outside one weds when a court picks them, or for love. Children per married
+woman, growth, clergy and great towns are inside rules 20's spread. Food per head lies just below it on all three
+medians, but its paired mean is 0.985 of its twin (95% 0.961 to 1.011) and it stays inside its band (0.9-1.05): read
+as chance (a measure is flagged one time in ten with nothing changed). The rest is what remarriage does to the
+notables. There are 17% more of them, and so more houses, alive and ended: a widower's made-up bride founds a house.
+Successions by "a nobody raised up" halve (lower in every pair), because a realm whose line has failed now has nobles
+to choose from. Contested successions rise from about 12 to about 17 a century (8% of successions; intel-003 puts
+20-40% outside primogeniture), because the extra nobles include ambitious claimants. Fewer crownings are by right of
+birth: realms founded are up 5% (95% 0.95 to 1.16), and a new realm starts under a tribal law. Rulers murdered read
+0.91 / 0.99 / 0.94 per 100 years of rule against 0.83 / 0.83 / 0.84 (19 of 36 higher, 95% 0.98 to 1.24). `stats
+--spread` flags 20 measures. Eleven have paired intervals clear of no change, all of them the notables and what
+they make or tell: people born 1.17 and alive 1.19, houses 1.18, works 1.14, heart entries 1.48 (the remarriages),
+lives 1.16, chronicle entries 1.07. Houses with minds fall 0.93: the extra houses are young made-up ones, which have
+no mind yet. Trade's share of town income falls 0.95 (0.90 to 1.00). The other nine (towns, markets, trade links,
+sieges won, monsters, magic, food per head, rulers murdered and the people's events) have paired means within 10% of
+their twins, on intervals that span no change.
+
+The golden world (seed 3, 40 years at 120 x 68) grows differently and is stored again, as are the books on record
+and the snapshot's layout (format 14). `dynasty.rs` holds three tests:
+`the_widowed_of_an_age_marry_again_within_a_span` (seed 2 at 240 x 135: 37 courtiers widowed young, none of the
+widows weds within her year, and 34 of the 35 still alive or wed wed again in twelve years, each told in the
+chronicle; the test asks for half); `the_widowed_past_the_age_do_not_marry_again` (seed 3: none of the 5 widowed past
+the age weds in fifteen years); `the_children_of_a_second_marriage_inherit_after_the_first` (a young king, his line so
+far dead, a son by his first wife: the court weds him again, the second wife's child is of the birth rule's house, the
+son is heir under primogeniture and `heir_of`, and the second marriage's child once the son is dead; a step-mother
+cannot wed her step-son).
+
+Two tests read worlds the new history moved. `a_town_cut_off_grows_dear_and_a_fed_town_does_not` read the markets by
+their place in the list, and on seed 5 a market closed during the twelve years, so the places no longer named the same
+towns (it failed out of bounds); it now reads each market by its town, and holds as before.
+`members_of_a_league_trade_with_each_other_untaxed` found no lane between two members by sea on seeds 1 to 8 by year
+360; it now looks on seeds 9 to 16 after them, and finds one.
+
+### The granary toward the record (rules 24, 0.24.0)
+
+**A town held about ten times the grain of any society on record, and lost it at a third to a half the record's
+rate.** Each town's granary took every surplus up to a year of its need (`GRANARY_YEARS` 1.0) and kept 0.95 of it a
+year. Measured on rules 20's twelve seeds at 300 years, the world held 0.43 to 0.49 years of grain a head, the median
+town 0.37 to 0.46 years, and a sixth of towns sat at the cap. The record: private carryover from one harvest to the
+next about 2% of a harvest and below 5% (Saxony 1789 to 1830; Persson); Holland's city stocks two weeks to two months
+of bread; the Qing ever-normal granaries 3% to 4% of the realm's need; grain in store lost 10% to 20% a year.
+
+**Now there are three stores, each its own field and counted once** (`economy.rs`):
+- **The town's granary** holds at most a quarter of a year (`GRANARY_YEARS`), keeps `GRANARY_KEEP` 0.85 a year (with
+  `SALT_KEEP` and the wet as before), and a fed town puts by the share of its gap to the cap that its surplus is of the
+  cap: `room * min(1, spare / cap)`. A household with little in store puts by most of a good year's spare, one nearly
+  full little, since each measure held costs the same to keep and is worth less the more is put by. With every surplus
+  put by (the first variant measured), the median town's surplus of 6% to 8% a year held 40% to 59% of towns at the
+  cap at any keep in the record's range; with the filling rule under 1% are.
+- **Merchants' stores** (`Town::merchant_grain`) buy only the glut, what a fed town ate past its need that its
+  granary did not put by (until now it was lost), up to `MERCHANT_CAP` 5% of its need, and keep `MERCHANT_KEEP` 0.85 a
+  year. The rest of the quarter a year it cost to hold grain (the barn, the interest) is paid within the town, so they
+  never bid against the town's bread or its granary. They sell into their own town what it lacks after its harvest,
+  dues and granary, before the realm's carts and the markets, and offer the rest on the market with the town's spare
+  grain (`trade::grain_on_offer`): of the grain a town sold, their share is what they offered over all it offered.
+- **The crown's granary** at its seat (`Realm::public_grain`) buys from the seat's glut, after the seat's granary and
+  before its merchants, up to `PUBLIC_YEARS` a month of the seat's need (Haarlem's), at the seat's grain price while
+  the crown's gold covers it, booked "granary bought". It keeps `PUBLIC_KEEP` 0.9 (rotated, so fresher). When the seat
+  lacks bread after its harvest, dues, merchants and granary, it sells the seat what it lacks at the seat's usual
+  price less `PUBLIC_DISCOUNT` 0.1, out of the seat's coin as far as it holds any ("granary sold"); a seat without coin
+  is given it, so the purchase is the crown's whole loss.
+
+A fallen town's merchant grain and an ended realm's granary are dropped. `State::store_books` holds, over the world's
+life, what was bought into each store, sold out of it, lost in it and dropped, and each store balances against it every
+year: `goods_are_neither_made_from_nothing_nor_lost` checks both, summed over every town and realm, beside the
+market's own books (the merchants' grain on offer enters them as made, like a town's spare). Three saved fields raise
+the snapshot format to 13 (`merchant_grain`, `public_grain` and `store_books`, each nought in an older world).
+
+**Growth was held with `BELT`, 0.10 to 0.15.** Thinner stores lowered growth below rules 20's spread (0.456 / 0.455 /
+0.441 against 0.461 to 0.480) through more single-year famines (22.7 to 31.8 spells per 1,000 town-years) and leaner
+diets in years the store no longer covers. A shortfall of up to about a sixth of need is now borne by eating worse
+(pulses, fodder grain, seed corn) and not by famine; the record's famines came with shortfalls of a quarter to a half,
+or with bad years in a row. One re-tune was measured and kept; fertility was not touched.
+
+**What moved, against rules 20.** Twelve seeds at 300 years (480 x 270), medians plain / nudge 1 / nudge 2, and in
+how many of the 36 worlds rules 24 reads higher than its twin:
+
+| Measure | Rules 20 | Rules 24 | Higher in |
+|---|---|---|---|
+| Grain held in granaries a head, years | 0.43 / 0.48 / 0.49 | 0.12 / 0.11 / 0.10 | 0 of 36 |
+| The median town's granary, years | 0.39 / 0.37 / 0.46 | 0.14 / 0.13 / 0.09 | 4 of 36 |
+| Its 90th percentile | 0.98 / 0.98 / 0.98 | 0.21 / 0.21 / 0.21 | 0 of 36 |
+| Towns at the cap (0.95 of it or more), % | 17.0 / 16.3 / 17.3 | 0.7 / 0.6 / 0.9 | 0 of 36 |
+| Merchants' grain, % of the world's grain want | 0.0 / 0.0 / 0.0 | 3.0 / 2.8 / 3.2 | 36 of 36 |
+| The same in ordinary years | 0.0 / 0.0 / 0.0 | 3.3 / 3.2 / 3.6 | 36 of 36 |
+| Crowns' granaries, % of grain want | 0.0 / 0.0 / 0.0 | 2.1 / 2.1 / 2.3 | 36 of 36 |
+| Famines told (over 1,000 dead) a century | 3.7 / 3.3 / 3.7 | 3.3 / 3.2 / 3.0 | 16 of 36 |
+| Town-years of famine, per 1,000 | 41.1 / 38.5 / 41.1 | 42.6 / 46.6 / 38.3 | 26 of 36 |
+| Famines of one year, per 1,000 town-years | 22.7 / 22.4 / 23.6 | 26.1 / 30.3 / 25.5 | 32 of 36 |
+| Famines of two years or more, the same | 7.2 / 6.8 / 7.4 | 6.7 / 6.9 / 5.8 | 16 of 36 |
+| Grain's world price, year on year (sd of the log change) | 0.194 / 0.188 / 0.196 | 0.180 / 0.173 / 0.181 | 17 of 36 |
+| A town's grain price, year on year (mean absolute log change) | 0.354 / 0.365 / 0.360 | 0.300 / 0.299 / 0.271 | 1 of 36 |
+| Growth, % a year | 0.480 / 0.461 / 0.472 | 0.440 / 0.465 / 0.491 | 16 of 36 |
+| Food per head | 1.030 / 1.031 / 1.052 | 1.044 / 1.034 / 1.020 | 15 of 36 |
+| Towns over 10,000 | 1.0 / 1.0 / 0.5 | 1.0 / 1.0 / 1.0 | 9 of 36 |
+| People in towns over 10,000, % | 5.9 / 5.3 / 2.9 | 4.8 / 4.5 / 3.7 | 14 of 36 |
+| Clergy, % of people | 1.23 / 1.25 / 1.20 | 1.28 / 1.23 / 1.25 | 21 of 36 |
+| Bankruptcies a century | 0.50 / 0.00 / 0.17 | 0.33 / 0.33 / 0.33 | 14 of 36 |
+| Forced loans a century | 1.00 / 1.00 / 1.67 | 2.33 / 1.83 / 1.83 | 21 of 36 |
+| Trade a year, gold | 221 / 211 / 226 | 185 / 190 / 199 | 8 of 36 |
+
+Seeds 1 and 2 at 1,000 years, plain / nudge 1 / nudge 2:
+
+| Measure | Seed 1, rules 20 | Seed 1, rules 24 | Seed 2, rules 20 | Seed 2, rules 24 |
+|---|---|---|---|---|
+| Grain held a head at year 300, years | 0.63 / 0.39 / 0.71 | 0.11 / 0.08 / 0.11 | 0.30 / 0.62 / 0.67 | 0.14 / 0.13 / 0.13 |
+| The same at year 1,000 | 0.42 / 0.42 / 0.65 | 0.08 / 0.08 / 0.10 | 0.47 / 0.52 / 0.47 | 0.15 / 0.16 / 0.14 |
+| The median town's at year 1,000 | 0.15 / 0.27 / 0.66 | 0.00 / 0.06 / 0.06 | 0.47 / 0.57 / 0.34 | 0.18 / 0.20 / 0.14 |
+| Merchants' grain, % of grain want | 0.0 / 0.0 / 0.0 | 2.7 / 2.2 / 2.5 | 0.0 / 0.0 / 0.0 | 2.9 / 2.9 / 2.7 |
+| Its trend, last third less middle third, points | 0.0 / 0.0 / 0.0 | 0.1 / 0.3 / 0.6 | 0.0 / 0.0 / 0.0 | 0.4 / 0.2 / -0.3 |
+| Town-years of famine, per 1,000 | 32.0 / 39.7 / 31.9 | 37.0 / 44.1 / 35.7 | 39.4 / 38.6 / 38.8 | 40.9 / 39.4 / 38.5 |
+| Growth, % a year | 0.276 / 0.247 / 0.237 | 0.212 / 0.186 / 0.214 | 0.237 / 0.254 / 0.269 | 0.220 / 0.204 / 0.187 |
+| Forced loans a century | 15.7 / 15.7 / 15.5 | 7.9 / 5.3 / 4.7 | 8.2 / 18.7 / 24.1 | 25.3 / 14.1 / 5.3 |
+| Trade a year, gold | 295 / 329 / 297 | 234 / 233 / 289 | 313 / 259 / 349 | 237 / 234 / 291 |
+
+The stores are where the record put them: a town holds two months or less, merchants carry three hundredths of a
+year, and none of it trends up over a thousand years. Famines that last one year are more common, and those that run
+for years are not: the record's own reading, that stores eased a single bad harvest and did nothing in the second of
+two. Grain prices swing less from year to year, by about a sixth in a town, as merchants sell into a lean year what
+they bought from a glut. Growth, food, clergy, people in great towns and bankruptcies stay inside rules 20's spread at 300
+years. Forced loans rise a little (above the spread at 300 years; fewer on seed 1 at 1,000, mixed on seed 2), and trade
+a year falls about a tenth, since a glut the merchants hold is grain a town no longer offers at once. At 1,000 years
+growth is lower in all six worlds (0.19 to 0.22% a year against 0.24 to 0.28%): the cost of thin stores compounds
+over centuries where the 300-year spread does not show it, and a later step may want to look at it.
+
+**What it does not do.** Merchants do not hoard in a famine (Ó Gráda finds hoarding no worse in famine years), bid
+against a town's bread, or buy where no glut is; there is no law against engrossing. The crown's granary feeds only its
+seat, buys only from its seat's glut, and does not crowd out the seat's merchants beyond taking that glut first.
+Nothing here draws a random number.
+
+The golden world (seed 3, 40 years at 120 x 68) grows differently and is stored again, as are the books on record and
+the snapshot layout. `tests/stores.rs` holds the carryover band (merchants hold 1% to 6% of a year's want in ordinary
+years of three small worlds, and a town in famine holds none), no runaway over a thousand years, and a dear year at a
+seat selling its crown's grain, booked. Three market tests leaned on rules 20's history and were steadied:
+`a_hungry_town_eats_the_food_its_market_bought_and_no_more` compares only towns whose granary was empty when the year
+began (salt keeps a granary, read from the market awake and as the mean asleep), `a_town_cut_off_grows_dear_and_a_fed_town_does_not`
+keys its towns by id (a town that fell after the markets' year shifted the markets), and
+`a_town_gains_from_trade_only_what_it_sold_and_bought` looks in three more worlds for a market that dealt nothing.
+`budget.rs` reads the markets at 23.3% to 28.2% of the rest of the year over seeds 1 to 7 (budget 28%), against
+16.9% to 24.0% for rules 20 by turns on the same loaded machine: in milliseconds the markets cost what they did (692
+to 728 against 688 to 812 over the seven worlds) and the rest of the year is about a tenth cheaper on rules 24's
+smaller worlds, so the share rose with no new cost in the market. One reading of six touched the limit.
+
+### Plain Iron needs iron (rules 25, 0.25.0)
+
+**Plain Iron needed nothing.** `craft` opens a metal to a smith by skill, by the people's material cap and by
+`NEEDS_MATERIAL`, which gated Steel and Silversteel on iron and the finer metals on brightsilver, adamantine ore and
+dragonbone, but not Iron itself. So a realm with no iron on its land and none bought armed as well as any other, and
+neither an iron road nor an embargo touched the commonest arms. Twelve seeds at 480 x 270 under rules 20: about half
+the standing realms hold no iron and are not supplied with it (median share 0.57 at year 100, 0.50 at year 300).
+Nothing in the markets read smiths either, so iron's want was its people's alone.
+
+**Now plain Iron needs iron held or supplied** (`crafts.rs` `IRON_NEEDS`, read with `NEEDS_MATERIAL` through
+`material_needs`; `Realm::has_resource` as before: a deposit, or the seat supplied last year). A realm with neither
+forges Bronze, the floor of `MATERIALS`, which needs nothing: copper and tin are no gate anywhere and every realm needs
+a metal it can always forge. The pick among open metals makes the same draw as before, so no draw is added.
+`IRON_NEEDS` lives in `crafts.rs` and not in `tables.rs`, which `gen_tables.py` still makes from the Python engine's
+tables (the tables check fails on a hand edit); it folds into `NEEDS_MATERIAL` once that table is owned by hand.
+
+**And the smiths send for it** (`trade.rs` `IRON_A_PIECE`): a realm's seat wants a load of iron for each piece its
+smiths forged last year (`Realm.made`, already in the snapshot), on top of its people's want and half again at war
+like the rest of it. Pieces in any metal count, Bronze too, or a realm fallen to Bronze would stop asking and never get
+its iron back. That bid is what lets an iron road or an embargo reach the arms: it is the same want whose half met
+makes a seat supplied.
+
+**Cut off, a realm keeps what it forged.** Every piece keeps its metal. The supply is last year's and a year of iron in
+store still counts, so a cut bites the year after the store runs short; from then the smiths forge Bronze and
+`Realm.arms` falls by the smoothing it always had, a tenth of the way to what was forged in each year something was: a
+plain-Iron realm (0.7) reads as Bronze (under 0.5) in four forging years, has lost half its edge in seven and nine
+tenths in twenty-two, and climbs back at the same pace when its iron returns. War raises the seat's iron want half
+again, so a seat just supplied can lose its iron by going to war, as it could lose Steel since rules 12. Nothing new is
+saved: the snapshot format and `LAYOUT` are unchanged.
+
+**What moved, against rules 20.** Twelve seeds at 300 years (480 x 270), medians plain / nudge 1 / nudge 2, and in how
+many of the 36 worlds rules 25 reads higher than its twin. A realm's arms tier is `Realm.arms` rounded (0 Bronze, 1
+Iron, 2 Steel); realms are those standing with a town; battles are the frontier battles, the better-armed side the
+one whose `Realm.arms` is higher by 0.05 or more.
+
+| Measure | Rules 20 | Rules 25 | Higher in |
+|---|---|---|---|
+| Realms at Bronze, share, year 100 | 0.28 / 0.27 / 0.31 | 0.67 / 0.70 / 0.68 | 36 of 36 |
+| at Iron, year 100 | 0.71 / 0.73 / 0.65 | 0.33 / 0.30 / 0.32 | 0 of 36 |
+| at Bronze, year 300 | 0.16 / 0.14 / 0.18 | 0.55 / 0.58 / 0.56 | 36 of 36 |
+| at Iron, year 300 | 0.57 / 0.65 / 0.65 | 0.28 / 0.19 / 0.22 | 2 of 36 |
+| at Steel and above, year 300 | 0.22 / 0.18 / 0.16 | 0.14 / 0.21 / 0.20 | 17 of 36 |
+| Arms of realms without iron, year 300 | 0.73 / 0.72 / 0.69 | 0.19 / 0.19 / 0.18 | 0 of 36 |
+| Realms without iron, share, year 100 | 0.57 / 0.51 / 0.50 | 0.58 / 0.57 / 0.59 | 22 of 36 |
+| the same, year 300 | 0.50 / 0.54 / 0.54 | 0.55 / 0.59 / 0.56 | 22 of 36 |
+| the same, mean of years 101 to 300 | 0.50 / 0.54 / 0.52 | 0.48 / 0.50 / 0.48 | 21 of 36 |
+| Iron wanted a year, loads, mean of years 101 to 300 | 1,165 / 1,128 / 1,056 | 1,205 / 1,266 / 1,210 | 27 of 36 |
+| Iron sold between towns a year, loads, the same | 369 / 361 / 389 | 401 / 394 / 390 | 25 of 36 |
+| Iron's world price, gold a load, the same | 0.0313 / 0.0313 / 0.0312 | 0.0306 / 0.0312 / 0.0310 | 15 of 36 |
+| Iron's price at seats with no iron deposit, year 300, times the base | 1.14 / 1.18 / 1.19 | 1.19 / 1.21 / 1.19 | 18 of 36 |
+| Iron's median town price, year 300, times the base | 1.12 / 1.12 / 1.10 | 1.15 / 1.14 / 1.13 | 21 of 36 |
+| Battles won by the better-armed side | 0.49 / 0.50 / 0.50 | 0.51 / 0.51 / 0.52 | 24 of 36 |
+| Battles with a better-armed side, share | 0.84 / 0.82 / 0.81 | 0.70 / 0.67 / 0.72 | 7 of 36 |
+| A side's strength in battle, mean | 766 / 732 / 709 | 749 / 727 / 761 | 15 of 36 |
+| Field host, % of people | 0.57 / 0.72 / 0.70 | 0.69 / 0.66 / 0.59 | 17 of 36 |
+| Wars declared | 532 / 541 / 513 | 539 / 553 / 565 | 22 of 36 |
+| Battles | 3,480 / 3,722 / 3,395 | 3,647 / 3,860 / 4,148 | 25 of 36 |
+| Realms fallen (founded less standing) | 141 / 139 / 134 | 135 / 136 / 140 | 22 of 36 |
+| Growth, % a year | 0.478 / 0.460 / 0.472 | 0.438 / 0.489 / 0.477 | 20 of 36 |
+| Trade a year, gold, over the run | 220.7 / 210.6 / 225.9 | 216.9 / 213.3 / 198.6 | 17 of 36 |
+| Trade at year 300 | 340 / 301 / 320 | 317 / 342 / 324 | 17 of 36 |
+
+Half the realms now arm in Bronze where a sixth to a third did, and a realm without iron reads 0.2 where it read 0.7.
+Iron is wanted and sold more, and the seats that buy it pay a little more, but the world's price does not move: the
+bid is at the seats only and adds a few per cent to a want that is mostly people's. Wars, battles, realms fallen,
+growth and trade stay inside rules 20's spread. `ageforge stats --spread` moves 7 measures of about a hundred (chance
+alone moves about ten); among the pairs, towns and markets are 3% more (interval clear of none), people living 10%,
+battles 8%, crowns in debt 41% (medians 5 to 6.5 a world, then 7 to 8.5), and children a mother 4% fewer (5.2 to 5.0, below the spread).
+The battle term is small by design (`1 + 0.04 * arms`, at most 2.8% between Bronze and Iron against a die of 0.6 to
+1.4), so the better-armed side wins barely more often, and fewer battles have one.
+
+**A larger bid was tried and dropped.** Three loads a piece made the price plain (world price 0.0313 to 0.0337 over
+years 101 to 300, higher in 32 of 36) but put growth above rules 20's spread (0.515 / 0.525 / 0.488, paired 8% up,
+interval 4.5% to 12%), and a larger seat want is a larger half to meet, so more realms went without iron (0.54 to 0.58).
+
+**Books carried abroad fall by a third** (works.md "a copy is carried by merchants" over the 36 worlds: 2,233 to 1,493;
+worlds with none, 8 to 16). `books_abroad` reads only the year's 128 busiest lanes (`LANES`), and the seats' iron bought
+from their own realms' mines crowds cross-realm lanes out of that list. `tests/lots.rs` searches on to seed 8 at 240 x
+135 for a book carried abroad (seeds 2 to 7 carry none under rules 25).
+
+`tests/arms.rs` holds the rule: in every year of three worlds a realm with no iron forges only Bronze and realms with
+iron forge Iron; a realm without iron whose seat the gods glut with iron is supplied the next year and forges Iron; and
+under the gods' embargo with every other realm, a realm armed from bought iron loses it and its arms follow nine tenths
+of the year before exactly in each forging year, its old pieces keeping their metal (seed 2: the Hold of Burdum, cut
+off 24 years, 0.68 to 0.05). The golden world grows differently and is stored again, as are the books on record: the
+same events in its chronicle, small numbers elsewhere, and iron in trade.md wanted 55 loads instead of 41.
+
+### Tyranny and reform (rules 26, 0.26.0)
+
+**Tyranny was temperament, and reform had nowhere to go.** A ruler's tyranny was a drip from their traits (a cruel ruler
+about +0.5 a year) kept at 98.5% a year, plus a few acts (a purge +8, a plotter executed +5, a faction's leader +6).
+Over twelve seeds at 480 x 270 for 300 years under rules 25, 0.1% to 0.2% of reigns reached 40 and none reached 60, so
+"is called a tyrant", the epithet, the liberty faction and the Concord's confrontation, all waiting at 40 or 60, never
+woke. Reform pressure built only where the great disliked their government, in practice tribal realms, and its targets
+asked for views the peoples could not hold: in a census of rules 20 (twelve worlds, 300 years) 161 of 162 reform rolls
+found no target, and there was no charter of liberties at all.
+
+**Now tyranny is a record of what a ruler does** (`governance.rs`). The acts the charters of the record name are
+counted against the crown that does them, through `tyrant_act`: a forced loan +20 and a default +20 (money without
+consent), each step of a crisis surtax +5, each duke stripped of a title after a failed faction +10, raising the
+crown's authority +12, and a rising of the common folk crushed by the crown's host +8 (risings at most +16 a year). A
+cruel ruler's acts count double, a paranoid one's double, one both three times. Executing a plotter or a faction's
+leader is +20 (was 5 and 6), whatever the temper. Every act, old and new, adds at most 40 a year (seizing the throne
+is not an act); the ledger for the year is kept in `memory::Scratch`, never saved, since acts happen only inside a
+year and a snapshot is written only between years. Tyranny keeps 99% of itself a year (was 98.5%), so a reign's acts
+fade slowly within it; the drip is unchanged, and temperament alone leaves a cruel and paranoid ruler under 25 after
+thirty years. The weights are the census's (two heavy acts in a few years make 40, three a tyrant), and the chronicle
+names the act that made one: "is called a tyrant now, after the forced loans". Fear saturates (`opinion.rs` `dread`
+reads at most 40 of tyranny), and against a tyrant a duke who would join a liberty faction is bolder by 5 for each town
+the realm lost this reign, up to five.
+
+**Reform gathers from grievance and defeat, and asks for what fits** (`civics.rs` `reform_year`). Pressure keeps 95%
+a year and gathers 0.02 for each point of the ruler's tyranny past 20, the burghers' anger (their mood below nought,
+weighed by their share), +1 for a forced loan, a default or a lost war, +0.3 for a surtax step or a town lost, and in a
+realm past tribal custom how far the great are from the rule they live under, as before. At 4 the great act, one year
+in five. They ask for the government that best fits their views, each weighed by their standing (a duke 3, a lord or
+councillor 2, a merchant by the realm's burgher share against a tenth, a priest 1), their views pushed against
+authority by the ruler's tyranny: a republic or a theocracy only where it fits better by 0.05, the gates are open
+(Guild Charters, a duchy or kingdom, ports or burghers; Monastery Schools and priests a fifth of the weight) and the
+realm has not changed its rule in 50 years; failing that a charter of liberties, if the ruler is a tyrant (25) or the
+crown sits above its first law, and no charter was granted in 30 years. Tribal custom takes neither. One
+`grant_charter` (`titles.rs`) serves the reformers and the liberty faction: the crown comes down a law, the ruler loses
+35 of tyranny and 10 of legitimacy, the pressure is spent, and both wait out the 30 years. A ruler gives way without a
+fight if their legitimacy is under 40, they are content or kind, or the realm lost three towns this reign; otherwise
+there is a reform war, won by the great at `0.35 + 0.3 (1 - legitimacy/100) + 0.03 x towns lost`, at most 0.8 (was a
+flat 0.45). Beaten in a war for a charter, the ruler keeps the throne and grants it; a war for a new form costs the
+ruler the throne as before. No draw is added: the yearly roll is drawn only for realms past tribal custom at 4, and the
+war's draw keeps its place. Nothing new is saved: the charter's cooldown and the 50 years' settle are entries of
+`Realm.ultimatum_cooldown`, so the snapshot format and `LAYOUT` are unchanged.
+
+**What moved, against rules 25.** Twelve seeds at 300 years (480 x 270), medians plain / nudge 1 / nudge 2, and in how
+many of the 36 worlds rules 26 reads higher than its twin. A reign's peak is the highest tyranny its ruler is seen at;
+the counts are of chronicle lines, a world-century (300 years are three).
+
+| Measure | Rules 25 | Rules 26 | Higher in |
+|---|---|---|---|
+| Reigns reaching 40, share | 0.18% / 0.13% / 0.07% | 4.1% / 3.6% / 3.7% | 36 of 36 |
+| Reigns reaching 60, share | 0 / 0 / 0 | 1.7% / 1.0% / 1.2% | 36 of 36 |
+| Called a tyrant, a world-century | 0 / 0 / 0 | 3.67 / 2.33 / 2.67 | 36 of 36 |
+| Charters of liberties, a world-century | 0 / 0 / 0 | 1.67 / 0.83 / 1.00 | 31 of 36 |
+| Reform wars, a world-century | 0 / 0 / 0 | 1.17 / 1.00 / 1.17 | 32 of 36 |
+| Republics and theocracies at year 300, share | 0 / 0 / 0 | 0 / 0 / 0 | 3 of 36 |
+| Risings | 18 / 17 / 12.5 | 17.5 / 19.5 / 16 | 21 of 36 |
+| Wars declared | 520 / 512 / 480 | 562 / 520 / 502 | 18 of 36 |
+| Realms fallen (founded less standing) | 148 / 142 / 145 | 140 / 139 / 143 | 16 of 36 |
+| Growth, % a year | 0.482 / 0.464 / 0.429 | 0.437 / 0.429 / 0.437 | 16 of 36 |
+| Trade a year, gold, over the run | 197 / 177 / 192 | 205 / 186 / 197 | 21 of 36 |
+
+Pooled over each nudge's twelve worlds: 3.5% to 4.2% of reigns reach 40 and 1.1% to 1.5% reach 60; a tyrant is named
+2.5 to 3.4 times a world-century, in every world; charters come 0.8 to 1.7 times a world-century, in 10 or 11 worlds
+of 12, all by reform (no liberty faction won one); reform wars 1.2 to 1.7. No realm took a new form by reform in 300
+years (Guild Charters come late and a republic must fit the great better by 0.05, which merchants worth a tenth of the
+burgher share never make it); the republics standing at 300 are free communes, at most 15% of a world's realms. Elves
+stay tribal through 300 years, so they neither take charters nor fight for them. Wars, realms fallen, growth and trade
+stay inside rules 25's spread. `ageforge stats --spread` moves 10 measures of about a hundred (chance alone moves about
+ten): battles and the war and people events up (the people's events with an interval clear of none: tyrants and their
+risings are told), population below the spread (246,000 / 236,000 / 222,000 to 222,000 / 221,000 / 216,000, paired
+0.98, interval 0.89 to 1.08), town wealth and trade loads a little down, children a mother up. Risings are 15% more
+among the pairs (interval 1.00 to 1.35), inside the spread.
+
+`governance.rs` and `civics.rs` hold the rule in their tests: each act's weight, the temper's multiples, the yearly cap
+with risings inside it, the decay and the drip alone, the line told once on crossing 60, fear saturating at 40; the best
+fit (a theocracy for priests of its views, the 0.05 margin, the 50 years' settle, a charter for a tyrant or a raised
+crown, the 30 years' cooldown, a republic only through its gates), a yielding ruler's charter, a tribal realm under any
+pressure taking none, a reform war for a charter that never costs the throne, and the year's pressure. The golden world
+and the books on record are stored again (seed 3's books part at year 16, where the slower decay first reaches a
+mood; its forty years tell no tyrant). Two tests were mended for the new history, neither by moving a seed:
+`tests/agency.rs` plays every hero and checks the deeds of the year (seed 5's first hero dies at sea before her turn,
+and the test read the order itself as her deed), and `tests/trade.rs` holds the cut-off town's price to its level only
+in the years its own want does not fall (seed 5's town now shrinks without salt, and its price follows its want down).
 
 ## Built in Rust only
 
