@@ -411,7 +411,9 @@ impl State {
         let before = self.year - self.memory_years;
         let mut held: HashSet<usize> = HashSet::new();
         for c in self.chars.iter() { held.extend(c.items.iter().copied()); }
-        for k in self.realms.iter() { held.extend(k.market.iter().chain(&k.treasury).chain(&k.made).copied()); }
+        // what a realm holds: its market and treasury (`Realm.made` is the metals its smiths forged in the year, by index
+        // into the metals table, not items)
+        for k in self.realms.iter() { held.extend(k.market.iter().chain(&k.treasury).copied()); }
         for r in self.ruins.iter() { held.extend(r.loot.iter().copied()); }
         for m in self.monsters.iter() { held.extend(m.items.iter().copied()); }
         for cy in self.cycles.iter() { held.insert(cy.relic); held.insert(cy.blade); }
