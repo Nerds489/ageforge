@@ -11,6 +11,7 @@
 /// `tests/world.rs` holds the fingerprint of a world for this version and fails when the two disagree.
 pub const RULES_VERSION: i64 = 20;
 
+pub mod agency;
 pub mod beasts;
 pub mod tongues;
 pub mod civics;
