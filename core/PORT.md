@@ -1130,6 +1130,59 @@ town of seed 7 that read 2.43 times its base at a quarter reads 5.64 at a half.
 
 The golden world and the books on record are stored again.
 
+### Rulers are styled by their realm's rank (rules 22, 0.22.0)
+
+**A ruler's title came from their own people alone** (`RULER_TITLE_M/F`, the kingdom row), so every Human ruler was a
+King or Queen and every Orc a Warchief, whatever they ruled: "King of the Duchy of Halhaven", "Warchief ... the
+Chiefdom of Ogggrub", a Queen at the head of the Empire of Oxmere. And because a breakaway takes the people of most of
+its towns while its leader may be of another, an Orc who led a Human duchy out was "Warchief of the Duchy of Halwick".
+Four worlds of 300 years at 480 x 270 (seeds 1 to 4) tied a title to a realm 5,303 times in their books (the
+crowning lines, the rise lines, the summary's realms table, every reign of the dynasties book) and 4,541 of them
+disagreed.
+
+**Now a ruler is styled by the realm they rule**: its government, its rank and its people, as `titles::style_for`
+names the realm, in the ruler's own sex (`titles::ruler_title`; `State::title_of` reads the realm a ruler holds).
+
+| Rank (the realm's style) | Humans | Elves | Dwarves | Orcs |
+|---|---|---|---|---|
+| tribe (the X Tribe, the Kin of X, the X Clans, the X Warband) | Chieftain, Chieftainess | Elder | Clan-Father, Clan-Mother | Chieftain |
+| chiefdom (the Chiefdom of X) | Chief | Chief | Chief | Chief |
+| duchy (the Duchy, Elven March, Hold, Warband of X) | Duke, Duchess | Marchlord, Marchlady | Thane | Warlord |
+| kingdom (the Kingdom, Sylvan Court, Under-Throne, Horde of X) | King, Queen | Elf-King, Elf-Queen | Under-King, Under-Queen | Warchief |
+| empire (the Empire, High Court, Deep Empire, Great Horde of X) | Emperor, Empress | Elf-Emperor, Elf-Empress | Under-Emperor, Under-Empress | Overlord |
+| hegemony (the Hegemony of X) | Hegemon | Hegemon | Hegemon | Hegemon |
+
+A republic's ruler (the Republic of X, the Free Commune of X) is its Consul and a theocracy's (the Holy See of X) its
+Pontiff, at any rank. Three names are given outside `style_for` whatever the government, and the title follows the
+name the realm carries (`titles::realm_ruler_title`): the Great Empire of a continent (the empire title of its
+people), the Hegemony, and the Dominion of a dark lord (Dark Lord, Dark Lady; its rank is kept underneath). The
+kingdom row is the old table, so each people keeps its own voice, carried up to empire and down to tribe; a style
+every people shares has one title for all; Orcs use one form for both sexes, as Warchief always did. The table lives
+in `titles.rs`, not `tables.rs`, which `gen_tables.py` makes from the Python reference.
+
+**The chronicle tells the title where it changes.** A rise names the ruler by the title held before it and the line
+names the new one: "Chieftain Briald I unites the clans around Halford and is hailed Chief: the Halford Tribe becomes
+the Chiefdom of Halford.", "Chief Gimdain I takes the title of Thane: the Chiefdom of Burforge becomes the Hold of
+Burforge." (it named the ruler after the rise, "Duke Garald I takes the title of Duke", and said "Duke" of Elves,
+Dwarves and Orcs too; it now also agrees with a plural name, "the Mordun Clans become"). `rank_names` adds the change
+to its lines ("..., and its King is styled Emperor"), tells the fall from a kingdom that it never told ("The Kingdom
+of Halhaven holds no kingdom title now; it is the Duchy of Halhaven, and its Queen is styled Duchess."), and names a
+realm through `style_for`, so a republic or a see that comes to hold a kingdom title keeps its name (it became "the
+Kingdom of X" with its Consul a King).
+
+**What it does not do.** It changes words only: no rank, government or name of a monarchy moves, and no draw is
+made. The dynasties book styles every reign of a realm by the realm's rank now, or at its fall, because the world
+keeps no rank per reign (a field of `Reign` would be a new snapshot format). The vassal holder of a duchy is still
+"Duke" or "Duchess of" its place for every people.
+
+Seeds 1 to 4 again: 0 of the same 5,303 pairings disagree. The worlds are the same apart from their words: every
+number in `metrics.json` but three is unchanged, and those three count the chronicle's entries, which the new fall
+line raises by 7, 11, 15 and 5 minor politics entries. The golden world (seed 3, 40 years at 120 x 68) keeps its
+counts and only its fingerprint moves; four of the nineteen books on record change (chronicle, details, dynasties,
+summary). `tests/titles.rs` (core) holds the table against an independent reading of every realm's name and a real
+rise in seeds 1 to 4; `game/tests/titles.rs` scans the books of seeds 1 to 4 over 300 years at 120 x 68 for any title
+beside a realm that does not carry it.
+
 ## Built in Rust only
 
 Systems added after the port live only in the Rust world; the Python engine has no counterpart to check them against.

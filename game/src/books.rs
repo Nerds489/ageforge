@@ -8,6 +8,7 @@ use world::people::{Character, NONE};
 use world::power::level_of;
 use world::prose::{cap, count};
 use world::state::State;
+use world::titles::realm_ruler_title;
 use world::tables::*;
 use world::works::sector_name;
 
@@ -48,10 +49,6 @@ fn full_name(c: &Character) -> String {
     n
 }
 
-fn title_of(c: &Character) -> &'static str {
-    if c.female { RULER_TITLE_F[c.people.min(3)] } else { RULER_TITLE_M[c.people.min(3)] }
-}
-
 /// A character's full name, or a plain word when the id points at no one.
 fn nm(st: &State, id: usize) -> String {
     if id != NONE && id < st.chars.len() { full_name(&st.chars[id]) } else { "no one".to_string() }
@@ -65,7 +62,7 @@ fn nm_or(st: &State, id: usize, other: &str) -> String {
 fn who(st: &State, id: usize) -> String {
     if id == NONE || id >= st.chars.len() { return "no one".to_string(); }
     let c = &st.chars[id];
-    if let Some((_, _, None)) = c.ruled { return format!("{} {}", title_of(c), full_name(c)); }
+    if let Some((_, _, None)) = c.ruled { return format!("{} {}", st.title_of(id), full_name(c)); }
     let sing = SINGULAR[c.people.min(3)];
     if c.concord { return format!("{} ({sing}, the Concord)", full_name(c)); }
     if c.clan != NONE { return format!("{} ({sing} shinobi, {})", full_name(c), clip(&SHINOBI_RANKS, c.srank)); }
@@ -188,7 +185,7 @@ fn summary(st: &State, seed: u64) -> Vec<String> {
         if rm.extinct || rm.ruler == NONE || rm.ruler >= st.chars.len() { continue; }
         let towns = alive_towns(st, k);
         let r = &st.chars[rm.ruler];
-        let ruler = format!("{} {}, age {}, level {}", title_of(r), full_name(r), r.age(st.year), r.level);
+        let ruler = format!("{} {}, age {}, level {}", realm_ruler_title(rm, r.female), full_name(r), r.age(st.year), r.level);
         let broke = if rm.parent != NONE { format!(", broke from {} in {}", realm_name(st, rm.parent), rm.founded_year) } else { String::new() };
         let house = if rm.house != NONE && rm.house < st.houses.len() { st.houses[rm.house].name.clone() } else { "-".into() };
         let corrupt = if rm.corrupt_seats.is_empty() { String::new() } else {
@@ -303,7 +300,8 @@ fn dynasties(st: &State) -> Vec<String> {
             let end = last.map(|e| e.to_string()).unwrap_or_else(|| if k.extinct { "?".into() } else { "...".into() });
             let yrs = last.unwrap_or(st.year) - r.start;
             let house = if c.house != NONE && c.house < st.houses.len() { ruled.insert(c.house); st.houses[c.house].name.clone() } else { "-".into() };
-            l.push(format!("| {} | {} {} | {house} | {}-{end} | {yrs} | {:.0} | {:.0} | {} |", i + 1, title_of(c), full_name(c), r.start,
+            // the world keeps no rank per reign: every reign is styled by the realm's rank now, or at its fall
+            l.push(format!("| {} | {} {} | {house} | {}-{end} | {yrs} | {:.0} | {:.0} | {} |", i + 1, realm_ruler_title(k, c.female), full_name(c), r.start,
                            r.legit.or(c.legitimacy).unwrap_or(0.0), r.tyranny, r.how.clone().unwrap_or_else(|| if k.extinct { "the realm fell".into() } else { "reigning".into() })));
         }
         let mut hs: Vec<&world::people::House> = ruled.iter().map(|&h| &st.houses[h]).collect();
