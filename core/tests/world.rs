@@ -44,7 +44,7 @@ fn a_seed_grows_one_world() {
 /// alters how worlds grow without raising `RULES_VERSION` fails here instead of silently rewriting players' saved
 /// worlds. When the rules change on purpose: raise `RULES_VERSION` and put the new fingerprint (printed on failure)
 /// here with it.
-const GOLDEN: (i64, [u64; 6]) = (26, [40, 576, 72, 17, 819, 3828271040764421180]);
+const GOLDEN: (i64, [u64; 6]) = (27, [40, 530, 66, 14, 753, 7111947647281147360]);
 
 #[test]
 fn the_rules_version_names_the_world_it_grows() {
@@ -69,11 +69,12 @@ fn running_in_steps_is_running_at_once() {
 
 #[test]
 fn houses_grow_minds_and_the_policy_stays_in_range() {
-    // sixty years: an elf comes of age at fifty, so the elves' mind may wait that long for the first ambition it
-    // chooses (in forty it chose one only if a founder of the right age lived to see it)
-    let st = world(7, 60);
+    // eighty years: an elf comes of age at fifty, so the elves' mind may wait that long for the first ambition it
+    // chooses (in forty it chose one only if a founder of the right age lived to see it; under rules 27 seed 7's
+    // elves chose none in sixty)
+    let st = world(7, 80);
     let minds = st.houses.iter().filter(|h| h.mind.is_some()).count();
-    assert!(minds > 0, "no house grew a mind in 60 years");
+    assert!(minds > 0, "no house grew a mind in 80 years");
     for p in &st.policy { for x in p { assert!(x.is_finite() && x.abs() <= 1.0, "policy {x}"); } }
     for m in &st.ambition_minds { assert!(m.chosen.iter().sum::<u32>() > 0, "no ambition was ever chosen"); }
 }

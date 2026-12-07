@@ -1,0 +1,8 @@
+{
+  "type": "orders",
+  "orders": [
+    {"do": "journal", "text": "Year 201. Aelloth's College has named me Guildmaster. The old Laeloth had the courtesy to step aside before I had to ask; the war between Aelloth and Mellind seems not to touch the College's politeness. I will keep the seat. A library is worth more than a crown and costs less."}
+  ],
+  "say": "I take the Guildmaster's seat at Aelloth and keep to my books.",
+  "sleep": 5
+}

@@ -1,0 +1,52 @@
+{
+ "results": [
+  {
+   "do": "deed",
+   "ok": true,
+   "said": "Ithriel goes to serve the crown each year until told otherwise."
+  },
+  {
+   "do": "ambition",
+   "error": "Ithriel set their heart on something new in year 200; not again before year 210",
+   "ok": false
+  },
+  {
+   "do": "policy",
+   "ok": true,
+   "said": "Ithriel leans for it on relief (it holds once they rule)."
+  },
+  {
+   "do": "policy",
+   "ok": true,
+   "said": "Ithriel leans a little for it on tax relief (it holds once they rule)."
+  },
+  {
+   "do": "policy",
+   "ok": true,
+   "said": "Ithriel leans for it on thrift (it holds once they rule)."
+  },
+  {
+   "do": "policy",
+   "ok": true,
+   "said": "Ithriel leans against it on forced loans (it holds once they rule)."
+  },
+  {
+   "do": "policy",
+   "ok": true,
+   "said": "Ithriel leans strongly against it on war (it holds once they rule)."
+  },
+  {
+   "do": "policy",
+   "ok": true,
+   "said": "Ithriel leans strongly for it on peace (it holds once they rule)."
+  },
+  {
+   "do": "journal",
+   "ok": true,
+   "said": ""
+  }
+ ],
+ "turn": 2,
+ "type": "results",
+ "year": 201
+}

@@ -369,7 +369,7 @@ impl State {
                 self.chars[d].duchies.retain(|&x| x != dk);
                 self.remember(d, r, "revoked my title", -40.0, 0.5);
                 self.tyrant_act(r, crate::governance::ACT_REVOCATION, "taking the dukes' titles");
-                if d == leader && self.chars[d].alive && self.rng.random() < 0.6 {
+                if d == leader && self.chars[d].alive && self.rng.random() < 0.6 && self.come_for(d, k, false) == crate::fates::Fate::Dies {
                     self.remember_kin(d, r, "executed my kin", -60.0);
                     self.reluct(r, "execute", "an execution");
                     let why = format!("was executed for leading a {kind} faction against {} {}", self.chars[r].name, self.chars[r].regnal.clone().unwrap_or_default());
@@ -396,7 +396,7 @@ impl State {
                     for c in cands { let s = self.claim_of(c); if s > best.0 { best = (s, c); } }
                     best.1
                 };
-                self.kill_by(r, "was deposed by a faction of the great and did not survive it".into(), true, NONE);
+                if self.come_for(r, k, true) == crate::fates::Fate::Dies { self.kill_by(r, "was deposed by a faction of the great and did not survive it".into(), true, NONE); }
                 self.end_reign(k, "deposed by a faction");
                 self.crown(k, claimant, "raised up when the line failed");
             }

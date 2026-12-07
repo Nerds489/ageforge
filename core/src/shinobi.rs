@@ -211,7 +211,7 @@ impl State {
                     self.gain_fame(c, "shinobi", 2.0 + r);
                 } else {
                     self.clans[cl].lost += 1;
-                    if self.rng.random() < 0.2 { self.kill(c, "died on a mission no one will speak of".into()); }
+                    if self.rng.random() < self.peril(c, 0.2) { self.kill(c, "died on a mission no one will speak of".into()); }
                 }
             }
             "beast" => {
@@ -248,7 +248,8 @@ impl State {
                 if tgts.is_empty() { return; }
                 let t = tgts[self.rng.integers(0, tgts.len() as i64) as usize];
                 let defence = self.cr(&self.chars[t], true) * if self.chars[t].undead { 2.0 } else { 1.0 } + 10.0 * self.court_guard(tp, t);
-                if self.rng.random() < pw / (pw + 3.0 * defence + 500.0) {
+                let sf = self.cr(&self.chars[c], true);
+                if self.rng.random() < pw / (pw + 3.0 * defence + 500.0) && !self.attempt_on(t, sf, ", by a shinobi") {
                     self.chars[c].gold += 400.0;
                     self.gain_fame(c, "shinobi", 40.0);
                     let tx = format!("{} dies in the night with no wound but a needle-mark: {} has done its work for the {}.", self.who(t), self.clans[cl].name, self.pname(client));

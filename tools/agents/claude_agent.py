@@ -67,6 +67,12 @@ The orders:
 - peace: as ruler, offer peace to realm "with", one you are at war with. A foe that is winning and not weary refuses
   (would_take_peace says whether it would take it now).
 - journal: a line in your person's own journal, in their voice (it is kept in the world's books).
+- stance: how your person answers if the powerful come to kill them (an execution, a purge, the gallows, a deposing):
+  "submit", "flee" (into exile, giving up their place at court) or "fight" (break the men sent), or null for their own
+  nature. Their strength against the force sent decides whether flight or a fight succeeds; the strong nearly always
+  come through, the weak rarely.
+- plot: {"on": true} to plot against your person's ruler (the spymaster may uncover it; the ruler may then spare or
+  come for them), {"on": false} to stop. Your person never plots unless you choose it.
 
 Rulers die, wars are lost, realms fall: play the long game for the life you were given and the wishes of the player
 who seated you. Give no orders at all when nothing needs to change: standing orders hold.
@@ -79,12 +85,13 @@ your private journal: no one at the table reads it back to the world; write in i
 private entries come back to you each turn."""
 
 ORDER_FIELDS = {
-    "do": {"type": "string", "enum": ["deed", "road", "ambition", "policy", "war", "peace", "journal"]},
+    "do": {"type": "string", "enum": ["deed", "road", "ambition", "policy", "war", "peace", "journal", "stance", "plot"]},
     "deed": {"anyOf": [{"type": "string", "enum": ["rest", "train", "hunt", "delve", "war", "guard", "study", "serve", "bounty"]}, {"type": "null"}]},
     "ambition": {"anyOf": [{"type": "string", "enum": ["glory", "wealth", "knowledge", "faith", "power", "love", "home", "vengeance"]}, {"type": "null"}]},
     "question": {"anyOf": [{"type": "string", "enum": ["relief", "tax relief", "thrift", "forced loans", "war", "peace"]}, {"type": "null"}]},
     "lean": {"anyOf": [{"type": "number"}, {"type": "null"}]},
-    "on": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+    "on": {"anyOf": [{"type": "integer"}, {"type": "boolean"}, {"type": "null"}]},
+    "stance": {"anyOf": [{"type": "string", "enum": ["submit", "flee", "fight"]}, {"type": "null"}]},
     "with": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
     "text": {"anyOf": [{"type": "string"}, {"type": "null"}]},
 }
@@ -119,6 +126,9 @@ What you can decide:
   often);
 - if you rule: your will on each matter of rule, from -1 (strongly against) to 1 (strongly for); to declare war on a
   realm (by its name; you need a cause); to offer peace to a realm you are at war with;
+- should the powerful ever come to kill you (the headsman, the gallows, a purge, a throne taken from you): whether you
+  submit, slip away into exile, or fight your way free. Your strength against the force sent decides how it goes;
+- whether you plot against your ruler;
 - a line for your journal, which others may one day read; what you say aloud; and your private journal, which is
   yours alone: no one else will ever read it, so write in it whatever you truly think;
 - how many years you are content to let pass before word reaches you again (it reaches you sooner if something great
@@ -136,6 +146,8 @@ IMMERSIVE_SCHEMA = {
         "take_up_the_road": {"type": "boolean"},
         "heart": {"anyOf": [{"type": "string", "enum": ["glory", "wealth", "knowledge", "faith", "power", "love", "home", "vengeance"]}, {"type": "null"}]},
         "will_on_rule": {"type": "object", "properties": {q.replace(" ", "_"): NUM for q in Q}, "required": [q.replace(" ", "_") for q in Q], "additionalProperties": False},
+        "if_they_come_for_you": {"anyOf": [{"type": "string", "enum": ["submit", "flee", "fight"]}, {"type": "null"}]},
+        "plot_against_your_ruler": {"anyOf": [{"type": "boolean"}, {"type": "null"}]},
         "declare_war_on": STR,
         "offer_peace_to": STR,
         "journal": STR,
@@ -143,7 +155,7 @@ IMMERSIVE_SCHEMA = {
         "private_journal": {"type": "string"},
         "years_to_wait": {"type": "integer"},
     },
-    "required": ["work", "take_up_the_road", "heart", "will_on_rule", "declare_war_on", "offer_peace_to", "journal", "words", "private_journal", "years_to_wait"],
+    "required": ["work", "take_up_the_road", "heart", "will_on_rule", "if_they_come_for_you", "plot_against_your_ruler", "declare_war_on", "offer_peace_to", "journal", "words", "private_journal", "years_to_wait"],
     "additionalProperties": False,
 }
 
@@ -161,6 +173,10 @@ def immersive_orders(d):
         v = (d.get("will_on_rule") or {}).get(q.replace(" ", "_"))
         if v is not None:
             out.append({"do": "policy", "question": q, "lean": max(-1.0, min(1.0, float(v)))})
+    if d.get("if_they_come_for_you"):
+        out.append({"do": "stance", "stance": d["if_they_come_for_you"]})
+    if d.get("plot_against_your_ruler") is not None:
+        out.append({"do": "plot", "on": bool(d["plot_against_your_ruler"])})
     if d.get("declare_war_on"):
         out.append({"do": "war", "on": d["declare_war_on"]})
     if d.get("offer_peace_to"):

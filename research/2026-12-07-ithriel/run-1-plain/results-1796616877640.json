@@ -1,0 +1,22 @@
+{
+ "results": [
+  {
+   "do": "ambition",
+   "ok": true,
+   "said": "Ithriel sets their heart on knowledge, to understand how the world works."
+  },
+  {
+   "do": "deed",
+   "ok": true,
+   "said": "Ithriel goes to study each year until told otherwise."
+  },
+  {
+   "do": "journal",
+   "ok": true,
+   "said": ""
+  }
+ ],
+ "turn": 1,
+ "type": "results",
+ "year": 200
+}

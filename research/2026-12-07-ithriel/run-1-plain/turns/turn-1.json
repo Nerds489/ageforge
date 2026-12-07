@@ -1,0 +1,300 @@
+{
+ "every": 5,
+ "news": [
+  [
+   190,
+   "politics",
+   "The High Court of Mellind has lost its kingdoms; it is the Sylvan Court of Mellind now."
+  ],
+  [
+   191,
+   "politics",
+   "**A new dynasty.** Lorion I of the Line of Ilidell is crowned Elf-King of the Sylvan Court of Mellind, chosen by the great of the realm (legitimacy 62)."
+  ],
+  [
+   197,
+   "war",
+   "**War.** Elf-King Lorion I of the Sylvan Court of Mellind declares war on the Sylvan Court of Aelloth, wanting the war beasts that the Duchy of Yseorien holds. The road that brought salt from Aelloth to Mellind is cut, and three others with it."
+  ],
+  [
+   199,
+   "war",
+   "**The Sylvan Court of Aelloth loses the war for war beasts brought by the Sylvan Court of Mellind.** After 2 years, the Sylvan Court of Mellind takes the Duchy of Yseorien (2 towns)."
+  ],
+  [
+   200,
+   "god",
+   "**God.** Ithriel gains the trait abyssblood."
+  ],
+  [
+   200,
+   "god",
+   "**God.** Ithriel gains the trait starblood."
+  ],
+  [
+   200,
+   "magic",
+   "**Ithriel (Elf Wizard 27) casts Shattering Gale**, the first fifth-tier spell in the history of the world."
+  ],
+  [
+   200,
+   "heroes",
+   "Ithriel (Elf Archmage 30) reaches level 30 and becomes an Archmage."
+  ],
+  [
+   200,
+   "magic",
+   "**Ithriel (Elf Archmage 30) casts Starfall Lance**, the first sixth-tier spell in the history of the world."
+  ],
+  [
+   200,
+   "magic",
+   "**Ithriel (Elf Knight 36) casts Time's Stillness**, the first seventh-tier spell in the history of the world."
+  ],
+  [
+   200,
+   "magic",
+   "**Ithriel (Elf Knight 60) casts Ninefold Ruin**, the first eighth-tier spell in the history of the world."
+  ],
+  [
+   200,
+   "magic",
+   "**Ithriel (Elf Knight 66) casts Sky-Breaker Meteor**, the first ninth-tier spell in the history of the world."
+  ],
+  [
+   200,
+   "magic",
+   "**Ithriel (Elf Knight 96) casts Dawn Unending**, the first tenth-tier spell in the history of the world."
+  ],
+  [
+   200,
+   "god",
+   "**God.** Ithriel, a Elven woman of 150, is set down in the Sylvan Court of Mellind by the gods' hand."
+  ]
+ ],
+ "timeout_s": 1800,
+ "turn": 1,
+ "type": "turn",
+ "year": 200,
+ "you": {
+  "age": 150,
+  "alive": true,
+  "ambition": {
+   "met": null,
+   "now": ""
+  },
+  "children": 0,
+  "classes": [
+   "Wizard 30",
+   "Archmage 6",
+   "Knight 64"
+  ],
+  "gold": 0.0,
+  "happiness": 0.0,
+  "health": 5.2,
+  "hero": true,
+  "hero_view": {
+   "deed_ordered": null,
+   "deeds": [
+    [
+     "rest",
+     "rest and mend"
+    ],
+    [
+     "train",
+     "train"
+    ],
+    [
+     "hunt",
+     "hunt the nearest monster"
+    ],
+    [
+     "delve",
+     "delve into the nearest ruin"
+    ],
+    [
+     "war",
+     "fight in the realm's wars"
+    ],
+    [
+     "guard",
+     "guard their town"
+    ],
+    [
+     "study",
+     "study"
+    ],
+    [
+     "serve",
+     "serve the crown"
+    ],
+    [
+     "bounty",
+     "hunt bounties"
+    ]
+   ],
+   "guild_advice": [
+    [
+     "war",
+     92.7
+    ],
+    [
+     "study",
+     90.06
+    ],
+    [
+     "bounty",
+     89.82
+    ],
+    [
+     "guard",
+     89.5
+    ],
+    [
+     "serve",
+     88.3
+    ],
+    [
+     "train",
+     84.98
+    ],
+    [
+     "rest",
+     77.4
+    ],
+    [
+     "delve",
+     64.48
+    ],
+    [
+     "hunt",
+     64.2
+    ]
+   ],
+   "last_deed": null
+  },
+  "home": "Mellind",
+  "hp": 100.0,
+  "id": 7127,
+  "inborn": [
+   "abyssblood",
+   "starblood"
+  ],
+  "journal": [
+   [
+    200,
+    "lives",
+    "From now on, The Archmage makes their choices."
+   ],
+   [
+    200,
+    "god",
+    "The gods turn their eyes on them, aged 150."
+   ],
+   [
+    50,
+    "lives",
+    "Came out of the deep forest in year 200, already older than the oldest court of Mellind, already a master of the tenth tier."
+   ]
+  ],
+  "level": 100,
+  "magic_tier": 10,
+  "name": "Ithriel (Elf Knight 100)",
+  "options": {
+   "ambition": [
+    [
+     "glory",
+     "glory, a name the songs will keep"
+    ],
+    [
+     "wealth",
+     "wealth, never to be hungry again"
+    ],
+    [
+     "knowledge",
+     "knowledge, to understand how the world works"
+    ],
+    [
+     "faith",
+     "the faith, and a life given to it"
+    ],
+    [
+     "power",
+     "power, a seat among those who rule"
+    ],
+    [
+     "love",
+     "love, and a family of their own"
+    ],
+    [
+     "home",
+     "a quiet life, home and hearth"
+    ],
+    [
+     "vengeance",
+     "vengeance on the one who took their parent"
+    ]
+   ],
+   "deed": [
+    "rest",
+    "train",
+    "hunt",
+    "delve",
+    "war",
+    "guard",
+    "study",
+    "serve",
+    "bounty"
+   ],
+   "journal": true,
+   "policy": [
+    "relief",
+    "tax relief",
+    "thrift",
+    "forced loans",
+    "war",
+    "peace"
+   ],
+   "road": false
+  },
+  "orders": {
+   "deed": null,
+   "latest": [
+    [
+     200,
+     "The Archmage plays Ithriel (Elf Knight 100) from year 200."
+    ]
+   ],
+   "policy": {
+    "forced loans": null,
+    "peace": null,
+    "relief": null,
+    "tax relief": null,
+    "thrift": null,
+    "war": null
+   },
+   "seat": "The Archmage",
+   "since": 200
+  },
+  "origin": "wanderer",
+  "people": "Elves",
+  "personality": [
+   "ambitious",
+   "patient",
+   "arrogant"
+  ],
+  "realm": {
+   "id": 19,
+   "name": "the Sylvan Court of Mellind",
+   "people": "Elves",
+   "rank": "kingdom",
+   "ruler": "Lorion",
+   "towns": 7
+  },
+  "renown": 0.0,
+  "sex": "woman",
+  "spouse": "",
+  "stress": 0.0,
+  "year": 200
+ }
+}

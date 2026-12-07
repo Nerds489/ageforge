@@ -215,7 +215,7 @@ impl State {
                     if adm != NONE && self.chars[adm].alive {
                         self.use_skill(adm, skill_ix("Seamanship"), 2.0);
                         self.gain_fame(adm, "admiral", if won { 40.0 } else { 5.0 });
-                        if !won && self.rng.random() < 0.15 { let why = format!("went down with the flagship of {}", self.realms[k].name); self.kill(adm, why); }
+                        if !won && self.rng.random() < self.peril(adm, 0.15) { let why = format!("went down with the flagship of {}", self.realms[k].name); self.kill(adm, why); }
                     }
                 }
                 if !pl.is_empty() && self.rng.random() < 0.5 {
@@ -572,6 +572,8 @@ impl State {
     }
 
     fn captured(&mut self, p: usize, k: usize) {
+        // the navy must hold them first (`fates`)
+        if self.come_for(p, k, false) != crate::fates::Fate::Dies { return; }
         let kn = self.realms[k].name.clone();
         self.plog(p, format!("is taken by the navy of {kn} and hanged at the harbour mouth."));
         let b = self.chars[p].bounty;

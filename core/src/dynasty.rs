@@ -447,6 +447,8 @@ impl State {
         }
         let rc = &self.chars[reg];
         if rc.has_trait("ambitious") && (rc.has_trait("cruel") || rc.has_trait("deceitful")) && self.rng.random() < 0.04 {
+            let rf = self.cr(&self.chars[reg], true);
+            if self.attempt_on(r, rf, "") { return; }
             let text = format!("The child-ruler {} dies in the night. No one asks the regent, {}, any questions.", self.who(r), self.who(reg));
             self.say("politics", text, false);
             self.kill_by(r, "died in mysterious circumstances".into(), false, reg);
@@ -466,7 +468,9 @@ impl State {
         let plotters: Vec<usize> = self.adults_of(k, NONE).into_iter().filter(|&c| {
             let cc = &self.chars[c];
             let vend = cc.vendettas.iter().any(|v| v.0 == r);
-            c != r && (cc.house == house || cc.renown > 150.0 || c == regent) && (cc.has_trait("ambitious") || vend || self.opinion(c, r) < 0.0)
+            // a played person plots only when their hand says so (`agency`), whatever their nature
+            let willing = match self.hands.get(&c) { Some(h) => h.plot, None => cc.has_trait("ambitious") || vend || self.opinion(c, r) < 0.0 };
+            c != r && (cc.house == house || cc.renown > 150.0 || c == regent) && willing
         }).collect();
         for p in plotters {
             // about one ruler in a hundred is murdered each year (Eisner 2011, European monarchs 600-1800), most by
@@ -474,6 +478,10 @@ impl State {
             // least of them has some chance
             let chance = (0.015 * (self.chars[p].attr(3, y) - 0.6 * guard - 2.0).max(1.0)).min(0.08) * self.ambition_bias(p, "plot");
             if self.rng.random() < chance {
+                // the blow may be turned: a ruler strong enough outlives the knife (`fates`)
+                let pf = self.cr(&self.chars[p], true);
+                let by = format!(", and the court whispers the name of {}", self.chars[p].name);
+                if self.attempt_on(r, pf, &by) { self.remember_kin(r, p, "tried to murder me", -80.0); continue; }
                 let text = format!("{} is murdered. The court whispers the name of {}.", self.who(r), self.who(p));
                 self.say("crime", text, false);
                 self.remember_kin(r, p, "murdered my kin", -80.0);
@@ -481,7 +489,7 @@ impl State {
                 return;
             }
             if spy != NONE && self.rng.random() < 0.002 * self.chars[spy].attr(3, y) {
-                let text = format!("{}, spymaster of {}, uncovers a plot; {} is put to death.", self.who(spy), self.realms[k].name, self.who(p));
+                let text = format!("{}, spymaster of {}, uncovers a plot by {}.", self.who(spy), self.realms[k].name, self.who(p));
                 self.say("politics", text, false);
                 let rc = &self.chars[r];
                 let spare = if rc.has_trait("cruel") { 0.1 } else if rc.has_trait("compassionate") || rc.has_trait("forgiving") { 0.85 } else { 0.45 };
@@ -489,6 +497,10 @@ impl State {
                     self.gain_hook(r, p, "strong", ", sparing a plotter's life in exchange for their loyalty");
                     continue;
                 }
+                // the crown sends for them; they answer as they will, and their strength counts (`fates`)
+                if self.come_for(p, k, false) != crate::fates::Fate::Dies { continue; }
+                let text = format!("{} is put to death.", self.who(p));
+                self.say("politics", text, false);
                 self.remember_kin(p, r, "executed my kin", -60.0);
                 self.reluct(r, "execute", "an execution");
                 let text = format!("was executed for plotting against {} {}", self.chars[r].name, self.chars[r].regnal.clone().unwrap_or_default());
@@ -664,7 +676,7 @@ impl State {
             self.towns[t].wealth *= 0.8;
         }
         self.realms[k].civil_wars += 1;
-        let slain = self.rng.random() < 0.6;
+        let slain = self.rng.random() < self.peril(lose, 0.6);
         let fate = if slain { "is slain" } else { "flees into exile" };
         let text = format!("**Succession war.** {} and {} both claim {}. After {yrs} year{} of war {} holds the throne, and {} {fate}.",
                            self.who(a), self.who(b), self.realms[k].name, if yrs > 1 { "s" } else { "" }, self.who(win), self.chars[lose].name);

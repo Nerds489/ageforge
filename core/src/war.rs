@@ -462,7 +462,7 @@ impl State {
                     claimant = kids.into_iter().min_by_key(|&x| self.chars[x].born).unwrap_or(NONE);
                 }
                 if claimant != NONE && self.chars[claimant].alive && rb != NONE {
-                    self.kill_by(rb, format!("was deposed by {an} and did not survive it"), true, ra);
+                    if self.come_for(rb, a, true) == crate::fates::Fate::Dies { self.kill_by(rb, format!("was deposed by {an} and did not survive it"), true, ra); }
                     self.end_reign(b, &format!("deposed by {an}"));
                     self.chars[claimant].realm = b;
                     self.crown(b, claimant, "raised up when the line failed");
@@ -471,7 +471,7 @@ impl State {
                 } else { "wins, but has no one to crown".into() }
             };
             let av = w.avenge;
-            if av != NONE && self.chars[av].alive && ra != NONE && self.chars[ra].alive {
+            if av != NONE && self.chars[av].alive && ra != NONE && self.chars[ra].alive && self.come_for(av, a, false) == crate::fates::Fate::Dies {
                 let whom = self.chars[ra].vendettas.iter().find(|x| x.0 == av).map(|x| x.2.clone()).unwrap_or("their beloved".into());
                 let why = format!("was executed in vengeance by {}", self.chars[ra].name);
                 self.kill_by(av, why, false, ra);
@@ -797,7 +797,7 @@ impl State {
             format!("{}The Battle of {where_}{} {lead} ({wmen}) breaks {ln} ({lmen}){under}; {fall}.", if big { "**" } else { "" }, if big { ".**" } else { "." })
         };
         self.say("war", text, !big);
-        if cl != NONE && self.chars[cl].alive && self.rng.random() < 0.08 {
+        if cl != NONE && self.chars[cl].alive && self.rng.random() < self.peril(cl, 0.08) {
             let how = if skirmish { format!("fell in a skirmish near {where_}") } else { format!("fell at the Battle of {where_}") };
             self.kill_by(cl, how, false, cw);
         }
@@ -947,7 +947,7 @@ impl State {
                 self.armies[ai].done = true;
                 if home != NONE { self.towns[home].rising = None; }
                 let r = self.realms[k].ruler;
-                if c != NONE && self.chars[c].alive && r != NONE {
+                if c != NONE && self.chars[c].alive && r != NONE && self.come_for(c, k, false) == crate::fates::Fate::Dies {
                     let why = format!("was hanged when {} was crushed", self.armies[ai].name);
                     self.kill_by(c, why, false, r);
                 }
@@ -1116,7 +1116,7 @@ impl State {
         for f in 0..n {
             if self.realms[f].extinct || !self.at_war(f) { continue; }
             let r = self.realms[f].ruler;
-            if r != NONE && self.chars[r].alive && self.chars[r].has_trait("brave") && !self.chars[r].undead && self.chars[r].adult(self.year) && self.rng.random() < 0.015 {
+            if r != NONE && self.chars[r].alive && self.chars[r].has_trait("brave") && !self.chars[r].undead && self.chars[r].adult(self.year) && self.rng.random() < self.peril(r, 0.015) {
                 let fid = (0..n).find(|&o| self.war[f][o]).unwrap();
                 let foe = self.pname(fid);
                 let by = self.realms[fid].ruler;

@@ -1,0 +1,165 @@
+{
+ "dispatch": "The year is 200.\nYou are Ithriel, 150 years old, of the Elves; Wizard, Archmage. In your craft you are beyond any living rival.\nYour sorcery reaches the tenth circle.\nYou are in middling health, unhurt; without a coin to your name, unknown beyond your own door, at peace with yourself, neither glad nor sorrowful.\nYou live in Yseorien, in the Sylvan Court of Yseorien of the Elves, ruled by Ithlas.\nYour heart is set on nothing yet.\nYou walk the hero's road; each year you go wherever the heroes' guild sends you.\nThe heroes' guild would have you guard your town, or serve the crown at court, or train, or hunt the bounties posted on the wicked.\n\nWhat has befallen you of late:\n  Of old: Came out of the deep forest in the two hundredth year, older than the oldest court of Yseorien, already the master of the tenth circle of magic.\n\nWhat is said in the realm:\n  159: War. Elf-King Ithlas I of the Sylvan Court of Yseorien declares war on the Sylvan Court of Eriloth, a war of conquest for the Duchy of Yseorien.\n  162: The host of the Sylvan Court of Yseorien takes Eriloth, seat of the Sylvan Court of Eriloth, after a siege.\n  182: War. Elf-King Ithlas I of the Sylvan Court of Yseorien declares war on the Elven March of Aelloth over the Duchy of Thathas, which the old titles give them. The road that brought wine from Iliwen to Yseorien is cut, and four others with it.\n  185: The war over a de jure claim of the Sylvan Court of Yseorien against the Elven March of Aelloth is won after 3 years: the Sylvan Court of Yseorien takes the Duchy of Thathas (1 town).\n  200: Ithriel grows in power and becomes an Archmage.\n  200: Ithriel casts Starfall Lance, the first sixth-tier spell in the history of the world.\n  200: Ithriel casts Time's Stillness, the first seventh-tier spell in the history of the world.\n",
+ "memories": [
+  [
+   null,
+   "Came out of the deep forest in the two hundredth year, older than the oldest court of Yseorien, already the master of the tenth circle of magic."
+  ]
+ ],
+ "news": [
+  [
+   159,
+   "War. Elf-King Ithlas I of the Sylvan Court of Yseorien declares war on the Sylvan Court of Eriloth, a war of conquest for the Duchy of Yseorien."
+  ],
+  [
+   162,
+   "The host of the Sylvan Court of Yseorien takes Eriloth, seat of the Sylvan Court of Eriloth, after a siege."
+  ],
+  [
+   182,
+   "War. Elf-King Ithlas I of the Sylvan Court of Yseorien declares war on the Elven March of Aelloth over the Duchy of Thathas, which the old titles give them. The road that brought wine from Iliwen to Yseorien is cut, and four others with it."
+  ],
+  [
+   185,
+   "The war over a de jure claim of the Sylvan Court of Yseorien against the Elven March of Aelloth is won after 3 years: the Sylvan Court of Yseorien takes the Duchy of Thathas (1 town)."
+  ],
+  [
+   200,
+   "Ithriel grows in power and becomes an Archmage."
+  ],
+  [
+   200,
+   "Ithriel casts Starfall Lance, the first sixth-tier spell in the history of the world."
+  ],
+  [
+   200,
+   "Ithriel casts Time's Stillness, the first seventh-tier spell in the history of the world."
+  ]
+ ],
+ "private_journal": [],
+ "timeout_s": 3600,
+ "turn": 1,
+ "type": "turn",
+ "view": {
+  "age": 150,
+  "born_with": [
+   "slow",
+   "abyssblood",
+   "starblood"
+  ],
+  "callings": [
+   "Wizard",
+   "Archmage"
+  ],
+  "fame": "unknown beyond your own door",
+  "health": "in middling health",
+  "heart_fulfilled": false,
+  "heart_set_on": "",
+  "hero": true,
+  "home": "Yseorien",
+  "living_children": 0,
+  "magic": "your sorcery reaches the tenth circle",
+  "mind": "at peace with yourself",
+  "mood": "neither glad nor sorrowful",
+  "name": "Ithriel",
+  "people": "Elves",
+  "personality": [
+   "ambitious",
+   "patient",
+   "arrogant"
+  ],
+  "purse": "without a coin to your name",
+  "realm": "the Sylvan Court of Yseorien",
+  "realm_people": "Elves",
+  "realm_ruler": "Ithlas",
+  "sex": "woman",
+  "spouse": "",
+  "standing": "beyond any living rival",
+  "the_guild_would_send_you_to": [
+   "guard your town",
+   "serve the crown at court",
+   "train",
+   "hunt the bounties posted on the wicked"
+  ],
+  "upbringing": "wanderer",
+  "what_you_may_do": {
+   "set_your_heart": [
+    [
+     "glory",
+     "glory, a name the songs will keep"
+    ],
+    [
+     "wealth",
+     "wealth, never to be hungry again"
+    ],
+    [
+     "knowledge",
+     "knowledge, to understand how the world works"
+    ],
+    [
+     "faith",
+     "the faith, and a life given to it"
+    ],
+    [
+     "power",
+     "power, a seat among those who rule"
+    ],
+    [
+     "love",
+     "love, and a family of their own"
+    ],
+    [
+     "home",
+     "a quiet life, home and hearth"
+    ],
+    [
+     "vengeance",
+     "vengeance on the one who took their parent"
+    ]
+   ],
+   "take_up_the_road": false,
+   "work": [
+    [
+     "rest",
+     "rest and mend"
+    ],
+    [
+     "train",
+     "train"
+    ],
+    [
+     "hunt",
+     "hunt the nearest beast or monster"
+    ],
+    [
+     "delve",
+     "delve into the nearest ruin"
+    ],
+    [
+     "war",
+     "fight in your realm's wars"
+    ],
+    [
+     "guard",
+     "guard your town"
+    ],
+    [
+     "study",
+     "study"
+    ],
+    [
+     "serve",
+     "serve the crown at court"
+    ],
+    [
+     "bounty",
+     "hunt the bounties posted on the wicked"
+    ]
+   ]
+  },
+  "wounds": "unhurt",
+  "your_work": "go wherever the heroes' guild sends you"
+ },
+ "what_came_of_your_decisions": [],
+ "year": 200
+}

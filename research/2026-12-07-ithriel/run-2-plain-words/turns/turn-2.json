@@ -1,0 +1,245 @@
+{
+ "every": 5,
+ "news": [
+  [
+   201,
+   "politics",
+   "Ithriel (Elf Knight 100) becomes Guildmaster of the Aelloth College of Mages, succeeding Laeloth."
+  ]
+ ],
+ "timeout_s": 1800,
+ "turn": 2,
+ "type": "turn",
+ "year": 201,
+ "you": {
+  "age": 151,
+  "alive": true,
+  "ambition": {
+   "met": 201,
+   "now": "knowledge"
+  },
+  "children": 0,
+  "classes": [
+   "Wizard 30",
+   "Archmage 6",
+   "Knight 64"
+  ],
+  "gold": 0.0,
+  "happiness": -3.0,
+  "health": 5.3,
+  "hero": true,
+  "hero_view": {
+   "deed_ordered": "study",
+   "deeds": [
+    [
+     "rest",
+     "rest and mend"
+    ],
+    [
+     "train",
+     "train"
+    ],
+    [
+     "hunt",
+     "hunt the nearest monster"
+    ],
+    [
+     "delve",
+     "delve into the nearest ruin"
+    ],
+    [
+     "war",
+     "fight in the realm's wars"
+    ],
+    [
+     "guard",
+     "guard their town"
+    ],
+    [
+     "study",
+     "study"
+    ],
+    [
+     "serve",
+     "serve the crown"
+    ],
+    [
+     "bounty",
+     "hunt bounties"
+    ]
+   ],
+   "guild_advice": [
+    [
+     "guard",
+     160.63
+    ],
+    [
+     "bounty",
+     160.56
+    ],
+    [
+     "war",
+     159.3
+    ],
+    [
+     "serve",
+     157.86
+    ],
+    [
+     "train",
+     151.85
+    ],
+    [
+     "study",
+     147.79
+    ],
+    [
+     "rest",
+     138.72
+    ],
+    [
+     "delve",
+     115.07
+    ],
+    [
+     "hunt",
+     115.0
+    ]
+   ],
+   "last_deed": null
+  },
+  "home": "Mellind",
+  "hp": 100.0,
+  "id": 7127,
+  "inborn": [
+   "abyssblood",
+   "starblood"
+  ],
+  "journal": [
+   [
+    201,
+    "lives",
+    "Ambition fulfilled: They have learned what they set out to learn."
+   ],
+   [
+    200,
+    "thoughts",
+    "Year 200. I came out of the forest to find a kingdom shrunk, a new king on a middling throne, and a war already fought for the sake of chained beasts. The courtiers of Mellind have never seen the spells I cast; they look at me as one looks at weather. I will not rule them, nor serve them. Not yet. I"
+   ],
+   [
+    200,
+    "lives",
+    "Sets their heart on knowledge, to understand how the world works."
+   ],
+   [
+    200,
+    "lives",
+    "From now on, The Archmage makes their choices."
+   ],
+   [
+    200,
+    "god",
+    "The gods turn their eyes on them, aged 150."
+   ],
+   [
+    50,
+    "lives",
+    "Came out of the deep forest in year 200, already older than the oldest court of Mellind, already a master of the tenth tier."
+   ]
+  ],
+  "level": 100,
+  "magic_tier": 10,
+  "name": "Ithriel (Elf Knight 100)",
+  "options": {
+   "ambition": null,
+   "deed": [
+    "rest",
+    "train",
+    "hunt",
+    "delve",
+    "war",
+    "guard",
+    "study",
+    "serve",
+    "bounty"
+   ],
+   "journal": true,
+   "policy": [
+    "relief",
+    "tax relief",
+    "thrift",
+    "forced loans",
+    "war",
+    "peace"
+   ],
+   "road": false
+  },
+  "orders": {
+   "deed": "study",
+   "latest": [
+    [
+     201,
+     "Went as ordered to study."
+    ],
+    [
+     200,
+     "Ithriel leans strongly for it on peace (it holds once they rule)."
+    ],
+    [
+     200,
+     "Ithriel leans strongly against it on war (it holds once they rule)."
+    ],
+    [
+     200,
+     "Ithriel leans against it on forced loans (it holds once they rule)."
+    ],
+    [
+     200,
+     "Ithriel leans for it on thrift (it holds once they rule)."
+    ],
+    [
+     200,
+     "Ithriel leans a little for it on tax relief (it holds once they rule)."
+    ],
+    [
+     200,
+     "Ithriel leans for it on relief (it holds once they rule)."
+    ],
+    [
+     200,
+     "Ithriel sets their heart on knowledge, to understand how the world works."
+    ]
+   ],
+   "policy": {
+    "forced loans": -0.6,
+    "peace": 0.8,
+    "relief": 0.5,
+    "tax relief": 0.3,
+    "thrift": 0.4,
+    "war": -0.7
+   },
+   "seat": "The Archmage",
+   "since": 200
+  },
+  "origin": "wanderer",
+  "people": "Elves",
+  "personality": [
+   "ambitious",
+   "patient",
+   "arrogant"
+  ],
+  "realm": {
+   "id": 19,
+   "name": "the Sylvan Court of Mellind",
+   "people": "Elves",
+   "rank": "kingdom",
+   "ruler": "Lorion",
+   "towns": 7
+  },
+  "renown": 0.0,
+  "sex": "woman",
+  "spouse": "",
+  "stress": 0.0,
+  "year": 201
+ }
+}

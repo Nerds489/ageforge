@@ -1,0 +1,137 @@
+{
+ "dispatch": "The year is 201.\nYou are Ithriel, 151 years old, of the Elves; Wizard, Archmage. In your craft you are beyond any living rival.\nYour sorcery reaches the tenth circle.\nYou are in middling health, unhurt; wealthy, unknown beyond your own door, at peace with yourself, neither glad nor sorrowful.\nYou live in Yseorien, in the Sylvan Court of Yseorien of the Elves, ruled by Ithlas.\nYour heart is set on knowledge, and you have it.\nYou walk the hero's road; each year you hunt the bounties posted on the wicked.\nThe heroes' guild would have you guard your town, or hunt the bounties posted on the wicked, or serve the crown at court, or train.\n\nWhat has befallen you of late:\n  Of old: Came out of the deep forest in the two hundredth year, older than the oldest court of Yseorien, already the master of the tenth circle of magic.\n  200: Sets their heart on knowledge, to understand how the world works.\n  200: In the two hundredth year I came out of the deep forest into Yseorien. Starfall Lance and Time's Stillness were born in the same breath; neither had a name before me. I own no coin and no title. I will walk the hero's road, and turn my craft against the wicked, until I know this realm well enough to\n  201: Ambition fulfilled: They have learned what they set out to learn.\n\nWhat is said in the realm:\n  201: Ithriel becomes Guildmaster of the Aelloth College of Mages, succeeding Laewen.\n  201: Ithriel brings in Saeloth and collects a bounty of 76 gold.\n  201: Ithriel completes the Ash Seal quest: Cull the wolves preying on the flocks of Ysevanna.\n\nWhat came of your last decisions:\n  From now on, each year you hunt the bounties posted on the wicked.\n  Your heart turns to knowledge.\n  It is done.\n\nYour private journal (yours alone; no one else reads it):\n  200: The Elf-King has made two wars of conquest in the span my eyes were on moss and stars, and I am to kneel to that? Not yet. My power is beyond any living rival - this is a fact, not a boast, and I must be careful with it. A kingdom that learns what I can do before I know what it is for will turn me into a weapon. Hunting the wicked is cleanest: no banner, no treaty, only the deed. I walk the guild's road because it keeps me moving and unentangled. Heart on knowledge - I cast the first seventh-tier spell this year, and that tells me there is an eighth, and a ninth, and more beyond. Mastery of the tenth circle was my own name for the summit. I was wrong about where the summit is.\n",
+ "memories": [
+  [
+   201,
+   "Ambition fulfilled: They have learned what they set out to learn."
+  ],
+  [
+   200,
+   "In the two hundredth year I came out of the deep forest into Yseorien. Starfall Lance and Time's Stillness were born in the same breath; neither had a name before me. I own no coin and no title. I will walk the hero's road, and turn my craft against the wicked, until I know this realm well enough to"
+  ],
+  [
+   200,
+   "Sets their heart on knowledge, to understand how the world works."
+  ],
+  [
+   null,
+   "Came out of the deep forest in the two hundredth year, older than the oldest court of Yseorien, already the master of the tenth circle of magic."
+  ]
+ ],
+ "news": [
+  [
+   201,
+   "Ithriel becomes Guildmaster of the Aelloth College of Mages, succeeding Laewen."
+  ],
+  [
+   201,
+   "Ithriel brings in Saeloth and collects a bounty of 76 gold."
+  ],
+  [
+   201,
+   "Ithriel completes the Ash Seal quest: Cull the wolves preying on the flocks of Ysevanna."
+  ]
+ ],
+ "private_journal": [
+  [
+   200,
+   "The Elf-King has made two wars of conquest in the span my eyes were on moss and stars, and I am to kneel to that? Not yet. My power is beyond any living rival - this is a fact, not a boast, and I must be careful with it. A kingdom that learns what I can do before I know what it is for will turn me into a weapon. Hunting the wicked is cleanest: no banner, no treaty, only the deed. I walk the guild's road because it keeps me moving and unentangled. Heart on knowledge - I cast the first seventh-tier spell this year, and that tells me there is an eighth, and a ninth, and more beyond. Mastery of the tenth circle was my own name for the summit. I was wrong about where the summit is."
+  ]
+ ],
+ "timeout_s": 3600,
+ "turn": 2,
+ "type": "turn",
+ "view": {
+  "age": 151,
+  "born_with": [
+   "slow",
+   "abyssblood",
+   "starblood"
+  ],
+  "callings": [
+   "Wizard",
+   "Archmage"
+  ],
+  "fame": "unknown beyond your own door",
+  "health": "in middling health",
+  "heart_fulfilled": true,
+  "heart_set_on": "knowledge",
+  "hero": true,
+  "home": "Yseorien",
+  "living_children": 0,
+  "magic": "your sorcery reaches the tenth circle",
+  "mind": "at peace with yourself",
+  "mood": "neither glad nor sorrowful",
+  "name": "Ithriel",
+  "people": "Elves",
+  "personality": [
+   "ambitious",
+   "patient",
+   "arrogant"
+  ],
+  "purse": "wealthy",
+  "realm": "the Sylvan Court of Yseorien",
+  "realm_people": "Elves",
+  "realm_ruler": "Ithlas",
+  "sex": "woman",
+  "spouse": "",
+  "standing": "beyond any living rival",
+  "the_guild_would_send_you_to": [
+   "guard your town",
+   "hunt the bounties posted on the wicked",
+   "serve the crown at court",
+   "train"
+  ],
+  "upbringing": "wanderer",
+  "what_you_may_do": {
+   "set_your_heart": null,
+   "take_up_the_road": false,
+   "work": [
+    [
+     "rest",
+     "rest and mend"
+    ],
+    [
+     "train",
+     "train"
+    ],
+    [
+     "hunt",
+     "hunt the nearest beast or monster"
+    ],
+    [
+     "delve",
+     "delve into the nearest ruin"
+    ],
+    [
+     "war",
+     "fight in your realm's wars"
+    ],
+    [
+     "guard",
+     "guard your town"
+    ],
+    [
+     "study",
+     "study"
+    ],
+    [
+     "serve",
+     "serve the crown at court"
+    ],
+    [
+     "bounty",
+     "hunt the bounties posted on the wicked"
+    ]
+   ]
+  },
+  "wounds": "unhurt",
+  "your_work": "hunt the bounties posted on the wicked"
+ },
+ "what_came_of_your_decisions": [
+  "From now on, each year you hunt the bounties posted on the wicked.",
+  "Your heart turns to knowledge.",
+  "It is done."
+ ],
+ "year": 201
+}

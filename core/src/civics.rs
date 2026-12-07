@@ -495,7 +495,7 @@ impl State {
                 if !win { self.add_tyranny(r, 5.0, "crushing the reformers"); continue; }
                 if target == "charter" { self.grant_charter(k, r, "is made to bind the crown"); continue; }
                 let cands: Vec<usize> = self.pool_of(k).into_iter().filter(|&c| c != r).collect();
-                self.kill_by(r, "was overthrown by the reformers".into(), true, NONE);
+                if self.come_for(r, k, true) == crate::fates::Fate::Dies { self.kill_by(r, "was overthrown by the reformers".into(), true, NONE); }
                 self.end_reign(k, "overthrown by reformers");
                 let why = format!("The reformers of {} remake the realm", self.realms[k].name);
                 self.change_gov(k, target, &why);
@@ -632,7 +632,12 @@ mod tests {
         let plain: Vec<usize> = st.living.iter().copied().filter(|&c| st.chars[c].alive && st.chars[c].duchies.is_empty()
             && st.chars[c].lordships.is_empty() && !council.contains(&c)).take(4).collect();
         assert_eq!(plain.len(), 4);
-        for &c in &plain { st.chars[c].profession = Some("priest"); }
+        // of the ruling house, so a tyrant's weight on the views falls only on their view of authority: the margins
+        // below are worked for that (a great of no ruling house also leans from hereditary rule, by half as much, and
+        // which of the two the world's first four plain people were used to decide this test)
+        let rh = st.chars[st.realms[k].ruler].house;
+        assert_ne!(rh, NONE, "the realm's ruler has no house");
+        for &c in &plain { st.chars[c].profession = Some("priest"); st.chars[c].house = rh; }
         let pe = st.realms[k].people;
         for flag in ["theocracy", "republic"] {
             let name = INNOVATIONS.iter().find(|i| i.flags.contains(&flag)).unwrap().name;

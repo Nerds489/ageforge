@@ -79,6 +79,9 @@ pub fn scrub(text: &str) -> Option<String> {
     let t = text.trim();
     let low = t.to_lowercase();
     if t.starts_with("**God.**") || low.contains("makes their choices") || low.contains("the gods turn their eyes") || low.contains(" plays ") && low.contains(" from year ") { return None; }
+    // the ten-year summary a followed life gets ("At 110: level 1 Ranger, renown 0, ... health 5, stress 5") is all numbers
+    static TALLY: OnceLock<Regex> = OnceLock::new();
+    if TALLY.get_or_init(|| Regex::new(r"^At \d+: level \d+").unwrap()).is_match(t) { return None; }
     let tag = TAG.get_or_init(|| Regex::new(r"\s*\((?:Human|Elf|Dwarf|Orc)\s[^()]*?\d+\)").unwrap());
     let score = SCORE.get_or_init(|| Regex::new(r"\s*\((?:legitimacy|level|lv|tier)\s*[-+]?\d+[^()]*\)").unwrap());
     let level = LEVEL.get_or_init(|| Regex::new(r"reaches level \d+").unwrap());
@@ -139,10 +142,15 @@ pub fn view(st: &State, c: usize, v: &Value) -> Value {
                 "ally": n["ally"], "truce_until": n["truce_until"], "cause_for_war": n["cause_for_war"]})).collect::<Vec<_>>(),
         });
     }
+    let stance = v["orders"]["stance"].as_str().map(|s| match s { "flee" => "slip away and flee into exile", "fight" => "fight your way free", _ => "submit to it" }).unwrap_or("answer as your nature bids");
+    out["if_they_come_for_you"] = json!(stance);
+    out["plotting_against_your_ruler"] = json!(v["orders"]["plotting"].as_bool().unwrap_or(false));
     out["what_you_may_do"] = json!({
         "work": if v["options"]["deed"].is_null() { Value::Null } else { json!(world::heroes::DEEDS.iter().map(|d| json!([d, deed_phrase(d)])).collect::<Vec<_>>()) },
         "take_up_the_road": v["options"]["road"],
         "set_your_heart": v["options"]["ambition"],
+        "if_they_come_for_you": world::fates::ANSWERS,
+        "plot_against_your_ruler": true,
     });
     out
 }
@@ -172,7 +180,9 @@ pub fn dispatch(year: i64, view: &Value, memories: &[Value], news: &[Value], out
                    if callings.is_empty() { String::new() } else { format!("; {callings}") }, s(&view["standing"])));
     if !s(&view["magic"]).is_empty() { l.push(format!("{}.", cap(&s(&view["magic"])))); }
     l.push(format!("You are {}, {}; {}, {}, {}, {}.", s(&view["health"]), s(&view["wounds"]), s(&view["purse"]), s(&view["fame"]), s(&view["mind"]), s(&view["mood"])));
-    l.push(format!("You live in {}, in {} of the {}, ruled by {}.", s(&view["home"]), s(&view["realm"]), s(&view["realm_people"]), s(&view["realm_ruler"])));
+    let home = s(&view["home"]);
+    l.push(if home.is_empty() { format!("You have no settled home; you belong to {} of the {}, ruled by {}.", s(&view["realm"]), s(&view["realm_people"]), s(&view["realm_ruler"])) }
+           else { format!("You live in {home}, in {} of the {}, ruled by {}.", s(&view["realm"]), s(&view["realm_people"]), s(&view["realm_ruler"])) });
     if !s(&view["spouse"]).is_empty() { l.push(format!("You are wed to {}.", s(&view["spouse"]))); }
     if view["living_children"].as_u64().unwrap_or(0) > 0 { l.push(format!("You have {} living children.", view["living_children"])); }
     let heart = s(&view["heart_set_on"]);
@@ -182,6 +192,8 @@ pub fn dispatch(year: i64, view: &Value, memories: &[Value], news: &[Value], out
         let g: Vec<String> = view["the_guild_would_send_you_to"].as_array().into_iter().flatten().map(s).collect();
         if !g.is_empty() { l.push(format!("The heroes' guild would have you {}.", g.join(", or "))); }
     }
+    l.push(format!("Should the powerful ever come to kill you, you will {}.", s(&view["if_they_come_for_you"])));
+    if view["plotting_against_your_ruler"].as_bool() == Some(true) { l.push(format!("You are plotting against {}.", s(&view["realm_ruler"]))); }
     if let Some(r) = view.get("you_rule") {
         l.push(String::new());
         l.push(format!("You rule {} ({}, {} government, {} towns). Its treasury is {}; your claim to the throne is {}; you are {}.", s(&r["realm"]), s(&r["rank"]), s(&r["government"]), r["towns"], s(&r["treasury"]), s(&r["your_claim"]), s(&r["how_you_are_seen"])));
@@ -231,6 +243,10 @@ pub fn outcome(st: &State, c: usize, act: &str, a: &serde_json::Map<String, Valu
             "policy" => format!("Your will on {} is made known.", a.get("question").and_then(|x| x.as_str()).map(question_phrase).unwrap_or("that matter")),
             "war" => "War is declared.".into(),
             "peace" => "Peace is made.".into(),
+            "stance" => match a.get("stance").and_then(|x| x.as_str()) {
+                Some("flee") => "If they come for you, you will slip away.".into(), Some("fight") => "If they come for you, you will fight.".into(),
+                Some(_) => "If they come for you, you will submit.".into(), None => "If they come for you, you will answer as your nature bids.".into() },
+            "plot" => if a.get("on").and_then(|x| x.as_bool()) == Some(true) { "You begin to plot.".into() } else { "You plot against no one.".into() },
             _ => "It is done.".into(),
         },
         Err(e) => {
@@ -252,7 +268,7 @@ mod tests {
         assert_eq!(scrub("Lorion I of the Line of Ilidell is crowned, chosen by the great (legitimacy 62).").unwrap(), "Lorion I of the Line of Ilidell is crowned, chosen by the great.");
         assert_eq!(scrub("Ithriel (Elf Archmage 30) reaches level 30 and becomes an Archmage.").unwrap(), "Ithriel grows in power and becomes an Archmage.");
         for meta in ["**God.** Ithriel gains the trait starblood.", "From now on, The Archmage makes their choices.", "The gods turn their eyes on them, aged 150.",
-                     "The Archmage plays Ithriel from year 200."] {
+                     "The Archmage plays Ithriel from year 200.", "At 110: level 1 Ranger, renown 0, married to Eiliel, 1 child living, 0 gold; health 5, stress 5."] {
             assert!(scrub(meta).is_none(), "{meta} was kept");
         }
     }
