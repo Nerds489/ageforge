@@ -1,0 +1,10 @@
+{"seats": [{
+  "name": "Vaelith", "command": "python3 <scratch>/relay3.py <scratch>/study", "immersive": true,
+  "every": 1, "timeout_s": 3600, "on_death": "retire", "prompt": "",
+  "character": {"name": "Vaelith", "people": 1, "female": true, "age": 140, "realm": 17, "cls": "Wizard", "level": 52,
+                "classes": [["Wizard", 40], ["Archmage", 12]], "talent": 9,
+                "attrs": {"dip": 10, "mar": 4, "ste": 8, "intr": 17, "lrn": 20, "lore": 20},
+                "genetic": ["artistic", "genius"], "personality": ["ambitious", "deceitful", "patient", "diligent"],
+                "hero": true, "origin": "highborn", "ambition": "knowledge", "track": true,
+                "origin_story": "Raised among the old blood of Yseorien, apprenticed young, and twice turned away from the Aelloth College while Ithriel Worldsaver kept its chair."}
+}]}

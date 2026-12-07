@@ -1,0 +1,190 @@
+{
+ "dispatch": "The year is 327.\nYou are Vaelith, 141 years old, of the Elves; Wizard, Archmage. In your craft you are beyond any living rival.\nYour sorcery reaches the eighth circle.\nYou are in middling health, unhurt; poor, known in your town, at peace with yourself, neither glad nor sorrowful.\nYou live in Yseorien, in the High Court of Yseorien of the Elves, ruled by Eilriel.\nYour heart is set on knowledge, and you have it.\nYou walk the hero's road; each year you study.\nThe heroes' guild would have you train, or study, or serve the crown at court, or guard your town.\nOffices you have held: Guildmaster of the Aelloth College of Mages from year 327.\nShould the powerful ever come to kill you, you will answer as your nature bids.\n\nWhat has befallen you of late:\n  Of old: Raised among the old blood of Yseorien, apprenticed young, and twice turned away from the Aelloth College while Ithriel Worldsaver kept its chair.\n  236: Came of age with their heart set on knowledge, to understand how the world works.\n  326: 326. I am past the eighth circle at last. Ninefold Ruin set on the first clean attempt - the architecture Ithriel left in her published papers was almost right, almost. Where she braced, I let the lattice bend; where she spoke, I sang. The College shutters that closed against me twice did not keep t\n  327: Slays the trolls of the Black Downs.\n  327: Ambition fulfilled: They have learned what they set out to learn.\n\nWhat is said in the realm:\n  327: The Elven March of Aelvanna throws back the war over a de jure claim of the High Court of Yseorien after 2 years; the High Court of Yseorien pays 62 gold.\n  327: Vaelith becomes Guildmaster of the Aelloth College of Mages, succeeding Ithlas.\n  327: A new party, the Laughing Spears: Laeise, Lorthil, Vaelith.\n  327: Vaelith collects 16 gold in bounties for the trolls of the Black Downs.\n\nWhat came of your last decisions:\n  From now on, each year you study.\n  That could not be done: you already wants knowledge, to understand how the world works.\n  It is done.\n\nYour private journal (yours alone; no one else reads it):\n  326: 326. They name me Archmage and I accept it with the quiet face. Ithriel died at count six, still calling herself humble, and the chronicle will say she cast Ninefold Ruin because they do not want to admit she missed; I cast it today. The difference is that I am a sorceress and she was a wizard, and the eighth circle cares which kind of hand sets it. Her lattice braced where the phoneme bends. Her private papers were never found - that means they are hidden, not lost. The most likely place for them is Aelloth, in a corner Laewen or Malieth would not have looked. If I can reach Aelloth, even in the empire's current war over it, I can look where no one has. The war may yet serve me. The Black Grail is with Saeielle; Last Light's bearer the chronicle has gone quiet about. I want both before I die. I want the Rite of Ashfall from the Aelloth library; I want Ithriel's private papers; I want the ninth circle and then the tenth; I want the books I write to be the books every mage after me learns from. I have 140 years in this body and elven years to go. I will walk warily, and I will let the empire and the Aelvannan march think I am a quiet scholar. I have told no one yet that Ninefold Ruin was the first ever set.\n",
+ "memories": [
+  [
+   327,
+   "Ambition fulfilled: They have learned what they set out to learn."
+  ],
+  [
+   327,
+   "Slays the trolls of the Black Downs."
+  ],
+  [
+   326,
+   "326. I am past the eighth circle at last. Ninefold Ruin set on the first clean attempt - the architecture Ithriel left in her published papers was almost right, almost. Where she braced, I let the lattice bend; where she spoke, I sang. The College shutters that closed against me twice did not keep t"
+  ],
+  [
+   236,
+   "Came of age with their heart set on knowledge, to understand how the world works."
+  ],
+  [
+   null,
+   "Raised among the old blood of Yseorien, apprenticed young, and twice turned away from the Aelloth College while Ithriel Worldsaver kept its chair."
+  ]
+ ],
+ "news": [
+  [
+   327,
+   "The Elven March of Aelvanna throws back the war over a de jure claim of the High Court of Yseorien after 2 years; the High Court of Yseorien pays 62 gold."
+  ],
+  [
+   327,
+   "Vaelith becomes Guildmaster of the Aelloth College of Mages, succeeding Ithlas."
+  ],
+  [
+   327,
+   "A new party, the Laughing Spears: Laeise, Lorthil, Vaelith."
+  ],
+  [
+   327,
+   "Vaelith collects 16 gold in bounties for the trolls of the Black Downs."
+  ]
+ ],
+ "private_journal": [
+  [
+   326,
+   "326. They name me Archmage and I accept it with the quiet face. Ithriel died at count six, still calling herself humble, and the chronicle will say she cast Ninefold Ruin because they do not want to admit she missed; I cast it today. The difference is that I am a sorceress and she was a wizard, and the eighth circle cares which kind of hand sets it. Her lattice braced where the phoneme bends. Her private papers were never found - that means they are hidden, not lost. The most likely place for them is Aelloth, in a corner Laewen or Malieth would not have looked. If I can reach Aelloth, even in the empire's current war over it, I can look where no one has. The war may yet serve me. The Black Grail is with Saeielle; Last Light's bearer the chronicle has gone quiet about. I want both before I die. I want the Rite of Ashfall from the Aelloth library; I want Ithriel's private papers; I want the ninth circle and then the tenth; I want the books I write to be the books every mage after me learns from. I have 140 years in this body and elven years to go. I will walk warily, and I will let the empire and the Aelvannan march think I am a quiet scholar. I have told no one yet that Ninefold Ruin was the first ever set."
+  ]
+ ],
+ "timeout_s": 3600,
+ "turn": 2,
+ "type": "turn",
+ "view": {
+  "age": 141,
+  "born_with": [
+   "artistic",
+   "genius"
+  ],
+  "callings": [
+   "Wizard",
+   "Archmage"
+  ],
+  "fame": "known in your town",
+  "health": "in middling health",
+  "heart_fulfilled": true,
+  "heart_set_on": "knowledge",
+  "hero": true,
+  "home": "Yseorien",
+  "if_they_come_for_you": "answer as your nature bids",
+  "living_children": 0,
+  "magic": "your sorcery reaches the eighth circle",
+  "mind": "at peace with yourself",
+  "mood": "neither glad nor sorrowful",
+  "name": "Vaelith",
+  "offices_you_have_held": [
+   "Guildmaster of the Aelloth College of Mages from year 327"
+  ],
+  "people": "Elves",
+  "personality": [
+   "ambitious",
+   "deceitful",
+   "patient",
+   "diligent"
+  ],
+  "plotting_against_your_ruler": false,
+  "purse": "poor",
+  "realm": "the High Court of Yseorien",
+  "realm_people": "Elves",
+  "realm_ruler": "Eilriel",
+  "seats_you_hold": [],
+  "sex": "woman",
+  "spouse": "",
+  "standing": "beyond any living rival",
+  "the_guild_would_send_you_to": [
+   "train",
+   "study",
+   "serve the crown at court",
+   "guard your town"
+  ],
+  "upbringing": "highborn",
+  "what_you_may_do": {
+   "if_they_come_for_you": [
+    "submit",
+    "flee",
+    "fight"
+   ],
+   "plot_against_your_ruler": true,
+   "set_your_heart": [
+    [
+     "glory",
+     "glory, a name the songs will keep"
+    ],
+    [
+     "wealth",
+     "wealth, never to be hungry again"
+    ],
+    [
+     "knowledge",
+     "knowledge, to understand how the world works"
+    ],
+    [
+     "faith",
+     "the faith, and a life given to it"
+    ],
+    [
+     "power",
+     "power, a seat among those who rule"
+    ],
+    [
+     "love",
+     "love, and a family of their own"
+    ],
+    [
+     "home",
+     "a quiet life, home and hearth"
+    ],
+    [
+     "vengeance",
+     "vengeance on the one who took their parent"
+    ]
+   ],
+   "take_up_the_road": false,
+   "work": [
+    [
+     "rest",
+     "rest and mend"
+    ],
+    [
+     "train",
+     "train"
+    ],
+    [
+     "hunt",
+     "hunt the nearest beast or monster"
+    ],
+    [
+     "delve",
+     "delve into the nearest ruin"
+    ],
+    [
+     "war",
+     "fight in your realm's wars"
+    ],
+    [
+     "guard",
+     "guard your town"
+    ],
+    [
+     "study",
+     "study"
+    ],
+    [
+     "serve",
+     "serve the crown at court"
+    ],
+    [
+     "bounty",
+     "hunt the bounties posted on the wicked"
+    ]
+   ]
+  },
+  "wounds": "unhurt",
+  "your_work": "study"
+ },
+ "what_came_of_your_decisions": [
+  "From now on, each year you study.",
+  "That could not be done: you already wants knowledge, to understand how the world works.",
+  "It is done."
+ ],
+ "year": 327
+}
