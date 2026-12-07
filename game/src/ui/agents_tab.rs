@@ -55,6 +55,7 @@ impl App {
                 Kind::Keyboard => "you, at the keyboard".to_string(),
                 Kind::Program => program_label(&seat.spec.command),
             };
+            let who = if seat.spec.immersive { format!("{who} (immersive)") } else { who };
             let every = if seat.spec.every == 1 { "every year".into() } else { format!("every {} years", seat.spec.every) };
             (seat.id, seat.spec.person, vec![seat.spec.name.clone(), plays, age, who, every, seat.status.clone(), seat.said.clone()])
         }).collect();
@@ -79,6 +80,11 @@ impl App {
                 }
             }
             if !seat.last.is_empty() { d.push(String::new()); d.push("What came of its latest orders:".into()); d.extend(seat.last.iter().map(|l| format!("  {l}"))); }
+            if !seat.private.is_empty() {
+                d.push(String::new());
+                d.push(format!("Private journal (never part of the world; kept in agents/{}.private.jsonl):", agents::file_name(&seat.spec.name)));
+                for (yy, t) in seat.private.iter().rev().take(20).rev() { d.push(format!("  {yy}: {t}")); }
+            }
             d.push(String::new());
             d.push(format!("Talk (newest last; its program's own log is agents/{}.log in the world's folder):", agents::file_name(&seat.spec.name)));
             d.extend(seat.talk.iter().rev().take(200).rev().cloned());
@@ -192,6 +198,9 @@ impl App {
         u.selects.insert("sdeath".into(), Select::new("When their person dies", vec![
             ("play their heir".into(), json!(true), "whoever took their throne, if of their house; else their eldest child".into()),
             ("leave the table".into(), json!(false), String::new())]).with(json!(spec.heir)));
+        u.selects.insert("simmersive".into(), Select::new("What they are told", vec![
+            ("everything: levels, scores, ids".into(), json!(false), "the full picture, as the game's screens show it".into()),
+            ("immersive: only what a person would know".into(), json!(true), "a dispatch in plain words; no numbers, no game words".into())]).with(json!(spec.immersive)));
         if edit.is_none() {
             u.selects.insert("spick".into(), Select::new("Who they play", PICKS.iter().map(|p| (p.1.to_string(), json!(p.0), String::new())).collect()).first());
             u.selects.insert("sperson".into(), Select::new("someone alive (type to search)", god::char_opts(&st).into_iter().filter(|o| o.1.as_u64().is_none_or(|c| !st.hands.contains_key(&(c as usize)))).collect()));
@@ -233,9 +242,10 @@ impl App {
         let Ok(every) = u.input("in:severy").trim().parse::<i64>().map(|n| n.clamp(1, 1000)) else { notify(&mut self.toasts, "Ask every: a whole number of years.", true); return };
         let Ok(timeout_s) = u.input("in:stimeout").trim().parse::<u64>().map(|n| n.clamp(1, 3600)) else { notify(&mut self.toasts, "Time to answer: a whole number of seconds.", true); return };
         let heir = u.sel("sdeath").and_then(|v| v.as_bool()).unwrap_or(true);
+        let immersive = u.sel("simmersive").and_then(|v| v.as_bool()).unwrap_or(false);
         let prompt = u.input("ta:sprompt");
         if let Some(id) = edit {
-            s.table.edit(id, |sp| { sp.name = name.clone(); sp.kind = kind; sp.command = command; sp.prompt = prompt; sp.every = every; sp.timeout_s = timeout_s; sp.heir = heir; });
+            s.table.edit(id, |sp| { sp.name = name.clone(); sp.kind = kind; sp.command = command; sp.prompt = prompt; sp.every = every; sp.timeout_s = timeout_s; sp.heir = heir; sp.immersive = immersive; });
             s.table.save();
             self.modal = Modal::None;
             self.views.built[AGENTS] = -1;
@@ -248,7 +258,7 @@ impl App {
             Some("design") => match self.person_args() { Ok(a) => Pick::Design(a), Err(e) => { notify(&mut self.toasts, e, true); return } },
             _ => Pick::Living,
         };
-        let spec = Spec { name: name.clone(), kind, command, prompt, every, heir, timeout_s, paused: false, person: None };
+        let spec = Spec { name: name.clone(), kind, command, prompt, every, heir, timeout_s, paused: false, immersive, person: None };
         match agents::seat(&s, spec, pick, &mut self.dice) {
             Ok(c) => {
                 let who = { let st = lk(&s.world); crate::sheet::full_name(&st, c) };
@@ -272,7 +282,7 @@ impl App {
         let mut ids: Vec<&[&str]> = vec![];
         let title = if edit.is_some() { "EDIT A SEAT" } else { "SEAT SOMEONE AT THE TABLE  (an agent program, or you, plays one person of this world)" };
         rows.push((1, Box::new(move |f, r, _| label(f, r, title, Style::default().fg(ACCENT).add_modifier(Modifier::BOLD))))); ids.push(&[]);
-        rows.push((3, Box::new(|f, r, u| { let p = parts(r, 3); u.text_input(f, p[0], "in:sname", "Seat name"); u.select(f, p[1], "skind"); u.select(f, p[2], "spreset"); }))); ids.push(&["in:sname", "skind", "spreset"]);
+        rows.push((3, Box::new(|f, r, u| { let p = parts(r, 4); u.text_input(f, p[0], "in:sname", "Seat name"); u.select(f, p[1], "skind"); u.select(f, p[2], "spreset"); u.select(f, p[3], "simmersive"); }))); ids.push(&["in:sname", "skind", "spreset", "simmersive"]);
         rows.push((3, Box::new(|f, r, u| u.text_input(f, r, "in:scmd", "Command (run in the world's folder; it speaks tools/agents/PROTOCOL.md)")))); ids.push(&["in:scmd"]);
         if edit.is_none() {
             rows.push((1, Box::new(move |f, r, _| label(f, r, "Who they play", bold)))); ids.push(&[]);
@@ -454,4 +464,115 @@ fn view_lines(v: &Value) -> Vec<String> {
     for x in v["orders"]["latest"].as_array().into_iter().flatten() { out.push(format!("  {}: {}", x[0], s(&x[1]))); }
     for x in v["journal"].as_array().into_iter().flatten().take(6) { out.push(format!("  [{}] {}", s(&x[1]), s(&x[2]))); }
     out
+}
+
+// ---------------------------------------------------------------- the Live tab
+
+/// The Live tab's place among the tabs: the played, followed as their years run.
+pub(super) const LIVE: usize = 13;
+
+/// A line of the Live tab's dossier: its text, and whether it heads a part.
+pub(super) type LiveLine = (String, bool);
+
+impl App {
+    /// Every played person (whoever plays them: a seat at the table, or a hand left in the world), and the dossier of
+    /// the one picked: how they stand, their seat and what it said and wrote for itself, their life, and the realm's
+    /// news of them. Read between years, so it keeps up while the years run.
+    pub(super) fn build_live(&mut self, st: &State) {
+        let s = self.s.clone().unwrap();
+        let Ok(seats) = s.table.seats.try_lock() else { return };
+        let waiting = lk(&s.table.waiting).clone();
+        // the played: every seat's person, then any hand the world holds that no seat plays now
+        let mut people: Vec<(usize, Option<u64>)> = seats.iter().filter_map(|x| x.spec.person.map(|c| (c, Some(x.id)))).collect();
+        for (c, _) in st.hands_list() { if !people.iter().any(|p| p.0 == c) { people.push((c, None)); } }
+        let y = st.year;
+        self.views.live_rows = people.iter().map(|&(c, seat)| {
+            let seat = seat.and_then(|id| seats.iter().find(|x| x.id == id));
+            let mark = match seat {
+                Some(x) if waiting.as_ref().is_some_and(|w| w.0.split(", ").any(|n| n == x.spec.name)) => "… ",
+                Some(x) if x.spec.paused => "‖ ",
+                Some(_) => "● ",
+                None => "○ ",
+            };
+            let life = if st.chars.has(c) && st.chars[c].alive { format!("{}", st.chars[c].age(y)) } else { "dead".into() };
+            (c, format!("{mark}{} ({life}){}", crate::sheet::full_name(st, c), seat.map(|x| format!(" — {}", x.spec.name)).unwrap_or_default()))
+        }).collect();
+        let i = self.ui.cursor_of("live-list").min(self.views.live_rows.len().saturating_sub(1));
+        self.ui.cursor.insert("live-list".into(), i);
+        let mut d: Vec<LiveLine> = vec![];
+        if let Some(&(c, seat)) = people.get(i) {
+            let seat = seat.and_then(|id| seats.iter().find(|x| x.id == id));
+            let h = |d: &mut Vec<LiveLine>, t: &str| { d.push((String::new(), false)); d.push((t.to_string(), true)); };
+            let v = st.hand_view(c);
+            let n = |k: &str| v[k].as_f64().unwrap_or(0.0);
+            d.push((format!("{} — year {y}", crate::sheet::full_name(st, c)), true));
+            if v["alive"].as_bool() == Some(true) {
+                d.push((format!("Age {}, {} {}; level {} ({}); magic tier {}; health {:.1}/10, hp {:.0}; gold {:.0}, renown {:.0}; stress {:.0}, happiness {:.0}",
+                    v["age"], v["people"].as_str().unwrap_or(""), v["sex"].as_str().unwrap_or(""), v["level"],
+                    v["classes"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
+                    v["magic_tier"], n("health"), n("hp"), n("gold"), n("renown"), n("stress"), n("happiness")), false));
+                d.push((format!("Of {} ({}), ruled by {}; home {}; ambition: {}{}; {}",
+                    v["realm"]["name"].as_str().unwrap_or("-"), v["realm"]["rank"].as_str().unwrap_or("-"), v["realm"]["ruler"].as_str().unwrap_or("-"),
+                    v["home"].as_str().unwrap_or("-"), v["ambition"]["now"].as_str().filter(|a| !a.is_empty()).unwrap_or("none"),
+                    if v["ambition"]["met"].is_null() { "" } else { " (reached)" },
+                    if v["hero"].as_bool() == Some(true) { format!("a hero, ordered to {}", v["hero_view"]["deed_ordered"].as_str().unwrap_or("follow the guild")) } else { "not a hero".into() }), false));
+                if let Some(r) = v.get("ruler_view").filter(|r| !r.is_null()) {
+                    d.push((format!("RULES {}: {} towns, treasury {}, army {}, legitimacy {}, tyranny {}; {} war(s)", r["name"].as_str().unwrap_or(""), r["towns"], r["treasury"], r["army_power"], r["legitimacy"], r["tyranny"],
+                                    r["wars"].as_array().map(|a| a.len()).unwrap_or(0)), false));
+                }
+            } else {
+                let ch = &st.chars[c];
+                d.push((format!("Died in year {}: {}", ch.died.unwrap_or(0), ch.cause.clone().unwrap_or_default()), false));
+            }
+            if let Some(x) = seat {
+                h(&mut d, "THE SEAT");
+                let thinking = waiting.as_ref().filter(|w| w.0.split(", ").any(|n| n == x.spec.name)).map(|w| format!(" — thinking for {} s", w.1.elapsed().as_secs())).unwrap_or_default();
+                d.push((format!("{} ({}{}): {}{thinking}", x.spec.name, if x.spec.kind == Kind::Keyboard { "you".to_string() } else { program_label(&x.spec.command) },
+                                if x.spec.immersive { ", immersive" } else { "" }, x.status), false));
+                if !x.said.is_empty() { d.push((format!("Said: \"{}\"", x.said), false)); }
+                for l in &x.last { d.push((format!("  {l}"), false)); }
+                if !x.private.is_empty() {
+                    h(&mut d, "PRIVATE JOURNAL (never part of the world)");
+                    for (yy, t) in x.private.iter().rev().take(12).rev() { d.push((format!("{yy}: {t}"), false)); }
+                }
+            }
+            h(&mut d, "THEIR LIFE");
+            if st.chars.has(c) { for (yy, cat, t) in st.chars[c].journal.iter().rev().take(25).rev() { d.push((format!("{yy} [{cat}] {t}"), false)); } }
+            // the chronicle's lines that name them, newest last
+            let name = if st.chars.has(c) { st.chars[c].name.clone() } else { String::new() };
+            if !name.is_empty() {
+                let ev = lk(&s.events);
+                let said: Vec<String> = ev.iter().rev().filter(|e| e.text.contains(&name)).take(20).map(|e| format!("{} [{}] {}", e.year, e.cat, e.text.replace("**", ""))).collect();
+                if !said.is_empty() { h(&mut d, "WHAT THE CHRONICLE SAYS OF THEM"); d.extend(said.into_iter().rev().map(|t| (t, false))); }
+            }
+        }
+        self.views.live = d;
+        self.views.live_at = Some(std::time::Instant::now());
+    }
+
+    pub(super) fn draw_live(&mut self, f: &mut Frame, r: Rect) {
+        // rebuilt twice a second, years running or not: a seat thinks with no year passing
+        if self.views.live_at.is_none_or(|t| t.elapsed() > std::time::Duration::from_millis(500)) { self.views.built[LIVE] = -1; }
+        if self.views.live_rows.is_empty() {
+            self.ui.label(f, Rect { height: 1, ..r }, "No one is played yet. Seat someone on the Agents tab (a): they are followed here as their years run.", Style::default().fg(MUTED));
+            return;
+        }
+        let lw = 40.min(r.width * 2 / 5);
+        let items: Vec<String> = self.views.live_rows.iter().map(|x| x.1.clone()).collect();
+        self.ui.option_list(f, Rect { width: lw, ..r }, "live-list", &items);
+        let right = Rect { x: r.x + lw + 1, width: r.width.saturating_sub(lw + 1), ..r };
+        let lines = self.views.live.clone();
+        // wrapped to the pane, so long lines (a journal, a private thought) read whole
+        let w = right.width.saturating_sub(1).max(10) as usize;
+        let mut rows: Vec<LiveLine> = vec![];
+        for (t, head) in lines {
+            let cs: Vec<char> = t.chars().collect();
+            if cs.is_empty() { rows.push((String::new(), head)); continue; }
+            for (k, chunk) in cs.chunks(w).enumerate() { rows.push(((if k > 0 { "  " } else { "" }).to_string() + &chunk.iter().collect::<String>(), head)); }
+        }
+        self.ui.reader(f, right, "live", rows.len(), false, &mut |i| {
+            let (t, head) = &rows[i];
+            vec![if *head { Seg::new(t.clone(), Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)) } else { Seg::plain(t.clone()) }]
+        });
+    }
 }

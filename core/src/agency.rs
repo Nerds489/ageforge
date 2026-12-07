@@ -342,6 +342,8 @@ impl State {
                                  "latest": h.log.iter().rev().take(8).map(|(y, t)| json!([y, t])).collect::<Vec<_>>()});
         }
         v["journal"] = json!(ch.journal.iter().rev().take(12).map(|(y, cat, t)| json!([y, cat, t])).collect::<Vec<_>>());
+        // the oldest line shown is the head of their story (where they come from) when the whole of it fits
+        v["journal_from_birth"] = json!(ch.journal.len() <= 12 && !ch.journal.is_empty());
         v
     }
 

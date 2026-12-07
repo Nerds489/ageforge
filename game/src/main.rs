@@ -14,6 +14,7 @@ mod books;
 mod events;
 mod kit;
 mod god;
+mod immersion;
 mod map;
 mod news;
 mod pages;
