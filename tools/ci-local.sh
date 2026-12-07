@@ -3,15 +3,15 @@
 # shellcheck disable=SC2329
 # Run here what CI runs (.github/workflows/ci.yml), before pushing: the same commands, in the same order.
 #
-#     tools/ci-local.sh               every job CI runs on a push: rust, tables, scripts
-#     tools/ci-local.sh rust tables   only the jobs named
-#     tools/ci-local.sh --reference   also the Python reference check (CI runs it only when asked; minutes a seed)
+#     tools/ci-local.sh               every job CI runs on a push: rust, deny, scripts
+#     tools/ci-local.sh rust scripts  only the jobs named
+#     tools/ci-local.sh --reference   also the frozen Python reference check (CI runs it only when asked)
 #
 # Every step runs even when an earlier one failed, so one pass shows every failure. The last line is
 # "RESULT: pass" or "RESULT: fail", and the exit status says the same.
 #
-# Nothing in the working tree is left changed: core/src/tables.rs is put back after the tables check, Python's
-# compiled files and the reference check's runs go to temporary folders.
+# Nothing in the working tree is left changed: Python's compiled files, the world grown for `verify` and the
+# reference check's runs go to temporary folders.
 #
 # The workflow file itself is checked with actionlint when it is installed. CI's runners do not carry actionlint,
 # so it is the one step here that CI does not have; without it the step is skipped and the summary says so.
@@ -33,12 +33,12 @@ reference=0
 for a in "$@"; do
     case "$a" in
         --reference) reference=1 ;;
-        rust | tables | scripts) jobs+=("$a") ;;
-        -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "ci-local: unknown argument: $a (jobs are rust, tables, scripts; the option is --reference)" >&2; exit 2 ;;
+        rust | deny | scripts) jobs+=("$a") ;;
+        -h | --help) sed -n '4,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "ci-local: unknown argument: $a (jobs are rust, deny, scripts; the option is --reference)" >&2; exit 2 ;;
     esac
 done
-[ "${#jobs[@]}" -eq 0 ] && jobs=(rust tables scripts)
+[ "${#jobs[@]}" -eq 0 ] && jobs=(rust deny scripts)
 
 failed=0
 summary=()
@@ -65,30 +65,29 @@ need() {
     return 127
 }
 
-tables_match() {
-    local kept rc=0
-    kept="$(mktemp)" || return 2
-    # kept and put back with its time (-p): a newer time on a source file makes cargo build the whole core again
-    cp -p core/src/tables.rs "$kept"
-    (cd core && python3 gen_tables.py) || rc=$?
-    if [ "$rc" -eq 0 ] && ! diff -u "$kept" core/src/tables.rs; then
-        echo "core/src/tables.rs is not what gen_tables.py makes from the Python data" >&2
-        rc=1
-    fi
-    cp -p "$kept" core/src/tables.rs
-    rm -f "$kept"
-    return "$rc"
+python_ready() {
+    need python3 "the reference check needs Python 3.10 or later" || return
+    python3 -c 'import numpy, scipy' || { echo "ci-local: install the Python packages first: pip install -r requirements.txt" >&2; return 1; }
 }
 
-python_ready() {
-    need python3 "the tables job needs Python 3.10 or later" || return
-    python3 -c 'import numpy, scipy' || { echo "ci-local: install the Python packages first: pip install -r requirements.txt" >&2; return 1; }
+# The game as built grows a full-size world, closes it, opens it again, and verify replays its record against the
+# saved snapshot (CI's "A saved world verifies against its record").
+world_verifies() {
+    local world bin rc=0
+    world="$(mktemp -d)" || return 2
+    bin="${CARGO_TARGET_DIR:-target}/release/ageforge"
+    cargo build --locked --release -p ageforge \
+        && "$bin" run --years 60 --seed 7 --dir "$world/w" \
+        && "$bin" run --years 40 --seed 7 --dir "$world/w" \
+        && "$bin" verify --dir "$world/w" || rc=$?
+    rm -rf "$world"
+    return "$rc"
 }
 
 reference_check() {
     local out rc=0
     out="$(mktemp -d)" || return 2
-    cargo build --release -p ageforge \
+    cargo build --locked --release -p ageforge \
         && AGEFORGE_BIN="${CARGO_TARGET_DIR:-target}/release/ageforge" python3 tools/reference_check.py --seeds 1 --years 100 --out "$out/ref" || rc=$?
     rm -rf "$out"
     return "$rc"
@@ -98,19 +97,31 @@ for job in "${jobs[@]}"; do
     case "$job" in
         rust)
             step "rust: cargo is installed" need cargo "get Rust from rustup.rs"
-            step "rust: clippy" cargo clippy --workspace --release --all-targets -- -D warnings
-            step "rust: tests" cargo test --workspace --release
+            step "rust: clippy" cargo clippy --locked --workspace --release --all-targets -- -D warnings
+            step "rust: tests" cargo test --locked --workspace --release
+            step "rust: THIRD-PARTY-NOTICES.md lists what the binary links" python3 tools/third_party_notices.py --check
+            step "rust: a saved world verifies against its record" world_verifies
             ;;
-        tables)
-            step "tables: Python, NumPy and SciPy are installed" python_ready
-            step "tables: core/src/tables.rs is what gen_tables.py makes" tables_match
-            step "tables: the Python reference engine compiles" python3 -m compileall -q realm_of_ages tools core/gen_tables.py
+        deny)
+            if need cargo-deny "cargo install cargo-deny --locked (CI uses 0.22.3)"; then
+                step "deny: licences, bans and sources" cargo deny --locked check bans licenses sources
+                step "deny: advisories" cargo deny --locked check advisories
+            else
+                summary+=("FAIL     0 s  deny: cargo deny (not installed)")
+                failed=1
+            fi
             ;;
         scripts)
             if need shellcheck "get it from your distribution (apt install shellcheck)"; then
-                step "scripts: shellcheck" shellcheck bin/build-core bin/realm-tui tools/ci-local.sh
+                step "scripts: shellcheck" shellcheck bin/realm-tui tools/ci-local.sh
             else
                 summary+=("FAIL     0 s  scripts: shellcheck (not installed)")
+                failed=1
+            fi
+            if need python3 "the Python tools need Python 3.10 or later"; then
+                step "scripts: the Python tools and the frozen reference engine compile" python3 -m compileall -q realm_of_ages tools core/gen_tables.py
+            else
+                summary+=("FAIL     0 s  scripts: Python compile check (python3 not installed)")
                 failed=1
             fi
             if command -v actionlint > /dev/null 2>&1; then
@@ -121,7 +132,10 @@ for job in "${jobs[@]}"; do
             ;;
     esac
 done
-[ "$reference" -eq 1 ] && step "reference: Python reference against the Rust world" reference_check
+if [ "$reference" -eq 1 ]; then
+    step "reference: Python, NumPy and SciPy are installed" python_ready
+    step "reference: the frozen Python engine against the Rust world" reference_check
+fi
 
 printf '\n'
 printf '%s\n' "${summary[@]}"

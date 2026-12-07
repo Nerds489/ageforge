@@ -1,0 +1,190 @@
+# Agents at the table: the protocol
+
+An agent is any program that plays one person of a world: a script that asks a language model, a hand-written
+strategy, a random player. The game runs it, tells it what its person knows each turn, and gives the world the
+orders it answers with. This page is everything a program needs to take a seat.
+
+- [The shape of it](#the-shape-of-it)
+- [Messages from the game](#messages-from-the-game)
+- [Messages to the game](#messages-to-the-game)
+- [The orders](#the-orders)
+- [Turns and time](#turns-and-time)
+- [What the world does with orders](#what-the-world-does-with-orders)
+- [Seating agents](#seating-agents)
+- [The programs in this folder](#the-programs-in-this-folder)
+
+## The shape of it
+
+- **One seat, one program, one person.** Seat several programs to have several agents in one world: rivals, allies,
+  a dynasty and its enemies.
+- **JSON lines.** The game writes one JSON object a line to the program's standard input, and reads one JSON object a
+  line from its standard output. A line on standard output that is not a JSON object is kept in the seat's talk as
+  text. Flush after every line.
+- **Standard error is the program's own log**, kept in the world's folder as `agents/<seat>.log`.
+- **Where it runs:** the command is run by the shell (`sh -c`, or `cmd /C` on Windows) in the world's folder, with
+  `AGEFORGE_SEAT` (the seat's name) and `AGEFORGE_WORLD` (the world's folder) set.
+- **Its life:** it is started at the seat's first turn, and ended when the world is closed, the seat is paused,
+  edited or removed, or its person's line ends. A program that ends by itself is started again at its next turn,
+  three times at most; after that its seat is paused.
+
+The protocol's version is `1`, sent in `hello`. A change that would break a program written for it raises it.
+
+## Messages from the game
+
+Every message has a `type`.
+
+### `hello`
+
+Sent once, when the program starts.
+
+| Field | Holds |
+|---|---|
+| `protocol` | `1` |
+| `seat` | the seat's name |
+| `prompt` | the starting prompt the player wrote: who the person is to be, what they want, how to play |
+| `world` | `{"name", "seed", "year"}` |
+| `person` | `{"id", "name"}`: the person the seat plays |
+| `orders` | each order a program may give: `{"do", "takes"}` |
+| `deeds`, `questions`, `ambitions` | the names an order may use, each with a word on what it means |
+| `answer` | an example answer |
+
+### `turn`
+
+Sent before a year runs, when the seat is due ([Turns and time](#turns-and-time)). The program answers it with
+`orders`.
+
+| Field | Holds |
+|---|---|
+| `turn` | the turn's number; echo it in the answer |
+| `year` | the year that has just ended |
+| `you` | what the person knows of themself, their realm and their choices (below) |
+| `news` | the chronicle's entries since the seat's last turn that name the person or their realm: `[year, kind, text]`, newest last, twenty at most |
+| `every`, `timeout_s` | how often the seat is asked, and the seconds it has to answer |
+
+`you` holds:
+
+| Field | Holds |
+|---|---|
+| `id`, `name`, `alive`, `age`, `people`, `sex` | who they are |
+| `level`, `classes`, `gold`, `renown`, `health`, `hp`, `stress`, `happiness`, `magic_tier` | how they stand |
+| `personality`, `inborn`, `origin`, `ambition` | their nature, where they come from and what they want (`ambition.met` is the year it was reached) |
+| `home`, `spouse`, `children`, `realm` | where and with whom they live: `realm` is `{"id", "name", "rank", "people", "ruler", "towns"}` |
+| `hero`, `hero_view` | for a hero: the deed ordered, the guild's rating of each deed for them now (`guild_advice`, best first), the last deed done |
+| `ruler_view` | for a ruler: their realm (treasury, army, legitimacy, tyranny, overlord, allies), each question of rule (`house`: the house's doctrine, `yours`: their own leaning, `this_year`), their wars (`score_for_you`, `their_weariness`, `would_take_peace`) and every realm within reach (`relation`, `truce_until`, `cause_for_war` or `why_not`) |
+| `options` | what they can do now: `deed` (a list, for a hero), `road` (true or false), `ambition` (a list, or null when they cannot choose one now), `policy`, `journal` |
+| `orders` | the orders they stand under, and the latest outcomes |
+| `journal` | the newest lines of their life's story: `[year, kind, text]` |
+
+### `results`
+
+What came of each order of the last answer, in order: `{"do", "ok": true, "said"}` or `{"do", "ok": false, "error"}`.
+A refused order changed nothing.
+
+### `death`
+
+Their person died. `{"year", "person", "name", "cause", "next"}`: `next` is `{"id", "name"}` of the heir the seat now
+plays, or null when the seat is left empty (the program is then ended). See
+[Turns and time](#turns-and-time) for who the heir is.
+
+### `bye`
+
+The world is closing, or the seat was paused, edited or removed. The program should end.
+
+## Messages to the game
+
+### `orders`
+
+The answer to a `turn`:
+
+```json
+{"type": "orders", "turn": 7, "orders": [{"do": "deed", "deed": "hunt"}], "say": "We hunt the wyvern.", "sleep": 0}
+```
+
+| Field | Holds |
+|---|---|
+| `turn` | the turn answered (optional; an answer that names an older turn is set aside) |
+| `orders` | up to 12 orders (below); an empty list keeps the standing orders |
+| `say` | optional: a line for the table, shown on the Agents tab |
+| `sleep` | optional: how many years it is content to let pass before it is asked again (0 to 100); it is asked sooner if something changes for its person |
+
+### `say`
+
+`{"type": "say", "say": "..."}` at any time sets the seat's line on the Agents tab.
+
+## The orders
+
+The person is the seat's own: an order needs no `c`, and cannot name anyone else.
+
+| `do` | Fields | Does |
+|---|---|---|
+| `deed` | `deed`: one of `rest`, `train`, `hunt`, `delve`, `war`, `guard`, `study`, `serve`, `bounty`, or null | the deed a hero goes to every year, until changed; null lets their guild choose again. Only a hero |
+| `road` |  | take up the hero's calling: a grown person who rules nothing |
+| `ambition` | `ambition`: `glory`, `wealth`, `knowledge`, `faith`, `power`, `love`, `home` or `vengeance` | the ambition their life turns on, at most once in ten years; it steers what they do of their own accord |
+| `policy` | `question`: `relief`, `tax relief`, `thrift`, `forced loans`, `war` or `peace`; `lean`: -1 to 1, or null | as ruler, their own leaning on a question of rule, in place of their house's doctrine, until changed; null goes back to the doctrine. A leaning set before they rule holds once they do |
+| `war` | `on`: a realm's id | as ruler, declare war: it needs contact, no truce or alliance, a grown ruler and a cause (a claim, vengeance, a holy war, something the realm lacks, conquest, or bad blood for a border war) |
+| `peace` | `with`: a realm's id | as ruler, offer peace in a war: a foe that is winning and not weary refuses |
+| `journal` | `text` | a line in their own journal (300 characters at most), kept in the world's books |
+
+## Turns and time
+
+- **When a seat is asked:** before a year runs, every `every` years (set when the seat is made), and sooner when
+  their person's situation changes: a crown won or lost, the road taken, another realm, a spouse lost, an ambition
+  reached; for a ruler, a war begun or ended; for a hero, a bad wound. A seat is asked at most once a year.
+- **How long it has:** `timeout_s` seconds (120 unless set). An answer that comes later is set aside, and the
+  person's standing orders hold that year. A seat that leaves five turns running unanswered is paused.
+- **Waiting:** while the table waits for its seats the year does not run. Stop (`Esc`) ends the wait, and the
+  standing orders hold.
+- **The player at the keyboard** can take a seat too (*who sits there*: you). The run stops when that seat is due,
+  and the orders screen opens. Without someone at the keyboard (`ageforge run`) such a seat is passed over.
+- **When their person dies** the seat goes on with their heir (whoever took their throne, if of their house; else
+  their eldest living child, the grown first; never someone another seat plays), or is emptied, as the seat was set.
+
+## What the world does with orders
+
+Orders are acts on the world, like god mode's, written into the world's record as `["order", act, args]`. Opening a
+world replays its record and grows exactly the same world, so programs are not asked again about years already run,
+and `ageforge verify` checks a played world as it checks any other. Who plays whom is part of the world (and of its
+snapshot); the seats themselves (their programs, prompts and timings) are kept beside the record in `agents.json`.
+
+A world nobody plays grows exactly as it did before seats existed.
+
+## Seating agents
+
+**In the game:** the **Agents** tab. `a` seats someone: name the seat, choose who sits there (a program, or you), pick
+a program this folder ships with or type a command, choose who they play, how often they are asked and what happens
+when they die, and write the starting prompt. Who they play can be:
+- someone grown and alive, at random;
+- a newcomer with a random people, realm, calling and origin;
+- someone alive, chosen from the list;
+- a newcomer designed with god mode's form (or one of its presets).
+
+`o` gives the picked seat's person orders by hand (a player may overrule their agent), `e` edits the seat, `p` pauses
+or resumes it, `x` removes it (its person goes back to their own nature), and `Enter` opens its person's page.
+
+**From the command line:** `ageforge run --dir D --years N --agents seats.json`. The file is a list of seats, or an
+object holding one under `"seats"`; a seat already at the table (by name) is not seated twice:
+
+```json
+{"seats": [
+  {"name": "Queen's hand", "command": "python3 /path/to/ageforge/tools/agents/claude_agent.py",
+   "prompt": "You are a cautious elven queen. Stay out of wars you cannot win; feed the poor in hard years.",
+   "character": "random", "every": 1, "timeout_s": 120, "on_death": "heir"},
+  {"name": "Rival", "command": "python3 /path/to/ageforge/tools/agents/random_agent.py", "prompt": "bold",
+   "character": "newcomer"},
+  {"name": "Chosen", "command": "python3 my_agent.py", "character": 1234},
+  {"name": "Designed", "command": "python3 my_agent.py",
+   "character": {"name": "Ysolde", "people": 1, "female": true, "age": 120, "realm": 3, "cls": "Wizard", "level": 6,
+                 "origin": "temple", "ambition": "knowledge", "hero": true}}
+]}
+```
+
+`character` is `"random"` (someone grown and alive), `"newcomer"` (a random newcomer), a person's id, or the design
+of a newcomer (the arguments of god mode's `create_character`). Random picks fall the same way for the same world and
+file. `prompt` may be `"@file"` to read the prompt from a file (relative to the world's folder).
+
+## The programs in this folder
+
+| Program | Plays |
+|---|---|
+| `claude_agent.py` | asks Claude each turn. The starting prompt is given to Claude as the player's wishes for the life it plays. Needs `pip install anthropic`, and `ant auth login` or `ANTHROPIC_API_KEY`. Settings: `AGEFORGE_CLAUDE_MODEL` (default `claude-opus-5-5`), `AGEFORGE_CLAUDE_EFFORT` (`low` to `max`, default `medium`), `AGEFORGE_CLAUDE_TURNS` (earlier turns kept in view, default 6). A turn the model declines goes to Anthropic's recommended fallback model; a turn that cannot be answered gives no orders |
+| `random_agent.py` | plays at random within the rules, the guild's advice most of the time: for trying the table out. `bold` in its prompt makes it go to war when it can, `meek` never. The shortest complete program: copy it to start your own |

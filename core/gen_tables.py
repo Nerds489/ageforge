@@ -1,5 +1,8 @@
-"""Generate src/tables.rs from the Python engine's tables, so the two engines share one source of truth.
-Run from core/: python3 gen_tables.py. CI's tables job runs it and fails if src/tables.rs differs."""
+"""Generate src/tables.rs from the Python engine's tables, as it was done until the Python twin was frozen.
+
+Kept for history only. Since the tag `python-twin-final` src/tables.rs is edited by hand and CI no longer runs this,
+so running it would overwrite those edits with the frozen Python data: it refuses unless given --overwrite.
+Run from core/: python3 gen_tables.py --overwrite."""
 import os
 import sys
 
@@ -263,6 +266,9 @@ strs("SEA_MONSTER_A", data2.SEA_MONSTER_NAMES[0]); strs("SEA_MONSTER_B", data2.S
 strs("PIRATE_SHIP_A", data2.PIRATE_SHIP_A); strs("PIRATE_SHIP_B", data2.PIRATE_SHIP_B); strs("PIRATE_EPITHET", data2.PIRATE_EPITHET)
 strs("HAVEN_STYLE", data2.HAVEN_STYLE); strs("PIRATE_ORIGINS", data2.PIRATE_ORIGINS)
 
+if "--overwrite" not in sys.argv[1:]:
+    sys.exit("gen_tables.py: src/tables.rs is edited by hand since the Python twin was frozen (tag python-twin-final); "
+             "this would overwrite it with the frozen Python data. Pass --overwrite to write it anyway.")
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "src", "tables.rs"), "w") as fh:
     fh.write("\n".join(out) + "\n")
 print(f"wrote src/tables.rs ({len(out)} lines)")

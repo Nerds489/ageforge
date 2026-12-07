@@ -598,6 +598,7 @@ impl State {
             let x = self.policy_inputs(k, mean_army);
             if let Some(m) = self.houses[h].mind.as_ref() { self.policy[k] = m.read(&x); }
         }
+        if !self.hands.is_empty() { self.hands_on_policy(); }
     }
 
     /// A realm's leaning this year on one policy (`p` is one of `P_RELIEF` to `P_PEACE`), in [-1, 1]. Zero, the old

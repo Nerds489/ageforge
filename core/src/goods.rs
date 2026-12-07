@@ -2,7 +2,7 @@
 //!
 //! A load of a food is one person's food for a year, the unit `Town.food` already uses. A load of anything else is
 //! defined by its want: the table gives the loads a thousand people of each class want in a year. Prices are in
-//! gold a load. The list is this module's own (not in `tables.rs`, which is generated): a good names the deposit it
+//! gold a load. The list is this module's own (not in `tables.rs`, which holds the tables ported from Python): a good names the deposit it
 //! comes from by the resource's name, and `tests/trade.rs` fails if that name is no longer in `RESOURCES`.
 
 use crate::snapshot::{Bad, Reader, Snap};
