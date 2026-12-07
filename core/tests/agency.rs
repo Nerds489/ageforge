@@ -28,24 +28,38 @@ fn a_ruler(st: &State) -> Option<(usize, usize)> {
         .find(|&(r, _)| r != _core::people::NONE && st.chars[r].alive && st.chars[r].adult(st.year) && st.realm_ruled_by(r).is_some())
 }
 
+/// Every hero of the world is played and sent to delve: each who takes a turn in a year goes as ordered. A hero can
+/// die before their turn comes (at sea, in a battle) and take none, so the order is read from the year's deeds, not
+/// from the last line of the log, which is the order itself until a deed follows it (rules 26: seed 5's first hero, an
+/// admiral, goes down with her flagship in the first year).
 #[test]
 fn a_played_hero_goes_where_they_are_sent() {
     let mut st = world(5, 60);
-    let h = a_hero(&st).expect("no hero after sixty years");
-    order(&mut st, "take", json!({"c": h, "seat": "Tester"})).unwrap();
-    assert!(st.chars[h].tracked, "a played person is not followed");
-    order(&mut st, "deed", json!({"c": h, "deed": "delve"})).unwrap();
-    for _ in 0..3 {
-        if !st.chars[h].alive { break; }
-        st.run_years(1);
-        let last = &st.hands[&h].log.last().unwrap().1;
-        if st.chars[h].alive || last.contains("delve") { assert!(last.contains("Went as ordered to delve"), "the hero was not sent to delve: {last}"); }
+    let heroes: Vec<usize> = st.living.iter().copied().filter(|&c| st.chars[c].alive && st.chars[c].hero).collect();
+    assert!(!heroes.is_empty(), "no hero after sixty years");
+    for &h in &heroes {
+        order(&mut st, "take", json!({"c": h, "seat": "Tester"})).unwrap();
+        assert!(st.chars[h].tracked, "a played person is not followed");
+        order(&mut st, "deed", json!({"c": h, "deed": "delve"})).unwrap();
     }
+    let deeds = |st: &State, h: usize| -> Vec<String> {
+        st.hands[&h].log.iter().filter(|e| e.0 == st.year && (e.1.starts_with("Went as ordered") || e.1.starts_with("Their guild sent them"))).map(|e| e.1.clone()).collect()
+    };
+    let mut went = 0;
+    for _ in 0..3 {
+        st.run_years(1);
+        for &h in &heroes {
+            let done = deeds(&st, h);
+            if st.chars[h].alive && st.chars[h].hero { assert_eq!(done.len(), 1, "{} took no turn: {:?}", st.chars[h].name, st.hands[&h].log.last()); }
+            for t in &done { assert!(t.contains("Went as ordered to delve"), "the hero was not sent to delve: {t}"); went += 1; }
+        }
+    }
+    assert!(went > 0, "no played hero took a turn in three years");
     // back to the guild
-    if st.chars[h].alive {
+    if let Some(&h) = heroes.iter().find(|&&h| st.chars[h].alive && st.chars[h].hero) {
         order(&mut st, "deed", json!({"c": h, "deed": null})).unwrap();
         st.run_years(1);
-        if st.chars[h].alive { assert!(st.hands[&h].log.last().unwrap().1.starts_with("Their guild sent them"), "the guild did not take the hero back"); }
+        if st.chars[h].alive && st.chars[h].hero { assert!(deeds(&st, h).iter().any(|t| t.starts_with("Their guild sent them")), "the guild did not take the hero back"); }
     }
 }
 

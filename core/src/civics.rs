@@ -9,6 +9,46 @@ use crate::tables::*;
 
 const RANKS: [&str; 5] = ["tribe", "chiefdom", "duchy", "kingdom", "empire"];
 
+// Reform (rules 26, Design A): pressure gathers from grievance against a tyrant, money taken without consent,
+// defeat and the burghers' anger, and fades by a twentieth a year (a half-life of about a reign); the great act
+// when it reaches `REFORM_AT`, one year in five, and what they ask for is the rule that fits them best, a charter
+// of liberties as a rule and a new form of rule only where it fits clearly better.
+/// What reform pressure keeps of itself each year.
+const REFORM_KEEP: f64 = 0.95;
+/// The pressure at which the great move (was 3), in one year of `1 / REFORM_ROLL`.
+pub const REFORM_AT: f64 = 4.0;
+const REFORM_ROLL: f64 = 0.2;
+/// Grievance: each point of the ruler's tyranny past `GRIEVANCE_FROM` adds this much a year.
+const GRIEVANCE: f64 = 0.02;
+const GRIEVANCE_FROM: f64 = 20.0;
+/// A forced loan or a default, each.
+pub const REFORM_FISCAL: f64 = 1.0;
+/// A crisis surtax step.
+pub const REFORM_SURTAX: f64 = 0.3;
+/// A war lost (`war.rs` `end_war`).
+pub const REFORM_WAR_LOST: f64 = 1.0;
+/// A town lost to the enemy, burnt or taken (the losses `Realm.lost` counts).
+pub const REFORM_TOWN_LOST: f64 = 0.3;
+/// The burghers' anger: their mood below nought, per 20 points, weighed by their share against `BURGHERS_FULL`.
+const REFORM_BURGHERS: f64 = 0.5;
+const BURGHERS_FULL: f64 = 0.10;
+/// How much the great weigh in choosing a reform (a merchant: the realm's burgher share against `BURGHERS_FULL`).
+const GREAT_DUKE: f64 = 3.0;
+const GREAT_LORD: f64 = 2.0;
+const GREAT_PRIEST: f64 = 1.0;
+/// A theocracy is asked for only where priests are this share of the great's weight.
+const PRIESTS_SHARE: f64 = 0.2;
+/// A new form of rule must fit the great better than the old by this much.
+const REFORM_MARGIN: f64 = 0.05;
+/// A charter is asked of a ruler this tyrannical, or of a crown above its first law.
+const CHARTER_TYRANNY: f64 = 25.0;
+/// Years before another charter, by reform or by a liberty faction.
+pub const CHARTER_COOLDOWN: i64 = 30;
+/// Years after a change of government before another new form may be asked for (charters may).
+pub const NEW_RULE_SETTLE: i64 = 50;
+/// A ruler who lost this many towns this reign gives way without a war.
+const REFORM_YIELD_LOST: u32 = 3;
+
 fn gov_ix(g: &str) -> usize { GOVS.iter().position(|x| *x == g).unwrap_or(0) }
 fn gov_static(g: &str) -> &'static str { GOVS[gov_ix(g)] }
 
@@ -241,6 +281,7 @@ impl State {
                 self.realms[k].crown_law += 1;
                 let text = format!("{} raises the crown's authority in {} (level {}).", self.who(r), self.realms[k].name, self.realms[k].crown_law);
                 self.say("politics", text, true);
+                self.tyrant_act(r, crate::governance::ACT_CROWN_LAW, "raising the crown over the great");
             }
             let realm = &mut self.realms[k];
             realm.aggr *= if realm.expansionist { 1.4 } else { 0.8 };
@@ -256,6 +297,9 @@ impl State {
         let old = self.realms[k].gov;
         let gov = gov_static(gov);
         self.realms[k].gov = gov;
+        // a new order settles before another is sought (rules 26)
+        let settle = self.year + NEW_RULE_SETTLE;
+        self.realms[k].set_cooldown("new rule", settle);
         match gov { "clan" => self.realms[k].law = "seniority", "feudal" => self.realms[k].law = "primogeniture",
                     "republic" | "theocracy" | "administrative" => self.realms[k].law = "elective", _ => {} }
         let place = if self.realms[k].place.is_empty() { self.realms[k].short.clone() } else { self.realms[k].place.clone() };
@@ -346,6 +390,64 @@ impl State {
         }
     }
 
+    /// The realm's burghers: their share of its people, and their mood weighed by how many they are in each town.
+    pub fn burghers_of(&self, k: usize) -> (f64, f64) {
+        let (mut pop, mut bur, mut mood) = (0.0, 0.0, 0.0);
+        for t in self.alive_towns_of(k) {
+            let s = &self.towns[t];
+            pop += s.pop;
+            bur += s.pop * s.burghers;
+            mood += s.pop * s.burghers * s.mood_b;
+        }
+        (if pop > 0.0 { bur / pop } else { 0.0 }, if bur > 0.0 { mood / bur } else { 0.0 })
+    }
+
+    /// The tyranny the great hold against a ruler: none against the dead or the undead (a lich's 100 is what it is).
+    fn grievance_of(&self, r: usize) -> f64 {
+        if r == NONE || !self.chars[r].alive || self.chars[r].undead { 0.0 } else { self.chars[r].tyranny }
+    }
+
+    /// What the great would have instead (rules 26, Design A): the form of rule that best fits their views, each
+    /// weighed by their standing (a duke 3, a lord or councillor 2, a merchant by the realm's burgher share against
+    /// a tenth, a priest 1), views pushed by the ruler's tyranny against authority, and against the ruling line for
+    /// houses that never ruled. A new form must fit better by `REFORM_MARGIN`, and may come only `NEW_RULE_SETTLE`
+    /// years after the last change of government; failing one, a charter if the ruler is a tyrant or the crown sits
+    /// above its first law, and the last charter is `CHARTER_COOLDOWN` years past; failing that, nothing.
+    fn reform_target(&self, k: usize, great: &[usize], views: &[[f64; 5]], tyr: f64, burghers: f64) -> Option<&'static str> {
+        let y = self.year;
+        let realm = &self.realms[k];
+        let mut now = GOV_VIEWS[gov_ix(realm.gov)];
+        now[0] += 0.15 * (realm.crown_law as f64 - 1.0);
+        let forms = [now, GOV_VIEWS[gov_ix("republic")], GOV_VIEWS[gov_ix("theocracy")]];
+        let (mut fit, mut weight, mut priests) = ([0.0; 3], 0.0, 0.0);
+        for (&c, v) in great.iter().zip(views) {
+            let cc = &self.chars[c];
+            let w = if !cc.duchies.is_empty() { GREAT_DUKE } else if !cc.lordships.is_empty() || realm.council.contains(&c) { GREAT_LORD }
+                    else if cc.profession == Some("merchant") { burghers / BURGHERS_FULL } else { priests += GREAT_PRIEST; GREAT_PRIEST };
+            weight += w;
+            let mut u = *v;
+            u[0] = (u[0] - 0.01 * tyr).clamp(-1.0, 1.0);
+            if cc.house == NONE || self.houses[cc.house].rulers == 0 { u[1] = (u[1] - 0.005 * tyr).clamp(-1.0, 1.0); }
+            for (f, g) in fit.iter_mut().zip(&forms) { *f += w * (1.0 - (0..5).map(|a| (u[a] - g[a]).abs()).sum::<f64>() / 5.0); }
+        }
+        if weight <= 0.0 { return None; }
+        let fit = fit.map(|f| f / weight);
+        let cu = &self.cultures[realm.people];
+        let settled = y >= realm.cooldown("new rule");
+        let towns = self.alive_towns_of(k);
+        let ports = towns.iter().filter(|&&t| self.towns[t].port).count() as f64 / towns.len().max(1) as f64;
+        let mut best: Option<(&'static str, f64)> = None;
+        if settled && cu.has("republic") && realm.gov != "republic" && matches!(realm.rank, "duchy" | "kingdom") && (ports >= 0.3 || burghers >= BURGHERS_FULL) {
+            best = Some(("republic", fit[1]));
+        }
+        if settled && cu.has("theocracy") && realm.gov != "theocracy" && priests / weight >= PRIESTS_SHARE && best.is_none_or(|b| fit[2] > b.1) {
+            best = Some(("theocracy", fit[2]));
+        }
+        if let Some((form, f)) = best { if f > fit[0] + REFORM_MARGIN { return Some(form); } }
+        if (tyr >= CHARTER_TYRANNY || realm.crown_law > 1) && y >= realm.cooldown("charter") { return Some("charter"); }
+        None
+    }
+
     fn reform_year(&mut self) {
         let y = self.year;
         for k in 0..self.realms.len() {
@@ -357,45 +459,46 @@ impl State {
                 .map(|c| c.id).collect();
             if great.len() < 3 { continue; }
             let mut agree = 0.0;
-            let mut sent = [0.0; 5];
+            let mut views = Vec::with_capacity(great.len());
             for &c in &great {
                 agree += self.agreement(c, k);
-                let v = self.views(c);
-                for a in 0..5 { sent[a] += v[a]; }
+                views.push(self.views(c));
             }
-            let n = great.len() as f64;
-            agree /= n;
-            for s in sent.iter_mut() { *s /= n; }
+            agree /= great.len() as f64;
             self.realms[k].agreement = agree;
-            self.realms[k].reform = (self.realms[k].reform + (0.45 - agree) * 0.5).max(0.0);
-            if self.realms[k].reform < 3.0 || self.rng.random() > 0.2 { continue; }
-            let cu = &self.cultures[self.realms[k].people];
-            let towns = self.alive_towns_of(k);
-            let ports = towns.iter().filter(|&&t| self.towns[t].port).count() as f64 / towns.len().max(1) as f64;
-            let g = self.realms[k].gov;
-            let target = if sent[3] > 0.45 && sent[1] < -0.1 && cu.has("republic") && g != "republic" && ports >= 0.3 && matches!(self.realms[k].rank, "duchy" | "kingdom") { Some("republic") }
-                else if sent[2] > 0.45 && cu.has("theocracy") && g != "theocracy" { Some("theocracy") }
-                else if sent[0] < -0.2 && self.realms[k].crown_law > 1 { Some("crown") } else { None };
-            let Some(target) = target else { self.realms[k].reform *= 0.5; continue };
+            // the year's pressure (rules 26): grievance against a tyrant, the burghers' anger, and for a realm past
+            // tribal custom how far the great are from the rule they live under; money taken, wars and towns lost
+            // were added where they happened (`REFORM_FISCAL` and the rest)
+            let tyr = self.grievance_of(r);
+            let (burghers, mood_b) = self.burghers_of(k);
+            let tribal = self.realms[k].gov == "tribal";
+            let input = GRIEVANCE * (tyr - GRIEVANCE_FROM).max(0.0) + REFORM_BURGHERS * (burghers / BURGHERS_FULL) * (-mood_b).max(0.0) / 20.0
+                + if tribal { 0.0 } else { 0.5 * (0.45 - agree) };
+            self.realms[k].reform = (REFORM_KEEP * self.realms[k].reform + input).max(0.0);
+            // tribal custom has no charter to grant and no new form to take
+            if tribal || self.realms[k].reform < REFORM_AT || self.rng.random() > REFORM_ROLL { continue; }
+            let Some(target) = self.reform_target(k, &great, &views, tyr, burghers) else { self.realms[k].reform *= 0.5; continue };
             self.realms[k].reform = 0.0;
-            let want = if target == "crown" { "a charter for the crown".to_string() } else { format!("{target} rule") };
+            let want = if target == "charter" { "a charter of liberties".to_string() } else { format!("{target} rule") };
+            let lost = self.realms[k].lost;
             let rc = &self.chars[r];
-            let yields = rc.legitimacy.unwrap_or(50.0) < 40.0 || rc.has_trait("content") || rc.has_trait("kind");
+            let legit = rc.legitimacy.unwrap_or(50.0);
+            // a ruler beaten abroad gives way at home as one too weak or too gentle to fight does
+            let yields = legit < 40.0 || rc.has_trait("content") || rc.has_trait("kind") || lost >= REFORM_YIELD_LOST;
             if !yields {
-                let win = self.rng.random() < 0.45;
+                let chance = (0.35 + 0.3 * (1.0 - legit / 100.0) + 0.03 * lost.min(10) as f64).min(0.8);
+                let win = self.rng.random() < chance;
                 for t in self.alive_towns_of(k) { let f = 1.0 - self.rng.uniform(0.02, 0.08); self.towns[t].pop *= f; }
-                let text = format!("**A reform war.** The great of {} rise for {want}; {} {}.", self.realms[k].name, self.who(r), if win { "falls" } else { "crushes them" });
+                let how = if !win { "crushes them" } else if target == "charter" { "is beaten" } else { "falls" };
+                let text = format!("**A reform war.** The great of {} rise for {want}; {} {how}.", self.realms[k].name, self.who(r));
                 self.say("politics", text, false);
-                if !win { self.chars[r].tyranny = (self.chars[r].tyranny + 5.0).min(100.0); continue; }
+                if !win { self.add_tyranny(r, 5.0, "crushing the reformers"); continue; }
+                if target == "charter" { self.grant_charter(k, r, "is made to bind the crown"); continue; }
                 let cands: Vec<usize> = self.pool_of(k).into_iter().filter(|&c| c != r).collect();
                 self.kill_by(r, "was overthrown by the reformers".into(), true, NONE);
                 self.end_reign(k, "overthrown by reformers");
-                if target == "republic" || target == "theocracy" {
-                    let why = format!("The reformers of {} remake the realm", self.realms[k].name);
-                    self.change_gov(k, target, &why);
-                } else if !cands.is_empty() {
-                    self.realms[k].crown_law = (self.realms[k].crown_law.max(3) - 2).max(1);
-                }
+                let why = format!("The reformers of {} remake the realm", self.realms[k].name);
+                self.change_gov(k, target, &why);
                 if !cands.is_empty() {
                     let mut best = (f64::MIN, NONE);
                     for c in cands { let s = self.claim_of(c); if s > best.0 { best = (s, c); } }
@@ -403,10 +506,9 @@ impl State {
                 }
                 continue;
             }
-            if target == "crown" {
-                self.realms[k].crown_law = (self.realms[k].crown_law - 1).max(1);
-                let text = format!("{} yields to the reformers of {} and lowers the crown's authority.", self.who(r), self.realms[k].name);
-                self.say("politics", text, true);
+            if target == "charter" {
+                let how = format!("yields to the reformers of {} and binds the crown", self.realms[k].name);
+                self.grant_charter(k, r, &how);
             } else {
                 let why = format!("{} yields to the reformers of {}", self.who(r), self.realms[k].name);
                 self.change_gov(k, target, &why);
@@ -466,5 +568,192 @@ impl State {
         self.decisions_year();
         self.reform_year();
         self.culture_events();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn world(seed: u64, years: i64) -> State {
+        let (s, i) = crate::engine::seed_state(seed);
+        let mut st = State::new_world(240, 135, s, i);
+        st.run_years(years);
+        st
+    }
+
+    /// The great of a realm, as `reform_year` counts them.
+    fn great_of(st: &State, k: usize) -> Vec<usize> {
+        let (y, council) = (st.year, st.realms[k].council);
+        st.living.iter().map(|&i| &st.chars[i]).filter(|c| c.alive && c.realm == k && c.adult(y)
+            && (!c.duchies.is_empty() || !c.lordships.is_empty() || matches!(c.profession, Some("merchant") | Some("priest")) || council.contains(&c.id)))
+            .map(|c| c.id).collect()
+    }
+
+    /// A world and a standing realm with a living grown ruler and at least three of the great, searched over seeds.
+    fn realm_with_great() -> (State, usize) {
+        (1..=12).find_map(|seed| {
+            let st = world(seed, 60);
+            let y = st.year;
+            let k = (0..st.realms.len()).find(|&k| st.active(k) && great_of(&st, k).len() >= 4 && {
+                let r = &st.chars[st.realms[k].ruler];
+                r.alive && !r.undead && r.adult(y)
+            })?;
+            Some((st, k))
+        }).expect("a realm with four of the great in twelve worlds")
+    }
+
+    fn set_traits(st: &mut State, c: usize, add: &[&str], drop: &[&str]) {
+        let ix = |t: &str| PERSONALITY.iter().position(|p| *p == t).unwrap();
+        st.chars[c].personality.retain(|p| !drop.iter().chain(add).any(|t| ix(t) == *p));
+        for t in add { st.chars[c].personality.push(ix(t)); }
+    }
+
+    /// Run the great's year until this realm's great act (pressure held at 10 before each year): the log since.
+    fn until_they_act(st: &mut State, k: usize) -> Vec<String> {
+        let n0 = st.log.len();
+        for _ in 0..200 {
+            st.realms[k].reform = 10.0;
+            st.reform_year();
+            if st.realms[k].reform == 0.0 { return st.log[n0..].iter().map(|e| e.2.clone()).collect(); }
+        }
+        panic!("the great of {} never acted in 200 years at pressure 10", st.realms[k].name);
+    }
+
+    /// The best fit: priests who think as a theocracy should be ruled ask for one, unless the realm changed its rule
+    /// within 50 years; a new form must fit better by 0.05; failing a new form, a charter if the crown sits above its
+    /// first law or the ruler is a tyrant, and not again within 30 years of the last; merchants ask for a republic
+    /// only where the gate is open.
+    #[test]
+    fn reform_target_best_fit() {
+        let (mut st, k) = realm_with_great();
+        let y = st.year;
+        let council = st.realms[k].council;
+        let plain: Vec<usize> = st.living.iter().copied().filter(|&c| st.chars[c].alive && st.chars[c].duchies.is_empty()
+            && st.chars[c].lordships.is_empty() && !council.contains(&c)).take(4).collect();
+        assert_eq!(plain.len(), 4);
+        for &c in &plain { st.chars[c].profession = Some("priest"); }
+        let pe = st.realms[k].people;
+        for flag in ["theocracy", "republic"] {
+            let name = INNOVATIONS.iter().find(|i| i.flags.contains(&flag)).unwrap().name;
+            st.cultures[pe].innovations.insert(name);
+        }
+        st.realms[k].gov = "feudal";
+        st.realms[k].rank = "kingdom";
+        st.realms[k].crown_law = 1;
+        st.realms[k].ultimatum_cooldown.clear();
+        let feudal = GOV_VIEWS[gov_ix("feudal")];
+        let theo = GOV_VIEWS[gov_ix("theocracy")];
+        let between = |t: f64| [0, 1, 2, 3, 4].map(|a| feudal[a] + t * (theo[a] - feudal[a]));
+        let ask = |st: &State, v: [f64; 5], tyr: f64| st.reform_target(k, &plain, &vec![v; plain.len()], tyr, 0.06);
+        assert_eq!(ask(&st, theo, 0.0), Some("theocracy"));
+        // on the line from feudal to theocracy views the theocracy's lead is 0.44 (2t - 1): 0.035 at t = 0.54, 0.088 at 0.6
+        assert_eq!(ask(&st, between(0.6), 0.0), Some("theocracy"));
+        assert_eq!(ask(&st, between(0.54), 0.0), None, "inside the margin, and no cause for a charter");
+        assert_eq!(ask(&st, between(0.54), 30.0), Some("charter"), "inside the margin, a tyrant: a charter");
+        st.realms[k].set_cooldown("new rule", y + 10);
+        assert_eq!(ask(&st, theo, 0.0), None, "a realm that changed its rule lately takes no new one");
+        st.realms[k].crown_law = 2;
+        assert_eq!(ask(&st, theo, 0.0), Some("charter"));
+        st.realms[k].set_cooldown("charter", y + 1);
+        assert_eq!(ask(&st, theo, 0.0), None, "a charter was granted within 30 years");
+        st.realms[k].ultimatum_cooldown.clear();
+        // merchants of republican views: a republic where Guild Charters, the rank and ports or burghers allow it
+        for &c in &plain { st.chars[c].profession = Some("merchant"); }
+        let rep = GOV_VIEWS[gov_ix("republic")];
+        let merchants = |st: &State, burghers: f64| st.reform_target(k, &plain, &vec![rep; plain.len()], 0.0, burghers);
+        let ports = { let t = st.alive_towns_of(k); t.iter().filter(|&&t| st.towns[t].port).count() as f64 / t.len().max(1) as f64 };
+        assert_eq!(merchants(&st, 0.12), Some("republic"));
+        assert_eq!(merchants(&st, 0.06), if ports >= 0.3 { Some("republic") } else { Some("charter") });
+        st.realms[k].rank = "chiefdom";
+        assert_eq!(merchants(&st, 0.12), Some("charter"), "a chiefdom is no republic");
+    }
+
+    /// A realm under pressure whose ruler gives way takes its best fit, here a charter: the crown comes down a law,
+    /// the ruler 35 of tyranny, and the chronicle tells it; a liberty faction then waits out the same cooldown.
+    #[test]
+    fn a_realm_under_pressure_reforms_to_its_best_fit() {
+        let (mut st, k) = realm_with_great();
+        let r = st.realms[k].ruler;
+        st.realms[k].gov = "feudal";
+        st.realms[k].crown_law = 2;
+        st.realms[k].ultimatum_cooldown.clear();
+        st.realms[k].set_cooldown("new rule", st.year + 1000);
+        set_traits(&mut st, r, &["kind"], &["content"]);
+        st.chars[r].tyranny = 60.0;
+        let told = until_they_act(&mut st, k);
+        let charter: Vec<&String> = told.iter().filter(|t| t.contains("a charter of liberties for the great of")).collect();
+        assert_eq!(charter.len(), 1, "{told:?}");
+        assert!(charter[0].contains("yields to the reformers"), "{}", charter[0]);
+        assert!(!told.iter().any(|t| t.contains("**A reform war.**") && t.contains(&st.realms[k].name)));
+        assert_eq!(st.realms[k].crown_law, 1);
+        assert_eq!(st.chars[r].tyranny, 25.0);
+        assert!(st.realms[k].cooldown("charter") >= st.year + CHARTER_COOLDOWN);
+        assert_eq!(st.realms[k].gov, "feudal");
+    }
+
+    /// Tribal custom grants no charter and takes no new form, whatever the pressure and however tyrannical the chief.
+    #[test]
+    fn a_tribal_realm_takes_no_charter() {
+        let (mut st, k) = realm_with_great();
+        let r = st.realms[k].ruler;
+        st.realms[k].gov = "tribal";
+        st.realms[k].crown_law = 3;
+        st.chars[r].tyranny = 80.0;
+        let n0 = st.log.len();
+        for _ in 0..60 {
+            st.realms[k].reform = 10.0;
+            st.reform_year();
+            assert!(st.realms[k].reform > 9.0, "a tribal realm's pressure was spent: {}", st.realms[k].reform);
+        }
+        let name = st.realms[k].name.clone();
+        assert!(!st.log[n0..].iter().any(|e| e.2.contains(&name) && (e.2.contains("charter") || e.2.contains("reform war") || e.2.contains("new order"))));
+        assert_eq!((st.realms[k].crown_law, st.realms[k].gov), (3, "tribal"));
+    }
+
+    /// A ruler who will not yield (no gentle temper, legitimacy high, no towns lost) fights the reformers; beaten, they
+    /// grant the charter and keep the throne; winning, they gain 5 of tyranny.
+    #[test]
+    fn a_reform_can_bring_a_reform_war() {
+        let (mut st, k) = realm_with_great();
+        let r = st.realms[k].ruler;
+        st.realms[k].gov = "feudal";
+        st.realms[k].crown_law = 2;
+        st.realms[k].lost = 0;
+        st.realms[k].ultimatum_cooldown.clear();
+        st.realms[k].set_cooldown("new rule", st.year + 1000);
+        set_traits(&mut st, r, &[], &["kind", "content"]);
+        st.chars[r].legitimacy = Some(80.0);
+        st.chars[r].tyranny = 50.0;
+        let pop0: f64 = st.alive_towns_of(k).iter().map(|&t| st.towns[t].pop).sum();
+        let told = until_they_act(&mut st, k);
+        let name = st.realms[k].name.clone();
+        let war: Vec<&String> = told.iter().filter(|t| t.contains("**A reform war.**") && t.contains(&name)).collect();
+        assert_eq!(war.len(), 1, "{told:?}");
+        assert!(war[0].contains("rise for a charter of liberties"), "{}", war[0]);
+        let pop1: f64 = st.alive_towns_of(k).iter().map(|&t| st.towns[t].pop).sum();
+        assert!(pop1 < pop0);
+        assert_eq!(st.realms[k].ruler, r, "a charter war never costs the ruler the throne");
+        if war[0].contains("is beaten") {
+            assert!(told.iter().any(|t| t.contains("is made to bind the crown: a charter of liberties")));
+            assert_eq!(st.realms[k].crown_law, 1);
+        } else {
+            assert!(war[0].contains("crushes them"));
+            assert_eq!(st.realms[k].crown_law, 2);
+        }
+    }
+
+    /// The year's inputs: a tyrant past 20 adds 0.02 a point, tribal realms take no misfit, and pressure keeps 95%.
+    #[test]
+    fn pressure_keeps_and_gathers() {
+        let (mut st, k) = realm_with_great();
+        let r = st.realms[k].ruler;
+        st.realms[k].gov = "tribal";
+        st.realms[k].reform = 2.0;
+        st.chars[r].tyranny = 60.0;
+        let (b, mood) = st.burghers_of(k);
+        st.reform_year();
+        let burghers = 0.5 * (b / 0.10) * (-mood).max(0.0) / 20.0;
+        assert!((st.realms[k].reform - (0.95 * 2.0 + 0.02 * 40.0 + burghers)).abs() < 1e-9, "{}", st.realms[k].reform);
     }
 }

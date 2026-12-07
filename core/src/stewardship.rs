@@ -402,6 +402,8 @@ impl State {
             self.realms[k].surtax += 0.1;
             let t = format!("{} raises new taxes to pay the lenders of {}.", self.who(r), self.realms[k].name);
             self.say("economy", t, true);
+            self.tyrant_act(r, crate::governance::ACT_SURTAX, "the new taxes");
+            self.realms[k].reform += crate::civics::REFORM_SURTAX;
         }
         let loans = self.lean(k, crate::minds::P_LOANS);
         if venal as f64 + crate::minds::LOANS_WEIGHT * loans > honest as f64 && self.rng.random() < 0.6 && self.year - self.realms[k].last_forced >= 5 {
@@ -420,6 +422,8 @@ impl State {
                 let t = format!("**A forced loan in {}.** {} seizes {what} from the merchants and guilds, {first}against promises no one believes.",
                                 self.realms[k].name, self.who(r));
                 self.say("economy", t, take < revenue);
+                self.tyrant_act(r, crate::governance::ACT_FORCED_LOAN, "the forced loans");
+                self.realms[k].reform += crate::civics::REFORM_FISCAL;
                 return;
             }
         }
@@ -436,6 +440,8 @@ impl State {
             self.realms[k].credit = Some((self.realms[k].credit.unwrap() - 40.0).max(0.0));
             self.realms[k].defaults += 1;
             self.bankrupt(k, owed);
+            self.tyrant_act(r, crate::governance::ACT_DEFAULT, "breaking the crown's bonds");
+            self.realms[k].reform += crate::civics::REFORM_FISCAL;
         } else {
             // a petty crown has no lenders to settle with, and one that defaulted within their memory gets no second
             // hearing: no one advances another coin, and what cannot be paid goes unpaid (as it does before coin)

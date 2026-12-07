@@ -451,6 +451,16 @@ impl Realm {
     pub fn modv(&self, key: &str, year: i64) -> f64 {
         self.mods.iter().find(|m| m.0 == key && m.2 >= year).map(|m| m.1).unwrap_or(1.0)
     }
+
+    /// The year until which a kind of demand waits (`ultimatum_cooldown`): a faction's kind, or since rules 26 a
+    /// "charter" (the last one granted) or a "new rule" (the last change of government).
+    pub fn cooldown(&self, kind: &str) -> i64 {
+        self.ultimatum_cooldown.iter().find(|c| c.0 == kind).map(|c| c.1).unwrap_or(0)
+    }
+
+    pub fn set_cooldown(&mut self, kind: &'static str, until: i64) {
+        match self.ultimatum_cooldown.iter_mut().find(|c| c.0 == kind) { Some(c) => c.1 = until, None => self.ultimatum_cooldown.push((kind, until)) }
+    }
 }
 
 pub struct Court {

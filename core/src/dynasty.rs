@@ -493,7 +493,7 @@ impl State {
                 self.reluct(r, "execute", "an execution");
                 let text = format!("was executed for plotting against {} {}", self.chars[r].name, self.chars[r].regnal.clone().unwrap_or_default());
                 self.kill_by(p, text, true, r);
-                self.chars[r].tyranny = (self.chars[r].tyranny + 5.0).min(100.0);
+                self.add_tyranny(r, crate::governance::ACT_EXECUTION, "the executions");
             }
         }
         // (assassins sent by realms at war join with warfare, slice 4)

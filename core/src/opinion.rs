@@ -90,7 +90,8 @@ impl State {
 
     pub fn dread(&self, r: usize) -> f64 {
         let c = &self.chars[r];
-        c.tyranny * 0.6 + if c.has_trait("cruel") { 15.0 } else { 0.0 } + c.attr(3, self.year)
+        // fear saturates (rules 26): past 40 a crown is no more dreaded for being worse
+        c.tyranny.min(crate::governance::DREAD_TYR_CAP) * 0.6 + if c.has_trait("cruel") { 15.0 } else { 0.0 } + c.attr(3, self.year)
     }
 
     pub fn boldness(&self, c: usize) -> f64 {

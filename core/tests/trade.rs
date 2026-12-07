@@ -313,7 +313,10 @@ fn a_shut_road_raises_the_price_beyond_it() {
 /// and is fed with it, and its salt grows dearer year on year towards twice the base, while the towns that bought
 /// their salt and were fed with it every year (and sold none on) grow no dearer. Under rules 19 the town cut off ended
 /// each year holding no salt, as a fed town that used all it bought did, so its price crept to the base and stopped
-/// there (seed 7 at 480 x 270, year 200: 0.20 of the base to 0.99 in twelve years, and no further).
+/// there (seed 7 at 480 x 270, year 200: 0.20 of the base to 0.99 in twelve years, and no further). Its price may
+/// ease only in a year its own want falls: a town starved of salt can shrink, and a price that reads unmet want follows
+/// a smaller want down, a little behind it (rules 26: seed 5's town asks 11.5 loads and then 8.2, and its price, 6.4
+/// times the base at year 6, eases 1% to 2% a year after it).
 #[test]
 fn a_town_cut_off_grows_dear_and_a_fed_town_does_not() {
     // every world tried is held to the claims for the town cut off; the search moves on only from a world with no
@@ -335,14 +338,19 @@ fn a_town_cut_off_grows_dear_and_a_fed_town_does_not() {
         let before = start.iter().find(|x| x.0 == town).unwrap().1;
         let mut fed = vec![true; start.len()];
         let mut was = before;
+        let mut asked = st.trade.markets.iter().find(|m| m.town == town).unwrap().demand.0[SALT];
         for year in 1..=12 {
             st.goods_year(&res);
             let m = st.trade.markets.iter().find(|m| m.town == town).expect("the town cut off keeps its market");
             // it eats what it held in the first year, and then has none
             if year > 1 { assert_eq!(m.supply.0[SALT], 0.0, "year {year}: {name} is cut off and used salt"); }
             // it climbs, and holds where it settles (its asking moves a little as what is asked of it settles)
-            assert!(m.price.0[SALT] > 0.99 * was, "year {year}: {name} is cut off and its salt fell from {was} to {}", m.price.0[SALT]);
+            if m.demand.0[SALT] >= asked {
+                assert!(m.price.0[SALT] > 0.99 * was, "year {year}: {name} is cut off, asks no less ({asked} to {}), and its salt fell from {was} to {}",
+                        m.demand.0[SALT], m.price.0[SALT]);
+            }
             was = m.price.0[SALT];
+            asked = m.demand.0[SALT];
             for (j, &(t, _)) in start.iter().enumerate() {
                 let still = st.trade.markets.iter().find(|m| m.town == t).is_some_and(|m| m.bought.0[SALT] > 0.0 && m.supply.0[SALT] >= 0.9 && m.sold.0[SALT] == 0.0);
                 if !still { fed[j] = false; }
