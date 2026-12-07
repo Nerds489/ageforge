@@ -138,6 +138,22 @@ impl State {
         Ok(match act {
             "create_character" => {
                 let (name, people, female, age, realm): (String, usize, bool, i64, usize) = (get(a, "name")?, get(a, "people")?, get(a, "female")?, get(a, "age")?, get(a, "realm")?);
+                // the classes as designed, if given: checked before anyone is made, set once they have their levels
+                let designed: Option<Vec<(usize, u32)>> = match opt::<Vec<(String, u32)>>(a, "classes")? {
+                    None => None,
+                    Some(list) => {
+                        let level: u32 = opt(a, "level")?.unwrap_or(1);
+                        let mut v = vec![];
+                        for (n, l) in list {
+                            let k = CLASSES.iter().position(|x| x.name == n).ok_or_else(|| format!("unknown class {n}"))?;
+                            if l == 0 { return Err(format!("{n} with no levels")); }
+                            v.push((k, l));
+                        }
+                        let total: u32 = v.iter().map(|x| x.1).sum();
+                        if v.is_empty() || total != level { return Err(format!("the classes' levels come to {total}, and their level is {level}")); }
+                        Some(v)
+                    }
+                };
                 let c = self.make_character(realm, y - age, Some(female), NONE, NONE, NONE);
                 if self.chars[c].people != people {
                     let (l, p, t) = (LIFESPAN[people] * self.rng.uniform(0.9, 1.1), PROWESS_BASE[people] + self.rng.normal(0.0, 3.0), TALENT_BASE[people] + self.rng.normal(0.0, 1.1));
@@ -157,6 +173,9 @@ impl State {
                 if let Some(sk) = opt::<std::collections::HashMap<String, f64>>(a, "skills")? { for (s, v) in sk { if let Some(i) = SKILLS.iter().position(|x| *x == s) { self.chars[c].skills[i] = v.clamp(0.0, 120.0); } } }
                 let level: u32 = opt(a, "level")?.unwrap_or(1);
                 self.raise_level(c, level);
+                // levels taken where they were designed to be, not in the classes chance gave at the thirtieth and
+                // thirty-sixth (a mage of a hundred levels could otherwise be two-thirds a rogue)
+                if let Some(v) = designed { if self.chars[c].level == level { self.chars[c].classes = v; } }
                 self.chars[c].gold = opt(a, "gold")?.unwrap_or(0.0);
                 let home: Option<usize> = opt(a, "home")?;
                 self.chars[c].home = home.unwrap_or_else(|| self.alive_towns_of(realm).into_iter().max_by(|&x, &z| self.towns[x].pop.total_cmp(&self.towns[z].pop)).unwrap_or(NONE));

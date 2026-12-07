@@ -194,3 +194,25 @@ fn a_view_tells_a_played_person_their_choices() {
     if let Some((r, _)) = a_ruler(&st) { let _ = st.hand_view(r); }
     assert_eq!(before, bytes(&st), "reading a view moved the world");
 }
+
+/// A person designed with their classes keeps them: a mage of a hundred levels is a mage, and reaches the tenth tier.
+#[test]
+fn a_designed_mage_keeps_their_classes_and_reaches_the_tenth_tier() {
+    let mut st = world(5, 60);
+    let k = (0..st.realms.len()).find(|&k| st.active(k)).unwrap();
+    let a = args(json!({"name": "Ithriel", "people": 1, "female": true, "age": 150, "realm": k, "cls": "Wizard", "level": 100, "talent": 10,
+                        "genetic": ["abyssblood", "starblood"], "classes": [["Wizard", 64], ["Archmage", 36]]}));
+    let c: usize = st.god_act("create_character", &a).unwrap().parse().unwrap();
+    let names: Vec<(&str, u32)> = st.chars[c].classes.iter().map(|&(k, l)| (_core::tables::CLASSES[k].name, l)).collect();
+    assert_eq!(names, vec![("Wizard", 64), ("Archmage", 36)]);
+    assert_eq!(st.tier(&st.chars[c]), 10);
+    // levels that do not add up, or a class that does not exist, are refused before anyone is made
+    let people = st.chars.len();
+    for bad in [json!([["Wizard", 50]]), json!([["Sorcerer", 100]]), json!([["Wizard", 100], ["Archmage", 0]])] {
+        let mut b = a.clone();
+        b.insert("classes".into(), bad.clone());
+        assert!(st.god_act("create_character", &b).is_err(), "{bad} was taken");
+    }
+    assert_eq!(st.chars.len(), people, "a refused design made someone");
+    st.run_years(2);
+}
