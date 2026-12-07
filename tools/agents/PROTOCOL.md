@@ -217,7 +217,9 @@ object holding one under `"seats"`; a seat already at the table (by name) is not
 ```
 
 `character` is `"random"` (someone grown and alive), `"newcomer"` (a random newcomer), a person's id, or the design
-of a newcomer (the arguments of god mode's `create_character`). Random picks fall the same way for the same world and
+of a newcomer (the arguments of god mode's `create_character`). A design may fix the newcomer's classes, so their
+levels are not spread by chance over the second and third classes everyone gains at the thirtieth and thirty-sixth:
+`"level": 100, "classes": [["Wizard", 64], ["Archmage", 36]]` (the levels must add up to `level`). Random picks fall the same way for the same world and
 file. `prompt` may be `"@file"` to read the prompt from a file (relative to the world's folder).
 
 ## The programs in this folder
